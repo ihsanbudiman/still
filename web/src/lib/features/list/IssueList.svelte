@@ -393,6 +393,9 @@
 <ListToolbar
   {options}
   userId={session.me.user.id}
+  exportIds={session.me.permissions.includes('csv.export')
+    ? active.map((issue) => issue.id)
+    : undefined}
   {params}
   {update}
   {hidden}

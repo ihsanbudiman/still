@@ -26,6 +26,7 @@
   import Avatar from '$lib/components/Avatar.svelte';
   import { Button } from '$lib/components/ui/button';
   import Menu from '$lib/components/Menu.svelte';
+  import ExportCsv from '../transfer/ExportCsv.svelte';
   import Popup from './Popup.svelte';
   import {
     choices,
@@ -51,6 +52,7 @@
   let {
     options,
     userId,
+    exportIds,
     params,
     update,
     hidden,
@@ -59,6 +61,7 @@
   }: {
     options: IssueOptions;
     userId: string;
+    exportIds?: string[];
     params: URLSearchParams;
     update: (params: URLSearchParams) => void;
     hidden: ListColumn[];
@@ -252,6 +255,13 @@
   >
     <Code /><span class="wide">JQL</span>
   </Button>
+  {#if exportIds}
+    <ExportCsv
+      project={options.project}
+      ids={exportIds}
+      filters={text || active.length ? params.toString() : ''}
+    />
+  {/if}
 </div>
 {#if active.length || text || group !== 'parent' || sort !== 'rank' || params.get('direction') === 'desc'}
   <div class="chips flex flex-wrap items-center gap-1.5 px-3 py-2 border-b overflow-auto">
@@ -517,7 +527,7 @@
     color: var(--foreground);
     box-shadow: inset 0 0 0 1px var(--accent-foreground);
   }
-  @container (max-width:900px) {
+  @container (max-width:980px) {
     .search,
     .search:focus-within {
       flex: 1;
@@ -544,7 +554,7 @@
       padding: 7px 6px;
     }
   }
-  @container (max-width:360px) {
+  @container (max-width:400px) {
     .controls {
       flex-wrap: wrap;
       justify-content: space-between;

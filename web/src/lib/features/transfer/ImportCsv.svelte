@@ -1,0 +1,346 @@
+<script lang="ts">
+  import { Check, FileSpreadsheet } from '@lucide/svelte';
+  import { useQueryClient } from '@tanstack/svelte-query';
+  import { onDestroy, tick, untrack } from 'svelte';
+  import {
+    applyCsv,
+    getIssueOptions,
+    previewCsv,
+    type Column,
+    type CsvApplied,
+    type CsvImportInput,
+    type CsvPreview,
+    type Project
+  } from '$lib/api/client';
+  import { Button } from '$lib/components/ui/button';
+  import { viewPath } from '$lib/state/navigation';
+  import { failure, newRetryKey, retryable } from '$lib/state/requests';
+  import { useSession } from '$lib/state/session';
+  import { stalePreview, useTransferDenial } from './access';
+  import { issueCount, readCsv } from './csv';
+  import Mapping from './Mapping.svelte';
+  import Review from './Review.svelte';
+
+  let { project }: { project: Project } = $props();
+  const client = useQueryClient();
+  const scope = [...useSession().scope];
+  const denied = untrack(() => useTransferDenial(project.id));
+  const lifetime = new AbortController();
+  const { signal } = lifetime;
+  const steps = ['File', 'Mapping', 'Preview'] as const;
+  let step = $state<(typeof steps)[number]>('File');
+  let heading = $state<HTMLHeadingElement>();
+  let name = $state('');
+  let file = $state.raw<CsvImportInput>();
+  let preview = $state.raw<CsvPreview>();
+  let columns = $state.raw<Column[]>([]);
+  let pending = $state('');
+  let problem = $state('');
+  let stale = $state(false);
+  let retryKey = $state('');
+  let receipt = $state.raw<CsvApplied>();
+
+  function clearFile() {
+    file = preview = undefined;
+    columns = [];
+    name = retryKey = '';
+    stale = false;
+  }
+
+  onDestroy(() => {
+    lifetime.abort();
+    clearFile();
+  });
+
+  async function show(next: typeof step) {
+    step = next;
+    problem = '';
+    stale = false;
+    await tick();
+    heading?.focus();
+  }
+
+  function startOver() {
+    clearFile();
+    receipt = undefined;
+    void show('File');
+  }
+
+  async function check(next: 'Mapping' | 'Preview', source?: File) {
+    if (pending || retryKey || signal.aborted) return;
+    problem = '';
+    if (source) {
+      clearFile();
+      pending = 'Reading file…';
+      try {
+        const input = await readCsv(source);
+        if (signal.aborted) return;
+        file = input;
+        name = source.name;
+      } catch (error) {
+        problem = error instanceof Error ? error.message : 'Could not read the file.';
+        pending = '';
+        return;
+      }
+    }
+    if (!file) return;
+    pending = 'Checking file and project…';
+    try {
+      const [result, options] = await Promise.all([
+        previewCsv(project.key, file, signal),
+        getIssueOptions(project.key, signal)
+      ]);
+      if (signal.aborted) return;
+      preview = result;
+      columns = options.columns;
+      void show(next);
+    } catch (error) {
+      if (signal.aborted) return;
+      if (denied(error)) startOver();
+      problem = failure(error);
+    } finally {
+      pending = '';
+    }
+  }
+
+  async function confirm() {
+    if (
+      pending ||
+      stale ||
+      step !== 'Preview' ||
+      !file ||
+      !preview ||
+      preview.errors ||
+      !preview.counts.issues
+    )
+      return;
+    pending = 'Importing issues…';
+    problem = '';
+    // An uncertain response locks this exact preview and file together until
+    // the receipt is recovered or the user explicitly abandons the attempt.
+    retryKey ||= newRetryKey();
+    try {
+      const result = await applyCsv(
+        project.key,
+        {
+          file,
+          previewId: preview.previewId,
+          expectedRevision: preview.revision
+        },
+        retryKey,
+        signal
+      );
+      if (!signal.aborted) {
+        clearFile();
+        receipt = result;
+        void show('File');
+      }
+      void client.invalidateQueries({ queryKey: scope });
+    } catch (error) {
+      if (retryable(error)) {
+        void client.invalidateQueries({ queryKey: scope });
+        if (!signal.aborted)
+          problem =
+            'Could not confirm the import. Retry to check or complete the same import safely.';
+        return;
+      }
+      if (signal.aborted) return;
+      retryKey = '';
+      if (denied(error)) startOver();
+      stale = stalePreview(error);
+      problem = failure(error);
+    } finally {
+      pending = '';
+    }
+  }
+</script>
+
+<section class="import rounded-xl bg-card shadow-raised">
+  <div class="grid gap-4 p-4 sm:p-5">
+    <header class="flex flex-wrap items-center justify-between gap-3">
+      <h2 bind:this={heading} tabindex="-1" class="flex items-center gap-2 text-sm font-semibold">
+        <FileSpreadsheet aria-hidden="true" />Import from Jira
+      </h2>
+      {#if !receipt}
+        <ol aria-label="Import steps" class="flex flex-wrap gap-2 text-xs text-muted-foreground">
+          {#each steps as label, i}
+            <li aria-current={step === label ? 'step' : undefined}>
+              <span>
+                {#if i < steps.indexOf(step)}<Check aria-hidden="true" />{:else}{i + 1}{/if}
+              </span>{label}
+            </li>
+          {/each}
+        </ol>
+      {/if}
+    </header>
+    {#if receipt}
+      <p role="status" class="flex items-center gap-2 font-medium">
+        <Check class="text-[var(--green)]" aria-hidden="true" />Imported {issueCount(
+          receipt.counts.issues
+        )} into {project.key}.
+      </p>
+      <div class="flex flex-wrap gap-2">
+        <Button href={viewPath(project.key, 'issues')}>View all issues</Button>
+        <Button variant="outline" onclick={startOver}>Import another file</Button>
+      </div>
+    {:else}
+      {#if step === 'File'}
+        <div class="grid gap-3 rounded-lg border border-dashed border-input p-4">
+          <label class="grid gap-2 font-medium">
+            Jira CSV file
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              disabled={!!pending}
+              onchange={(e) => {
+                const source = e.currentTarget.files?.[0];
+                e.currentTarget.value = '';
+                if (source) void check('Mapping', source);
+              }}
+            />
+          </label>
+          <p class="text-muted-foreground">
+            Choose a comma-separated UTF-8 file with a header. Up to 5 MiB, 5,000 issues, 128
+            columns, 128 statuses, 128 sprints and 96 KiB per cell.
+          </p>
+        </div>
+        <p>
+          Include <strong>Issue key</strong> (e.g. {project.key}-123) and <strong>Summary</strong>.
+          Keys must be new in {project.key}, including among deleted issues. Still never overwrites
+          or renumbers issues. Your file is checked on this Still server. Nothing is imported until
+          you confirm.
+        </p>
+      {/if}
+      {#if name}
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="grow basis-36 font-medium">{name}</span>
+          {#if !retryKey}
+            <Button size="sm" variant="outline" disabled={!!pending} onclick={startOver}>
+              Change file
+            </Button>
+          {/if}
+        </div>
+      {/if}
+      {#if step !== 'Preview'}
+        <details class="text-secondary-foreground">
+          <summary class="cursor-pointer font-medium">CSV mapping guide</summary>
+          <ul class="mt-2 list-disc space-y-1 pl-5">
+            <li>
+              Use Epic, Story, Task, Bug or Sub-task. Map Parent key or Epic Link for hierarchy, or
+              pair Issue id with Parent id. Include missing parents first.
+            </li>
+            <li>
+              Match people by unique name, email or workspace ID. They must be active with project
+              access. A blank reporter defaults to you.
+            </li>
+            <li>
+              Use whole story points. Original estimate is in seconds (multiples of 60); use
+              Estimate minutes for minutes instead. Blank means unknown, not zero.
+            </li>
+            <li>
+              Use YYYY-MM-DD dates. Include start and end dates for new active or completed sprints.
+              Completed sprints without events have no burndown history.
+            </li>
+            <li>
+              Separate labels with semicolons. Descriptions are plain text. Unmapped columns are
+              ignored.
+            </li>
+          </ul>
+        </details>
+      {/if}
+      {#if step === 'Mapping' && file && preview}
+        <fieldset disabled={!!pending}>
+          <legend class="sr-only">Mapping</legend>
+          <Mapping
+            {file}
+            {preview}
+            {columns}
+            change={(next) => {
+              file = next;
+              problem = '';
+            }}
+            refresh={() => check('Mapping')}
+          />
+        </fieldset>
+      {:else if step === 'Preview' && preview && !stale}
+        <Review {preview} />
+      {/if}
+      {#if pending}
+        <p role="status" class="text-muted-foreground">{pending}</p>
+      {:else if problem}
+        <p role="alert" class="text-destructive">{problem}</p>
+      {/if}
+    {/if}
+  </div>
+  {#if file && !receipt && (step !== 'File' || problem)}
+    <footer class="dialog-footer flex-wrap rounded-b-xl">
+      {#if step === 'File'}
+        <Button disabled={!!pending} onclick={() => check('Mapping')}>Retry preview</Button>
+      {:else if step === 'Mapping'}
+        <Button disabled={!!pending} onclick={() => check('Preview')}>Preview import</Button>
+      {:else if preview}
+        {#if retryKey}
+          <Button disabled={!!pending} variant="outline" onclick={startOver}>Start over</Button>
+          <Button disabled={!!pending} onclick={confirm}>
+            {pending ? 'Importing…' : 'Retry import'}
+          </Button>
+        {:else}
+          <Button disabled={!!pending} variant="outline" onclick={() => show('Mapping')}>
+            Back to mapping
+          </Button>
+          {#if stale}
+            <Button disabled={!!pending} onclick={() => check('Preview')}>Preview again</Button>
+          {:else}
+            <Button
+              disabled={!!pending || !!preview.errors || !preview.counts.issues}
+              onclick={confirm}
+            >
+              Import {issueCount(preview.counts.issues)}
+            </Button>
+          {/if}
+        {/if}
+      {/if}
+    </footer>
+  {/if}
+</section>
+
+<style>
+  .import {
+    container-type: inline-size;
+  }
+  ol li {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  ol span {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+  [aria-current] {
+    font-weight: 600;
+    color: var(--foreground);
+  }
+  [aria-current] span {
+    color: var(--primary-foreground);
+    background: var(--primary);
+  }
+  input {
+    width: 100%;
+    font-weight: 400;
+    color: var(--muted-foreground);
+  }
+  input::file-selector-button {
+    margin: 1px 10px 1px 1px;
+    padding: 7px 12px;
+    border-radius: 7px;
+    font-weight: 500;
+    background: var(--primary);
+    color: var(--primary-foreground);
+    cursor: pointer;
+  }
+</style>
