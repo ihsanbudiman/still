@@ -35,6 +35,12 @@ test('pasting over selected description text preserves plain text and safe rich 
   await page.getByRole('button', { name: 'Edit description' }).click();
   const editor = page.getByRole('textbox', { name: 'Description' });
   await expect(editor).toHaveText('Old notes');
+  await replaceByPaste(
+    editor,
+    '<img alt="" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=">',
+    true
+  );
+  await expect(editor).toHaveText('Old notes');
   await replaceByPaste(editor, 'Plain replacement');
   await expect(editor).toHaveText('Plain replacement');
   await replaceByPaste(
@@ -94,7 +100,12 @@ test('conflict reapply keeps concurrent labels and a reverted priority until an 
   for (const item of [a, b, c])
     await expect(button(item.name)).toHaveAttribute('aria-pressed', 'true');
   expect((await p.get(1)).points).toBe(3);
+  const updated = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'PATCH' && response.url().endsWith('/issues/' + issue.id)
+  );
   await button('Save changes').click();
+  expect((await updated).status()).toBe(200);
   await expect(button('Save changes')).toHaveCount(0);
   const saved = await p.get(1);
   expect(saved).toMatchObject({ points: 2, priority: 'low' });

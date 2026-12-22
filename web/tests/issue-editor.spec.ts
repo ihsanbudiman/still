@@ -121,7 +121,11 @@ test('title and description conflicts preserve drafts until an explicit reapply 
     );
     await button(panel, 'Edit description').click();
     const editor = textbox(panel, 'Description');
-    await editor.fill('Unsent work');
+    await expect(editor).toHaveText('Initial notes');
+    await editor.focus();
+    await editor.press('ControlOrMeta+a');
+    await page.keyboard.insertText('Unsent work');
+    await expect(editor).toHaveText('Unsent work');
     await write(other, 'PUT', path + '/body', {
       expectedBodyVersion: 1,
       body: body('Newer notes')

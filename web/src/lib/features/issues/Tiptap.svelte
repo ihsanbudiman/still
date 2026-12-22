@@ -135,6 +135,18 @@
         // ProseMirror matches node and mark types by identity, not by name.
         transformPasted: (slice, view) =>
           slice.size ? Slice.fromJSON(view.state.schema, pasted(slice.toJSON())) : slice,
+        // A clipboard image or other unsupported node may parse to an
+        // empty slice. Replacing a selection with that slice deletes text.
+        handlePaste: (_, event, slice) => {
+          if (!slice.size) return true;
+          if (!event.clipboardData?.getData('text/html')) return false;
+          let supported = false;
+          slice.content.descendants((node) => {
+            if (node.isText || node.isLeaf) supported = true;
+            return !supported;
+          });
+          return !supported;
+        },
         handleKeyDown: (_, event) => {
           if (
             submit &&
