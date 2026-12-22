@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { rows } from './board-fixtures';
+import { button, combo, rows } from './board-fixtures';
 
 test('10k board and list remain searchable and navigable', async ({ page }) => {
   test.setTimeout(90000);
@@ -45,6 +45,34 @@ test('10k board and list remain searchable and navigable', async ({ page }) => {
   await expect(card.nth(20)).toBeFocused();
   await expect(card.nth(20)).toHaveAttribute('data-issue-key', 'LOAD-9521');
   await expect(card.nth(20)).toBeInViewport({ ratio: 0.9 });
+  const dialog = page.getByRole('dialog');
+  await page.keyboard.press('m');
+  const row = combo(dialog, 'Epic row');
+  await expect(row.locator('option')).toHaveCount(51);
+  await button(dialog, 'Next epic row options').click();
+  await expect(row.locator('option')).toHaveCount(52);
+  const searchRows = dialog.getByLabel('Search epic row');
+  await searchRows.fill('LOAD-10500');
+  const target = row.locator('option').filter({ hasText: 'LOAD-10500' });
+  await expect(target).toHaveCount(1);
+  const id = (await target.getAttribute('value'))!;
+  await row.selectOption(id);
+  await searchRows.fill('LOAD-10001');
+  await expect(row).toHaveValue(id);
+  await expect(row.locator('option:checked')).toContainText('LOAD-10500');
+  await page.keyboard.press('Escape');
+  await rows(page, 'None');
+  await expect(card).toHaveCount(200);
+  await card.first().press('m');
+  const position = combo(dialog, 'Position');
+  await expect(position.locator('option')).toHaveCount(51);
+  await dialog.getByLabel('Search position').fill('LOAD-9997');
+  const last = position.locator('option').filter({ hasText: 'LOAD-9997' });
+  await expect(last).toHaveCount(1);
+  await position.selectOption((await last.getAttribute('value'))!);
+  await expect(button(dialog, 'Move issue')).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(card.first()).toBeFocused();
   const listStart = Date.now();
   await page.getByRole('tab', { name: 'All issues' }).click();
   await page.getByRole('table', { name: 'All issues' }).waitFor({ timeout: 30000 });
