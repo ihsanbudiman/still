@@ -80,7 +80,8 @@ func checkBoardMembership(ctx context.Context, tx *change.Tx, in *api.MoveIssueI
 
 // Only on a missing destination, consult the anchor's scoped transition
 // history. An old column, epic or assignee may itself have disappeared since
-// the anchor left it. An unrelated or foreign ID must still look unknown.
+// the anchor left it. Require an actual departure: a title edit alone
+// cannot turn a subsequently ineligible assignee into a moved anchor.
 func missingMoveDestination(ctx context.Context, tx *change.Tx, in *api.MoveIssueInput) error {
 	if in == nil || in.BeforeId == nil {
 		return change.NotFound
@@ -104,7 +105,7 @@ func missingMoveDestination(ctx context.Context, tx *change.Tx, in *api.MoveIssu
 	err := tx.DB().QueryRow(ctx, `SELECT EXISTS (
 		SELECT FROM issue_history h
 		WHERE h.project_id=$1 AND h.issue_id=$2
-		AND h.before_state @> $3::jsonb
+		AND h.before_state @> $3::jsonb AND NOT (h.after_state @> $3::jsonb)
 		AND h.before_state->>'type' IN ('story','task','bug')
 		AND ($4::uuid IS NULL OR EXISTS (SELECT FROM boards b WHERE b.project_id=h.project_id AND b.id=$4))
 	)`, tx.ProjectID, in.BeforeId, prior, in.BoardId).Scan(&known)

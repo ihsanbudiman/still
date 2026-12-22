@@ -262,3 +262,30 @@ func TestDepartedAnchorAfterDestinationRemoval(t *testing.T) {
 		})
 	}
 }
+
+func TestRemovedAssigneeWithoutAnchorMovement(t *testing.T) {
+	s := setup(t)
+	member := s.person(t, s.admin.workspace, "member")
+	b := s.project(t, "AA", s.admin, api.Workspace)
+	source := s.card(t, b, "Unassigned", 0)
+	const path = "/projects/AA/issues"
+	var inputs []fields
+	for n := range 2 {
+		key := fmt.Sprintf("assignee-%d", n)
+		anchor := decode[api.Issue](t, s.request(s.admin, path, key, api.CreateIssueInput{
+			Title: key, ColumnId: b.Columns[1].Id, AssigneeId: &member.id,
+		}), 201)
+		if n == 1 {
+			expect(t, s.send(s.admin, "PATCH", issuePath(anchor), "title-only", edit(patch("title", key, "Updated title"))), 200)
+		}
+		input := rankedMove(source, b, 1, &anchor)
+		input["lane"] = fields{"field": "assigneeId", "expected": nil, "value": member.id}
+		inputs = append(inputs, input)
+	}
+	s.exec(t, "UPDATE memberships SET active=false WHERE user_id=$1", member.id)
+	for _, input := range inputs {
+		expect(t, s.request(s.admin, movePath(source), "revoked-person", input), 404)
+	}
+	s.assertWorkflow(t, `SELECT NOT EXISTS(SELECT FROM issue_history WHERE action='move')
+		AND NOT EXISTS(SELECT FROM idempotency_keys WHERE key='revoked-person')`)
+}
