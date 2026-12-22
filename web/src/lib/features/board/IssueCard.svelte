@@ -51,6 +51,7 @@
 <style>
   button {
     display: grid;
+    scroll-margin: 4px;
     grid-template-columns: minmax(0, 1fr);
     gap: 7px;
     padding: 10px 11px;

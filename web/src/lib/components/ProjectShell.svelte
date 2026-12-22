@@ -98,7 +98,11 @@
       const cards = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-issue-key]'));
       const index = cards.findIndex((card) => card === document.activeElement);
       const next = cards[Math.max(0, Math.min(cards.length - 1, index + (key === 'j' ? 1 : -1)))];
-      next?.focus({ preventScroll: true });
+      if (next === document.activeElement) {
+        next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      } else {
+        next?.focus({ preventScroll: true });
+      }
     } else return;
     event.preventDefault();
   }

@@ -424,9 +424,22 @@ test('Shift+Tab reveals the previous column after crossing a mobile column bound
   const card = page.locator('[data-issue-key="WR-25"]');
   await expect(card).toBeFocused();
   await expect(card).toBeInViewport({ ratio: 0.99 });
+  expect((await card.boundingBox())!.x).toBeGreaterThanOrEqual(3);
   await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(card).toBeFocused();
   await expect(card).toBeInViewport({ ratio: 0.99 });
+  expect((await card.boundingBox())!.x).toBeGreaterThanOrEqual(3);
+});
+
+test('J reveals the final focused card after the board becomes narrow', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 844 });
+  await openBoard(page);
+  const last = page.locator('[data-issue-key]').last();
+  await last.focus();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.keyboard.press('j');
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport({ ratio: 0.99 });
 });
