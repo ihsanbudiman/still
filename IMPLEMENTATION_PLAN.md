@@ -25,7 +25,7 @@ Use the milestone table for status and the checkboxes for work. Assign an owner 
 | M3 | Boards and workflows | M2 | Done | [Gates and evidence](docs/quality/README.md#m3) |
 | M4 | Backlog, sprints and history capture | M3 | Done | [Gates and evidence](docs/quality/README.md#m4) |
 | M5 | Burndown and Timeline | M4 | Done | [Gates and evidence](docs/quality/README.md#m5) |
-| M6 | Collaboration, Docs and Inbox | M2; can run alongside M3–M5 | In review | [Gates and evidence](docs/quality/README.md#m6) |
+| M6 | Collaboration, Docs and Inbox | M2; can run alongside M3–M5 | Done | [Gates and evidence](docs/quality/README.md#m6) |
 | M7 | Administration, CSV and release readiness | M5, M6 | Not started | — |
 | M8 | GitHub integration | M7 | Deferred | D7 |
 | M9 | Jira Cloud and Confluence transfers | M7; independent of M8 | Deferred | D7 |
@@ -123,7 +123,7 @@ Workspace administration is workspace-scoped. Project moderation and configurati
 - [x] Implement document tree, templates, rich editor, tables, slash commands, issue chips, version history, restore, page comments and inline discussions.
 - [x] Keep inline comment anchors separate from editable document content. Accept a quote, range/context and comment body, not a replacement document from a viewer. Re-anchor or mark unresolved positions after edits.
 - [x] Store uploaded and pasted images as private blobs, not inline data URLs. Validate size and type; serve non-raster content safely. Keep blob I/O outside project write locks.
-- [ ] **Accept:** A viewer can comment without changing text, moving another person's highlight or invalidating an editor's content version. Restore creates a new document version. Unauthorized users cannot fetch files. Retried comments and worklogs are not duplicated.
+- [x] **Accept:** A viewer can comment without changing text, moving another person's highlight or invalidating an editor's content version. Restore creates a new document version. Unauthorized users cannot fetch files. Retried comments and worklogs are not duplicated.
 
 ### M7 — Administration, transfers and launch
 
@@ -274,12 +274,12 @@ Close these findings with implementation and test evidence, not just a design de
 
 - [x] **P0-1 · M1:** Workspace-bound access, private projects, one lead authority and permissions tested across users and workspaces.
 - [x] **P0-2 · M0–M4:** Fixtures and migrations ordered correctly; no early UI depends on later tables; every eligible write emits the required events.
-- [ ] **P0-3 · M1 onward:** Scoped retry handling and stale anchors tested. Extend replay coverage to completion, comments and worklogs as they land.
+- [x] **P0-3 · M1 onward:** Scoped retry handling and stale anchors tested. Extend replay coverage to completion, comments and worklogs as they land.
 - [x] **P1-1 · M2–M4:** Delete, column reassignment, sprint close and restore preserve references and frozen reports.
 - [ ] **P1-2 · M4–M7:** Compound events, scheduled-date changes and untracked imports have explicit tests.
-- [ ] **P1-3 · M6:** Viewer comments cannot change document content or other anchors. Concurrent editor saves remain valid.
+- [x] **P1-3 · M6:** Viewer comments cannot change document content or other anchors. Concurrent editor saves remain valid.
 - [ ] **P1-4 · M1–M7:** Scoped issue lookup, completion timestamps, constraints, cache isolation, outage fallback and private media handling verified.
-- [ ] **P2-1 · M2/M4:** My work and its badge follow D1 across scoped boards, backlog items, epics, sub-tasks and multiple projects.
+- [x] **P2-1 · M2/M4:** My work and its badge follow D1 across scoped boards, backlog items, epics, sub-tasks and multiple projects.
 - [ ] **P2-2 · M2–M7:** Tree pagination, unfiltered WIP counts, preset filters, last project, document-link authorization and CSV collisions tested.
 
 ## Source notes
