@@ -335,3 +335,135 @@ export function deleteComment(
     signal
   });
 }
+
+export type BoardKind = Schemas['BoardKind'];
+export type ColumnCategory = Schemas['ColumnCategory'];
+export type BoardScope = Schemas['BoardScope'];
+export type BoardSummary = Schemas['BoardSummary'];
+export type CreateBoardInput = Schemas['CreateBoardInput'];
+export type UpdateBoardInput = Schemas['UpdateBoardInput'];
+export type DeleteBoardInput = Schemas['DeleteBoardInput'];
+export type DeletedBoard = Schemas['DeletedBoard'];
+export type CreateColumnInput = Schemas['CreateColumnInput'];
+export type UpdateColumnInput = Schemas['UpdateColumnInput'];
+export type OrderColumnsInput = Schemas['OrderColumnsInput'];
+export type ColumnImpact = Schemas['ColumnImpact'];
+export type DeleteColumnInput = Schemas['DeleteColumnInput'];
+export type DeletedColumn = Schemas['DeletedColumn'];
+export type MoveLane = Schemas['MoveLane'];
+
+export function createBoard(
+  key: string,
+  input: CreateBoardInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<BoardSummary>('/api/v1/projects/{key}/boards', {
+    method: 'POST',
+    path: { key },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function updateBoard(
+  key: string,
+  id: string,
+  input: UpdateBoardInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<BoardSummary>('/api/v1/projects/{key}/boards/{id}', {
+    method: 'PUT',
+    path: { key, id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function deleteBoard(
+  key: string,
+  id: string,
+  input: DeleteBoardInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<DeletedBoard>('/api/v1/projects/{key}/boards/{id}', {
+    method: 'DELETE',
+    path: { key, id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function createColumn(
+  key: string,
+  input: CreateColumnInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<Column>('/api/v1/projects/{key}/columns', {
+    method: 'POST',
+    path: { key },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function updateColumn(
+  key: string,
+  id: string,
+  input: UpdateColumnInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<Column>('/api/v1/projects/{key}/columns/{id}', {
+    method: 'PUT',
+    path: { key, id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function orderColumns(
+  key: string,
+  input: OrderColumnsInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<Column[]>('/api/v1/projects/{key}/columns/order', {
+    method: 'PUT',
+    path: { key },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function getColumnImpact(key: string, id: string, signal?: AbortSignal) {
+  return request<ColumnImpact>('/api/v1/projects/{key}/columns/{id}/impact', {
+    path: { key, id },
+    signal
+  });
+}
+
+export function deleteColumn(
+  key: string,
+  id: string,
+  input: DeleteColumnInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<DeletedColumn>('/api/v1/projects/{key}/columns/{id}/delete', {
+    method: 'POST',
+    path: { key, id },
+    data: input,
+    retryKey,
+    signal
+  });
+}

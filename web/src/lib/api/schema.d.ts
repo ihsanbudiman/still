@@ -423,6 +423,118 @@ export interface paths {
         patch: operations["editComment"];
         trace?: never;
     };
+    "/api/v1/projects/{key}/boards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createBoard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{key}/boards/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateBoard"];
+        post?: never;
+        delete: operations["deleteBoard"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{key}/columns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createColumn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{key}/columns/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateColumn"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{key}/columns/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["orderColumns"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{key}/columns/{id}/impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getColumnImpact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{key}/columns/{id}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["deleteColumn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -489,10 +601,10 @@ export interface components {
         Column: {
             id: string;
             name: string;
-            /** @enum {string} */
-            category: "todo" | "active" | "done";
+            category: components["schemas"]["ColumnCategory"];
             color: string;
             position: number;
+            wipLimit: number | null;
         };
         /** @enum {string} */
         IssueType: "story" | "task" | "bug" | "epic" | "subtask";
@@ -536,12 +648,20 @@ export interface components {
         Board: {
             id: string;
             name: string;
-            /** @enum {string} */
-            kind: "flow" | "sprint";
+            kind: components["schemas"]["BoardKind"];
             project: components["schemas"]["Project"];
             columns: components["schemas"]["Column"][];
             cards: components["schemas"]["Issue"][];
             people: components["schemas"]["Person"][];
+            isDefault: boolean;
+            /** Format: int64 */
+            version: number;
+            scope: components["schemas"]["BoardScope"];
+            scopeAvailable: boolean;
+            scopeLabel?: string;
+            scopeEpic?: components["schemas"]["IssueRef"];
+            /** Format: int64 */
+            workflowVersion: number;
         };
         CreateIssueInput: {
             title: string;
@@ -568,6 +688,10 @@ export interface components {
             beforeId?: string;
             /** Format: int64 */
             beforePositionVersion?: number;
+            boardId?: string;
+            /** Format: int64 */
+            expectedBoardVersion?: number;
+            lane?: components["schemas"]["MoveLane"];
         };
         EmptyAction: Record<string, never>;
         /** @description Validated Tiptap document JSON. */
@@ -605,6 +729,9 @@ export interface components {
             labels: components["schemas"]["Label"][];
             releases: components["schemas"]["Release"][];
             myWorkCount: number;
+            boards: components["schemas"]["BoardSummary"][];
+            /** Format: int64 */
+            workflowVersion: number;
         };
         IssueRow: {
             issue: components["schemas"]["Issue"];
@@ -702,6 +829,98 @@ export interface components {
             total: number;
             page: number;
             pageCount: number;
+        };
+        /** @enum {string} */
+        BoardKind: "flow" | "sprint";
+        /** @enum {string} */
+        ColumnCategory: "todo" | "active" | "done";
+        BoardScope: {
+            /** @enum {string} */
+            kind: "all" | "type" | "epic" | "assignee" | "label";
+            /** @enum {string} */
+            type?: "story" | "task" | "bug";
+            epicId?: string;
+            assigneeId?: string;
+            labelId?: string;
+        };
+        BoardSummary: {
+            id: string;
+            name: string;
+            kind: components["schemas"]["BoardKind"];
+            scope: components["schemas"]["BoardScope"];
+            isDefault: boolean;
+            /** Format: int64 */
+            version: number;
+            scopeAvailable: boolean;
+            scopeLabel?: string;
+            scopeEpic?: components["schemas"]["IssueRef"];
+        };
+        CreateBoardInput: {
+            name: string;
+            kind: components["schemas"]["BoardKind"];
+            scope: components["schemas"]["BoardScope"];
+        };
+        UpdateBoardInput: {
+            name: string;
+            kind: components["schemas"]["BoardKind"];
+            scope: components["schemas"]["BoardScope"];
+            /** Format: int64 */
+            expectedVersion: number;
+        };
+        DeleteBoardInput: {
+            /** Format: int64 */
+            expectedVersion: number;
+        };
+        DeletedBoard: {
+            id: string;
+        };
+        CreateColumnInput: {
+            /** Format: int64 */
+            expectedWorkflowVersion: number;
+            name: string;
+            category: components["schemas"]["ColumnCategory"];
+            wipLimit: number | null;
+            afterId?: string;
+        };
+        UpdateColumnInput: {
+            /** Format: int64 */
+            expectedWorkflowVersion: number;
+            name: string;
+            category: components["schemas"]["ColumnCategory"];
+            wipLimit: number | null;
+            /** Format: int64 */
+            expectedProjectRevision?: number;
+        };
+        OrderColumnsInput: {
+            /** Format: int64 */
+            expectedWorkflowVersion: number;
+            columnIds: string[];
+        };
+        ColumnImpact: {
+            columnId: string;
+            /** Format: int64 */
+            workflowVersion: number;
+            /** Format: int64 */
+            projectRevision: number;
+            liveCount: number;
+            deletedCount: number;
+        };
+        DeleteColumnInput: {
+            /** Format: int64 */
+            expectedWorkflowVersion: number;
+            /** Format: int64 */
+            expectedProjectRevision: number;
+            destinationId?: string;
+        };
+        DeletedColumn: {
+            id: string;
+            affectedCount: number;
+        };
+        MoveLane: {
+            /** @enum {string} */
+            field: "assigneeId" | "parentId";
+            expected: string | null;
+            value: string | null;
         };
     };
     responses: {
@@ -1537,6 +1756,244 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IssueComment"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createBoard: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateBoardInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardSummary"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateBoard: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                key: components["parameters"]["ProjectKey"];
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateBoardInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardSummary"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteBoard: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                key: components["parameters"]["ProjectKey"];
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteBoardInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedBoard"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createColumn: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateColumnInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Column"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateColumn: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                key: components["parameters"]["ProjectKey"];
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateColumnInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Column"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    orderColumns: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderColumnsInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Column"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getColumnImpact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: components["parameters"]["ProjectKey"];
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ColumnImpact"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteColumn: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                key: components["parameters"]["ProjectKey"];
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteColumnInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedColumn"];
                 };
             };
             default: components["responses"]["Error"];

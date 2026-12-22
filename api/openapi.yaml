@@ -495,6 +495,156 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/BatchResult' }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/boards:
+    post:
+      operationId: createBoard
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateBoardInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BoardSummary' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/boards/{id}:
+    put:
+      operationId: updateBoard
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateBoardInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BoardSummary' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteBoard
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeleteBoardInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeletedBoard' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/columns:
+    post:
+      operationId: createColumn
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateColumnInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Column' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/columns/{id}:
+    put:
+      operationId: updateColumn
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateColumnInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Column' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/columns/order:
+    put:
+      operationId: orderColumns
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrderColumnsInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Column' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/columns/{id}/impact:
+    get:
+      operationId: getColumnImpact
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ColumnImpact' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/columns/{id}/delete:
+    post:
+      operationId: deleteColumn
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeleteColumnInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeletedColumn' }
+        default: { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     session:
@@ -621,13 +771,14 @@ components:
         visibility: { $ref: '#/components/schemas/Visibility' }
     Column:
       type: object
-      required: [id, name, category, color, position]
+      required: [id, name, category, color, position, wipLimit]
       properties:
         id: { type: string }
         name: { type: string }
-        category: { type: string, enum: [todo, active, done] }
+        category: { $ref: '#/components/schemas/ColumnCategory' }
         color: { type: string, pattern: '^#[a-fA-F0-9]{6}$' }
         position: { type: integer }
+        wipLimit: { type: integer, minimum: 1, maximum: 1000000, nullable: true }
     IssueType:
       type: string
       enum: [story, task, bug, epic, subtask]
@@ -670,15 +821,22 @@ components:
         childDone: { type: integer, minimum: 0 }
     Board:
       type: object
-      required: [id, name, kind, project, columns, cards, people]
+      required: [id, name, kind, project, columns, cards, people, isDefault, version, scope, scopeAvailable, workflowVersion]
       properties:
         id: { type: string }
         name: { type: string }
-        kind: { type: string, enum: [flow, sprint] }
+        kind: { $ref: '#/components/schemas/BoardKind' }
         project: { $ref: '#/components/schemas/Project' }
         columns: { type: array, items: { $ref: '#/components/schemas/Column' } }
         cards: { type: array, items: { $ref: '#/components/schemas/Issue' } }
         people: { type: array, items: { $ref: '#/components/schemas/Person' } }
+        isDefault: { type: boolean }
+        version: { type: integer, format: int64, minimum: 1 }
+        scope: { $ref: '#/components/schemas/BoardScope' }
+        scopeAvailable: { type: boolean }
+        scopeLabel: { type: string }
+        scopeEpic: { $ref: '#/components/schemas/IssueRef' }
+        workflowVersion: { type: integer, format: int64, minimum: 1 }
     CreateIssueInput:
       type: object
       additionalProperties: false
@@ -709,6 +867,9 @@ components:
         expectedPositionVersion: { type: integer, format: int64, minimum: 1 }
         beforeId: { type: string }
         beforePositionVersion: { type: integer, format: int64, minimum: 1 }
+        boardId: { type: string }
+        expectedBoardVersion: { type: integer, format: int64, minimum: 1 }
+        lane: { $ref: '#/components/schemas/MoveLane' }
     EmptyAction:
       type: object
       additionalProperties: false
@@ -755,7 +916,7 @@ components:
     IssueOptions:
       type: object
       additionalProperties: false
-      required: [project, columns, people, labels, releases, myWorkCount]
+      required: [project, columns, people, labels, releases, myWorkCount, boards, workflowVersion]
       properties:
         project: { $ref: '#/components/schemas/Project' }
         columns: { type: array, items: { $ref: '#/components/schemas/Column' } }
@@ -763,6 +924,8 @@ components:
         labels: { type: array, items: { $ref: '#/components/schemas/Label' } }
         releases: { type: array, items: { $ref: '#/components/schemas/Release' } }
         myWorkCount: { type: integer, minimum: 0 }
+        boards: { type: array, items: { $ref: '#/components/schemas/BoardSummary' } }
+        workflowVersion: { type: integer, format: int64, minimum: 1 }
     IssueRow:
       type: object
       additionalProperties: false
@@ -896,3 +1059,118 @@ components:
         total: { type: integer, minimum: 0 }
         page: { type: integer, minimum: 1 }
         pageCount: { type: integer, minimum: 0 }
+    BoardKind: { type: string, enum: [flow, sprint], x-enum-varnames: [Flow, SprintBoard] }
+    ColumnCategory: { type: string, enum: [todo, active, done] }
+    BoardScope:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [all, type, epic, assignee, label], x-enum-varnames: [ScopeAll, ScopeType, ScopeEpic, ScopeAssignee, ScopeLabel] }
+        type: { type: string, enum: [story, task, bug], x-enum-varnames: [ScopeStory, ScopeTask, ScopeBug] }
+        epicId: { type: string }
+        assigneeId: { type: string }
+        labelId: { type: string }
+    BoardSummary:
+      type: object
+      additionalProperties: false
+      required: [id, name, kind, scope, isDefault, version, scopeAvailable]
+      properties:
+        id: { type: string }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        kind: { $ref: '#/components/schemas/BoardKind' }
+        scope: { $ref: '#/components/schemas/BoardScope' }
+        isDefault: { type: boolean }
+        version: { type: integer, format: int64, minimum: 1 }
+        scopeAvailable: { type: boolean }
+        scopeLabel: { type: string }
+        scopeEpic: { $ref: '#/components/schemas/IssueRef' }
+    CreateBoardInput:
+      type: object
+      additionalProperties: false
+      required: [name, kind, scope]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        kind: { $ref: '#/components/schemas/BoardKind' }
+        scope: { $ref: '#/components/schemas/BoardScope' }
+    UpdateBoardInput:
+      type: object
+      additionalProperties: false
+      required: [name, kind, scope, expectedVersion]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        kind: { $ref: '#/components/schemas/BoardKind' }
+        scope: { $ref: '#/components/schemas/BoardScope' }
+        expectedVersion: { type: integer, format: int64, minimum: 1 }
+    DeleteBoardInput:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion]
+      properties:
+        expectedVersion: { type: integer, format: int64, minimum: 1 }
+    DeletedBoard:
+      type: object
+      additionalProperties: false
+      required: [id]
+      properties:
+        id: { type: string }
+    CreateColumnInput:
+      type: object
+      additionalProperties: false
+      required: [expectedWorkflowVersion, name, category, wipLimit]
+      properties:
+        expectedWorkflowVersion: { type: integer, format: int64, minimum: 1 }
+        name: { type: string, minLength: 1, maxLength: 30 }
+        category: { $ref: '#/components/schemas/ColumnCategory' }
+        wipLimit: { type: integer, minimum: 1, maximum: 1000000, nullable: true }
+        afterId: { type: string }
+    UpdateColumnInput:
+      type: object
+      additionalProperties: false
+      required: [expectedWorkflowVersion, name, category, wipLimit]
+      properties:
+        expectedWorkflowVersion: { type: integer, format: int64, minimum: 1 }
+        name: { type: string, minLength: 1, maxLength: 30 }
+        category: { $ref: '#/components/schemas/ColumnCategory' }
+        wipLimit: { type: integer, minimum: 1, maximum: 1000000, nullable: true }
+        expectedProjectRevision: { type: integer, format: int64, minimum: 0 }
+    OrderColumnsInput:
+      type: object
+      additionalProperties: false
+      required: [expectedWorkflowVersion, columnIds]
+      properties:
+        expectedWorkflowVersion: { type: integer, format: int64, minimum: 1 }
+        columnIds: { type: array, minItems: 2, uniqueItems: true, items: { type: string } }
+    ColumnImpact:
+      type: object
+      additionalProperties: false
+      required: [columnId, workflowVersion, projectRevision, liveCount, deletedCount]
+      properties:
+        columnId: { type: string }
+        workflowVersion: { type: integer, format: int64, minimum: 1 }
+        projectRevision: { type: integer, format: int64, minimum: 0 }
+        liveCount: { type: integer, minimum: 0 }
+        deletedCount: { type: integer, minimum: 0 }
+    DeleteColumnInput:
+      type: object
+      additionalProperties: false
+      required: [expectedWorkflowVersion, expectedProjectRevision]
+      properties:
+        expectedWorkflowVersion: { type: integer, format: int64, minimum: 1 }
+        expectedProjectRevision: { type: integer, format: int64, minimum: 0 }
+        destinationId: { type: string }
+    DeletedColumn:
+      type: object
+      additionalProperties: false
+      required: [id, affectedCount]
+      properties:
+        id: { type: string }
+        affectedCount: { type: integer, minimum: 0 }
+    MoveLane:
+      type: object
+      additionalProperties: false
+      required: [field, expected, value]
+      properties:
+        field: { type: string, enum: [assigneeId, parentId], x-enum-varnames: [LaneAssignee, LaneParent] }
+        expected: { type: string, nullable: true }
+        value: { type: string, nullable: true }

@@ -10,8 +10,8 @@ import (
 
 // Defines values for BoardKind.
 const (
-	Flow   BoardKind = "flow"
-	Sprint BoardKind = "sprint"
+	Flow        BoardKind = "flow"
+	SprintBoard BoardKind = "sprint"
 )
 
 // Valid indicates whether the value is a known member of the BoardKind enum.
@@ -19,7 +19,55 @@ func (e BoardKind) Valid() bool {
 	switch e {
 	case Flow:
 		return true
-	case Sprint:
+	case SprintBoard:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BoardScopeKind.
+const (
+	ScopeAll      BoardScopeKind = "all"
+	ScopeAssignee BoardScopeKind = "assignee"
+	ScopeEpic     BoardScopeKind = "epic"
+	ScopeLabel    BoardScopeKind = "label"
+	ScopeType     BoardScopeKind = "type"
+)
+
+// Valid indicates whether the value is a known member of the BoardScopeKind enum.
+func (e BoardScopeKind) Valid() bool {
+	switch e {
+	case ScopeAll:
+		return true
+	case ScopeAssignee:
+		return true
+	case ScopeEpic:
+		return true
+	case ScopeLabel:
+		return true
+	case ScopeType:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BoardScopeType.
+const (
+	ScopeBug   BoardScopeType = "bug"
+	ScopeStory BoardScopeType = "story"
+	ScopeTask  BoardScopeType = "task"
+)
+
+// Valid indicates whether the value is a known member of the BoardScopeType enum.
+func (e BoardScopeType) Valid() bool {
+	switch e {
+	case ScopeBug:
+		return true
+	case ScopeStory:
+		return true
+	case ScopeTask:
 		return true
 	default:
 		return false
@@ -155,6 +203,24 @@ func (e MeRole) Valid() bool {
 	case Member:
 		return true
 	case Viewer:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MoveLaneField.
+const (
+	LaneAssignee MoveLaneField = "assigneeId"
+	LaneParent   MoveLaneField = "parentId"
+)
+
+// Valid indicates whether the value is a known member of the MoveLaneField enum.
+func (e MoveLaneField) Valid() bool {
+	switch e {
+	case LaneAssignee:
+		return true
+	case LaneParent:
 		return true
 	default:
 		return false
@@ -342,17 +408,52 @@ type BatchResult struct {
 
 // Board defines model for Board.
 type Board struct {
-	Cards   []Issue   `json:"cards"`
-	Columns []Column  `json:"columns"`
-	Id      string    `json:"id"`
-	Kind    BoardKind `json:"kind"`
-	Name    string    `json:"name"`
-	People  []Person  `json:"people"`
-	Project Project   `json:"project"`
+	Cards           []Issue    `json:"cards"`
+	Columns         []Column   `json:"columns"`
+	Id              string     `json:"id"`
+	IsDefault       bool       `json:"isDefault"`
+	Kind            BoardKind  `json:"kind"`
+	Name            string     `json:"name"`
+	People          []Person   `json:"people"`
+	Project         Project    `json:"project"`
+	Scope           BoardScope `json:"scope"`
+	ScopeAvailable  bool       `json:"scopeAvailable"`
+	ScopeEpic       *IssueRef  `json:"scopeEpic,omitempty"`
+	ScopeLabel      *string    `json:"scopeLabel,omitempty"`
+	Version         int64      `json:"version"`
+	WorkflowVersion int64      `json:"workflowVersion"`
 }
 
-// BoardKind defines model for Board.Kind.
+// BoardKind defines model for BoardKind.
 type BoardKind string
+
+// BoardScope defines model for BoardScope.
+type BoardScope struct {
+	AssigneeId *string         `json:"assigneeId,omitempty"`
+	EpicId     *string         `json:"epicId,omitempty"`
+	Kind       BoardScopeKind  `json:"kind"`
+	LabelId    *string         `json:"labelId,omitempty"`
+	Type       *BoardScopeType `json:"type,omitempty"`
+}
+
+// BoardScopeKind defines model for BoardScope.Kind.
+type BoardScopeKind string
+
+// BoardScopeType defines model for BoardScope.Type.
+type BoardScopeType string
+
+// BoardSummary defines model for BoardSummary.
+type BoardSummary struct {
+	Id             string     `json:"id"`
+	IsDefault      bool       `json:"isDefault"`
+	Kind           BoardKind  `json:"kind"`
+	Name           string     `json:"name"`
+	Scope          BoardScope `json:"scope"`
+	ScopeAvailable bool       `json:"scopeAvailable"`
+	ScopeEpic      *IssueRef  `json:"scopeEpic,omitempty"`
+	ScopeLabel     *string    `json:"scopeLabel,omitempty"`
+	Version        int64      `json:"version"`
+}
 
 // BulkInput defines model for BulkInput.
 type BulkInput struct {
@@ -376,10 +477,20 @@ type Column struct {
 	Id       string         `json:"id"`
 	Name     string         `json:"name"`
 	Position int            `json:"position"`
+	WipLimit *int           `json:"wipLimit"`
 }
 
-// ColumnCategory defines model for Column.Category.
+// ColumnCategory defines model for ColumnCategory.
 type ColumnCategory string
+
+// ColumnImpact defines model for ColumnImpact.
+type ColumnImpact struct {
+	ColumnId        string `json:"columnId"`
+	DeletedCount    int    `json:"deletedCount"`
+	LiveCount       int    `json:"liveCount"`
+	ProjectRevision int64  `json:"projectRevision"`
+	WorkflowVersion int64  `json:"workflowVersion"`
+}
 
 // CommentPage defines model for CommentPage.
 type CommentPage struct {
@@ -387,6 +498,22 @@ type CommentPage struct {
 	Page      int            `json:"page"`
 	PageCount int            `json:"pageCount"`
 	Total     int            `json:"total"`
+}
+
+// CreateBoardInput defines model for CreateBoardInput.
+type CreateBoardInput struct {
+	Kind  BoardKind  `json:"kind"`
+	Name  string     `json:"name"`
+	Scope BoardScope `json:"scope"`
+}
+
+// CreateColumnInput defines model for CreateColumnInput.
+type CreateColumnInput struct {
+	AfterId                 *string        `json:"afterId,omitempty"`
+	Category                ColumnCategory `json:"category"`
+	ExpectedWorkflowVersion int64          `json:"expectedWorkflowVersion"`
+	Name                    string         `json:"name"`
+	WipLimit                *int           `json:"wipLimit"`
 }
 
 // CreateCommentInput defines model for CreateCommentInput.
@@ -435,9 +562,32 @@ type CreateReleaseInput struct {
 	Name string `json:"name"`
 }
 
+// DeleteBoardInput defines model for DeleteBoardInput.
+type DeleteBoardInput struct {
+	ExpectedVersion int64 `json:"expectedVersion"`
+}
+
+// DeleteColumnInput defines model for DeleteColumnInput.
+type DeleteColumnInput struct {
+	DestinationId           *string `json:"destinationId,omitempty"`
+	ExpectedProjectRevision int64   `json:"expectedProjectRevision"`
+	ExpectedWorkflowVersion int64   `json:"expectedWorkflowVersion"`
+}
+
 // DeleteCommentInput defines model for DeleteCommentInput.
 type DeleteCommentInput struct {
 	ExpectedVersion int64 `json:"expectedVersion"`
+}
+
+// DeletedBoard defines model for DeletedBoard.
+type DeletedBoard struct {
+	Id string `json:"id"`
+}
+
+// DeletedColumn defines model for DeletedColumn.
+type DeletedColumn struct {
+	AffectedCount int    `json:"affectedCount"`
+	Id            string `json:"id"`
 }
 
 // EditCommentInput defines model for EditCommentInput.
@@ -546,12 +696,14 @@ type IssueComment struct {
 
 // IssueOptions defines model for IssueOptions.
 type IssueOptions struct {
-	Columns     []Column  `json:"columns"`
-	Labels      []Label   `json:"labels"`
-	MyWorkCount int       `json:"myWorkCount"`
-	People      []Person  `json:"people"`
-	Project     Project   `json:"project"`
-	Releases    []Release `json:"releases"`
+	Boards          []BoardSummary `json:"boards"`
+	Columns         []Column       `json:"columns"`
+	Labels          []Label        `json:"labels"`
+	MyWorkCount     int            `json:"myWorkCount"`
+	People          []Person       `json:"people"`
+	Project         Project        `json:"project"`
+	Releases        []Release      `json:"releases"`
+	WorkflowVersion int64          `json:"workflowVersion"`
 }
 
 // IssueRef defines model for IssueRef.
@@ -612,10 +764,29 @@ type MeRole string
 
 // MoveIssueInput Omit both anchor fields to append. Provide both to place immediately before a versioned card in the target column.
 type MoveIssueInput struct {
-	BeforeId                *string `json:"beforeId,omitempty"`
-	BeforePositionVersion   *int64  `json:"beforePositionVersion,omitempty"`
-	ColumnId                string  `json:"columnId"`
-	ExpectedPositionVersion int64   `json:"expectedPositionVersion"`
+	BeforeId                *string   `json:"beforeId,omitempty"`
+	BeforePositionVersion   *int64    `json:"beforePositionVersion,omitempty"`
+	BoardId                 *string   `json:"boardId,omitempty"`
+	ColumnId                string    `json:"columnId"`
+	ExpectedBoardVersion    *int64    `json:"expectedBoardVersion,omitempty"`
+	ExpectedPositionVersion int64     `json:"expectedPositionVersion"`
+	Lane                    *MoveLane `json:"lane,omitempty"`
+}
+
+// MoveLane defines model for MoveLane.
+type MoveLane struct {
+	Expected *string       `json:"expected"`
+	Field    MoveLaneField `json:"field"`
+	Value    *string       `json:"value"`
+}
+
+// MoveLaneField defines model for MoveLane.Field.
+type MoveLaneField string
+
+// OrderColumnsInput defines model for OrderColumnsInput.
+type OrderColumnsInput struct {
+	ColumnIds               []string `json:"columnIds"`
+	ExpectedWorkflowVersion int64    `json:"expectedWorkflowVersion"`
 }
 
 // Person defines model for Person.
@@ -657,6 +828,23 @@ type SaveBodyInput struct {
 
 // ScalarValue defines model for ScalarValue.
 type ScalarValue = json.RawMessage
+
+// UpdateBoardInput defines model for UpdateBoardInput.
+type UpdateBoardInput struct {
+	ExpectedVersion int64      `json:"expectedVersion"`
+	Kind            BoardKind  `json:"kind"`
+	Name            string     `json:"name"`
+	Scope           BoardScope `json:"scope"`
+}
+
+// UpdateColumnInput defines model for UpdateColumnInput.
+type UpdateColumnInput struct {
+	Category                ColumnCategory `json:"category"`
+	ExpectedProjectRevision *int64         `json:"expectedProjectRevision,omitempty"`
+	ExpectedWorkflowVersion int64          `json:"expectedWorkflowVersion"`
+	Name                    string         `json:"name"`
+	WipLimit                *int           `json:"wipLimit"`
+}
 
 // Version defines model for Version.
 type Version struct {
@@ -773,6 +961,48 @@ type CreateProjectParams struct {
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
 
+// CreateBoardParams defines parameters for CreateBoard.
+type CreateBoardParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// DeleteBoardParams defines parameters for DeleteBoard.
+type DeleteBoardParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// UpdateBoardParams defines parameters for UpdateBoard.
+type UpdateBoardParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// CreateColumnParams defines parameters for CreateColumn.
+type CreateColumnParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// OrderColumnsParams defines parameters for OrderColumns.
+type OrderColumnsParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// UpdateColumnParams defines parameters for UpdateColumn.
+type UpdateColumnParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// DeleteColumnParams defines parameters for DeleteColumn.
+type DeleteColumnParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
 // GetIssueViewParams defines parameters for GetIssueView.
 type GetIssueViewParams struct {
 	Q         *string                      `form:"q,omitempty" json:"q,omitempty"`
@@ -864,6 +1094,27 @@ type MoveIssueJSONRequestBody = MoveIssueInput
 
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = CreateProjectInput
+
+// CreateBoardJSONRequestBody defines body for CreateBoard for application/json ContentType.
+type CreateBoardJSONRequestBody = CreateBoardInput
+
+// DeleteBoardJSONRequestBody defines body for DeleteBoard for application/json ContentType.
+type DeleteBoardJSONRequestBody = DeleteBoardInput
+
+// UpdateBoardJSONRequestBody defines body for UpdateBoard for application/json ContentType.
+type UpdateBoardJSONRequestBody = UpdateBoardInput
+
+// CreateColumnJSONRequestBody defines body for CreateColumn for application/json ContentType.
+type CreateColumnJSONRequestBody = CreateColumnInput
+
+// OrderColumnsJSONRequestBody defines body for OrderColumns for application/json ContentType.
+type OrderColumnsJSONRequestBody = OrderColumnsInput
+
+// UpdateColumnJSONRequestBody defines body for UpdateColumn for application/json ContentType.
+type UpdateColumnJSONRequestBody = UpdateColumnInput
+
+// DeleteColumnJSONRequestBody defines body for DeleteColumn for application/json ContentType.
+type DeleteColumnJSONRequestBody = DeleteColumnInput
 
 // CreateIssueJSONRequestBody defines body for CreateIssue for application/json ContentType.
 type CreateIssueJSONRequestBody = CreateIssueInput
