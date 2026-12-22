@@ -11,6 +11,17 @@ export STILL_TEST_ORIGIN="$STILL_TEST_URL"
 if [ "${STILL_DOCKER_BROWSER:-0}" = 1 ]; then
     export STILL_TEST_ORIGIN=http://127.0.0.1:8080
 fi
+# A targeted UI rerun still gets a clean project, migration and private bucket.
+# Keep dependency interruption and restart tests in the default release path.
+focused=0
+if [ "${1:-}" = --focused ]; then
+    focused=1
+    shift
+    if [ "$#" -eq 0 ]; then
+        echo 'Pass a Playwright file or filter after --focused.' >&2
+        exit 1
+    fi
+fi
 override=ci/compose.test.yaml
 . ci/isolated.sh
 
@@ -22,23 +33,29 @@ status() {
 
 compose build app
 compose up -d --wait --wait-timeout 120 db valkey rustfs
-. ci/storage.sh
-compose run --rm --no-deps app migrate
+if [ "$focused" = 1 ]; then
+    compose run --rm --no-deps bucket-init
+else
+    . ci/storage.sh
+    compose run --rm --no-deps app migrate
+fi
 compose run --rm --no-deps app migrate
 . ci/seed.sh
 compose up -d --no-deps --no-build --wait --wait-timeout 120 app
 status healthz 200
 status readyz 200
 
-# Only interrupt dependencies in this run's isolated project.
-compose stop valkey
-status readyz 200
-compose stop db
-status healthz 200
-status readyz 503
-compose up -d --no-deps --wait --wait-timeout 120 db valkey
-status readyz 200
-compose exec -T app /app/still healthcheck
+if [ "$focused" = 0 ]; then
+    # Only interrupt dependencies in this run's isolated project.
+    compose stop valkey
+    status readyz 200
+    compose stop db
+    status healthz 200
+    status readyz 503
+    compose up -d --no-deps --wait --wait-timeout 120 db valkey
+    status readyz 200
+    compose exec -T app /app/still healthcheck
+fi
 if [ "${STILL_DOCKER_BROWSER:-0}" = 1 ]; then
     . ci/browser-container.sh
 else
