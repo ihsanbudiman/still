@@ -95,6 +95,7 @@ func notFound(w http.ResponseWriter, r *http.Request) {
 }
 
 var dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+var numericLabel = regexp.MustCompile(`^([0-9]+|0x[0-9a-f]*)$`)
 
 // Only explicit local development origins may use cookies without Secure.
 // Never infer the origin or transport from forwarded request headers.
@@ -115,7 +116,8 @@ func parseOrigin(raw string) (*url.URL, error) {
 	host := u.Hostname()
 	ip, err := netip.ParseAddr(host)
 	if err != nil {
-		if len(host) > 253 || strings.HasPrefix(u.Host, "[") {
+		// Browsers treat hosts ending in a number as IPv4 addresses.
+		if len(host) > 253 || strings.HasPrefix(u.Host, "[") || numericLabel.MatchString(host[strings.LastIndexByte(host, '.')+1:]) {
 			return nil, invalid
 		}
 		for _, label := range strings.Split(host, ".") {
@@ -123,7 +125,7 @@ func parseOrigin(raw string) (*url.URL, error) {
 				return nil, invalid
 			}
 		}
-	} else if ip.Is6() != strings.HasPrefix(u.Host, "[") {
+	} else if ip.Is6() != strings.HasPrefix(u.Host, "[") || host != ip.String() || ip.Is4In6() {
 		return nil, invalid
 	}
 	if u.Scheme != "https" && !(u.Scheme == "http" && (host == "localhost" || ip.IsLoopback())) {

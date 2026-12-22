@@ -17,6 +17,8 @@ func TestOriginConfiguration(t *testing.T) {
 		"http://localhost.test", "http://127.0.0.1.test", "http://192.168.1.1", "https://",
 		"https://still.test/", "https://still.test?", "https://still.test#", "https://still.test:65536",
 		"https://still.test:443", "http://127.0.0.1:80", "http://[::1]:80",
+		"http://[0:0:0:0:0:0:0:1]:8787", "https://[::ffff:127.0.0.1]",
+		"https://127.1", "https://0177.0.0.1", "https://0x7f000001",
 		"https://secret@still.test", "https://still.test/path", "https://*", "https://still..test",
 	} {
 		if _, err := parseOrigin(raw); err == nil || strings.Contains(err.Error(), "secret") {
@@ -24,7 +26,7 @@ func TestOriginConfiguration(t *testing.T) {
 		}
 	}
 	for _, raw := range []string{"https://still.test", "https://still.test:1234", "http://localhost",
-		"http://127.0.0.1:8787", "http://[::1]:8787"} {
+		"http://127.0.0.1:8787", "http://[::1]:8787", "https://[2001:db8::1]"} {
 		if _, err := parseOrigin(raw); err != nil {
 			t.Errorf("%s: %v", raw, err)
 		}
