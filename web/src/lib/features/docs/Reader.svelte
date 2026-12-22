@@ -13,7 +13,7 @@
   import { plain, textOf } from '../issues/document';
   import type { EditorSource, Passage } from '../issues/editor';
   import Document from '../issues/Document.svelte';
-  import { useCollaborationWrite } from '../issues/write';
+  import { useWrite } from '../issues/write';
   import { needsRefresh } from './queries';
   import { inlineInput, threadHighlights } from './pages';
 
@@ -38,7 +38,7 @@
     threadHighlights(detail.plainText, threads, detail.page.version, activeHighlight)
   );
   const { draft, save } = untrack(() =>
-    useCollaborationWrite<InlineCommentInput, IssueComment>(
+    useWrite<InlineCommentInput, IssueComment>(
       detail.page.projectId,
       'docs',
       'inline',

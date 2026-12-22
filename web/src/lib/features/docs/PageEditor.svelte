@@ -1,6 +1,15 @@
 <script lang="ts">
+  import { createQuery } from '@tanstack/svelte-query';
+  import { chipIds } from './pages';
   import { untrack } from 'svelte';
-  import { createDoc, saveDoc, type DocDetail, type IssueOptions } from '$lib/api/client';
+  import {
+    createDoc,
+    saveDoc,
+    searchIssues,
+    type IssueRef,
+    type DocDetail,
+    type IssueOptions
+  } from '$lib/api/client';
   import { Button } from '$lib/components/ui/button';
   import { useSession } from '$lib/state/session';
   import Document from '../issues/Document.svelte';
@@ -28,10 +37,34 @@
   const session = useSession();
   const { draft, save } = untrack(() => write);
   const value = $derived(draft.value);
+  // Draft JSON retains only IDs. Reopening a draft must recheck unpublished
+  // links too, including deletions and renames since the last visit.
+  const draftIds = $derived.by(() => {
+    const published = new Set(detail?.issues.map((link) => link.issue.id));
+    return chipIds(value?.body).filter((id) => !published.has(id));
+  });
+  const draftIssues = createQuery(() => {
+    const ids = draftIds;
+    const project = options.project;
+    return {
+      queryKey: [...session.scope, 'draftIssues', project.id, ids],
+      enabled: ids.length > 0,
+      gcTime: 0,
+      queryFn: async ({ signal }) => {
+        const result: IssueRef[] = [];
+        for (let start = 0; start < ids.length; start += 50) {
+          const query = new URLSearchParams({ project: project.key, limit: '50' });
+          for (const id of ids.slice(start, start + 50)) query.append('id', id);
+          result.push(...(await searchIssues(query, signal)));
+        }
+        return result;
+      }
+    };
+  });
   const source = $derived({
     options,
     target: detail ? { kind: 'doc' as const, id: detail.page.id } : undefined,
-    issues: detail?.issues.map((link) => link.issue),
+    issues: [...(detail?.issues.map((link) => link.issue) ?? []), ...(draftIssues.data ?? [])],
     uploaded: () => void refresh()
   });
   const title = $derived(value?.title.trim() ?? '');
@@ -94,6 +127,18 @@
         if (value) draft.value = { ...value, title: event.currentTarget.value };
       }}
     />
+    {#if draftIssues.isError}
+      <p role="alert">
+        Couldn’t refresh linked issues. <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          onclick={() => draftIssues.refetch()}
+        >
+          Retry links
+        </Button>
+      </p>
+    {/if}
     {#if titleLong}<p role="alert" class="text-destructive">
         Use at most 200 characters for the title.
       </p>{/if}

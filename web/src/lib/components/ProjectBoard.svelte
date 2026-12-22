@@ -206,6 +206,7 @@
         'docTree',
         'doc',
         'docVersions',
+        'draftIssues',
         'docComments',
         'replies',
         'worklogs',

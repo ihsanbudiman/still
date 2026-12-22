@@ -3,22 +3,11 @@ import { useSession } from '$lib/state/session';
 import { useProjectDenial } from '$lib/state/project-denial';
 import { draftFor } from './drafts';
 
+// The mutation belongs to the original project even after the form closes.
+// Handle denials here so every draft, including creation, retires old reads.
 export function useWrite<D, R>(projectId: string, ...parts: string[]) {
-  return useDraftMutation<D, R>(projectId, parts);
-}
-
-export function useCollaborationWrite<D, R>(projectId: string, ...parts: string[]) {
-  return useDraftMutation<D, R>(projectId, parts, useProjectDenial(projectId));
-}
-
-// Use the session mutation cache for centralized authentication failures.
-// A mutation-level handler also runs when the originating panel has closed.
-function useDraftMutation<D, R>(
-  projectId: string,
-  parts: string[],
-  onError?: (error: unknown) => void
-) {
   const draft = draftFor<D>(useSession().scope, projectId, ...parts);
+  const onError = useProjectDenial(projectId);
   const mutation = createMutation(() => ({
     mutationFn: (send: () => Promise<R>) => send(),
     onError

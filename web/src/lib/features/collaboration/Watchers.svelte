@@ -6,7 +6,7 @@
   import { Button } from '$lib/components/ui/button';
   import { useSession } from '$lib/state/session';
   import { failure, retryable } from '$lib/state/requests';
-  import { useCollaborationWrite } from '../issues/write';
+  import { useWrite } from '../issues/write';
   import ReadError from './ReadError.svelte';
 
   let {
@@ -20,7 +20,7 @@
     queryFn: ({ signal }) => getWatchers(issueId, signal)
   }));
   const { draft, save } = untrack(() =>
-    useCollaborationWrite<never, IssueWatchers>(projectId, issueId, 'watch')
+    useWrite<never, IssueWatchers>(projectId, issueId, 'watch')
   );
   const data = $derived(watchers.isError && !retryable(watchers.error) ? undefined : watchers.data);
   let refreshing = $state(false);

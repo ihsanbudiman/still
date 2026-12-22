@@ -1,5 +1,14 @@
+import { ReplaceAroundStep } from '@tiptap/pm/transform';
 import type { Fragment } from '@tiptap/pm/model';
 import { Plugin, type Selection } from '@tiptap/pm/state';
+
+export function referenceCount(content: Fragment) {
+  let count = 0;
+  content.descendants((node) => {
+    if (['privateImage', 'mention', 'issueChip'].includes(node.type.name)) count++;
+  });
+  return count;
+}
 
 export function canInsertTable({ $from, $to }: Selection) {
   return $from.depth <= 1 && $to.depth <= 1;
@@ -52,6 +61,21 @@ export function contentGuard(report: (problem: string) => void) {
   return new Plugin({
     filterTransaction(transaction) {
       if (!transaction.docChanged) return true;
+      // Code blocks allow only text. ProseMirror clears incompatible atoms
+      // before its wrapping step, even when only the caret is in that block.
+      if (
+        transaction.steps.some(
+          (step) =>
+            step instanceof ReplaceAroundStep &&
+            step.slice.content.firstChild?.type.name === 'codeBlock'
+        ) &&
+        referenceCount(transaction.doc.content) < referenceCount(transaction.before.content)
+      ) {
+        report(
+          'Move mentions, issues and images outside this paragraph before converting it to a code block.'
+        );
+        return false;
+      }
       const problem = contentProblem(transaction.doc.content);
       if (problem) report(problem);
       return !problem;

@@ -3,6 +3,16 @@ import type { DocSummary, InlineCommentInput, IssueComment, RichText } from '$li
 import type { Highlight, Passage } from '../issues/editor';
 import { textOf } from '../issues/document';
 
+export function chipIds(body?: JSONContent) {
+  const ids = new Set<string>();
+  function visit(node: JSONContent) {
+    if (node.type === 'issueChip' && typeof node.attrs?.id === 'string') ids.add(node.attrs.id);
+    node.content?.forEach(visit);
+  }
+  if (body) visit(body);
+  return [...ids].sort();
+}
+
 export const pagePath = (id: string) => '/docs/' + encodeURIComponent(id);
 export const directoryPath = (key: string) => '/p/' + encodeURIComponent(key) + '/docs';
 export const dateLabel = (date: string) =>

@@ -79,3 +79,28 @@ describe('page table constraints', () => {
     }
   });
 });
+
+describe('code block formatting', () => {
+  for (const atom of ['mention', 'issueChip', 'privateImage']) {
+    it('keeps ' + atom + ' even when selection excludes it', () => {
+      const p = schema.node('paragraph', null, [
+        schema.text('before'),
+        schema.node(atom, { id: 'a44d4a55-819d-44ae-b359-19154b386797' }),
+        schema.text('after')
+      ]);
+      const report = vi.fn();
+      const state = EditorState.create({
+        doc: schema.node('doc', null, [p, paragraph]),
+        plugins: [contentGuard(report)]
+      });
+      const conversion = state.tr.setBlockType(1, 1, schema.nodes.codeBlock);
+      expect(state.apply(conversion).doc.toJSON()).toEqual(state.doc.toJSON());
+      expect(report).toHaveBeenCalledWith(expect.stringContaining('code block'));
+      expect(
+        state.apply(state.tr.setBlockType(p.nodeSize + 1, p.nodeSize + 1, schema.nodes.codeBlock))
+          .doc.lastChild?.type.name
+      ).toBe('codeBlock');
+      expect(state.apply(state.tr.delete(7, 8)).doc.firstChild?.textContent).toBe('beforeafter');
+    });
+  }
+});

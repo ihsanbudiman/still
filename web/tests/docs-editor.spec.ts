@@ -214,3 +214,76 @@ test('Old selector offsets are ignored when matching text becomes ambiguous on t
   await expect(article(page).locator('[data-thread]')).toHaveCount(0);
   expect(reads).toBeGreaterThanOrEqual(2);
 });
+
+test('A reopened draft resolves unpublished issue chips and all code block controls preserve them', async ({
+  page
+}) => {
+  const p = await newProject(page.request);
+  const issue = await p.create('Supply chain');
+  const doc = await createPage(page, p, 'Draft links', 'Review');
+  const path = '/docs/' + doc.id;
+  await page.goto(path);
+  await button(page, 'Edit page').click();
+  const editor = textbox(page, 'Page body');
+  const chip = editor.getByRole('link');
+  await editor.press('End');
+  await editor.pressSequentially(' #' + issue.key);
+  await button(page, issue.key + ' · ' + issue.title).click();
+  await expect(chip).toHaveText(issue.key + ' · ' + issue.title);
+  await page.getByRole('link', { name: 'All pages' }).click();
+  await write(page.request, 'PATCH', '/issues/' + issue.id, {
+    changes: [{ field: 'title', expected: issue.title, value: 'Warehouse review' }]
+  });
+  await page.getByRole('link', { name: doc.title, exact: true }).click();
+  await expect(chip).toHaveText(issue.key + ' · Warehouse review');
+  const controls = page.getByRole('group', { name: 'Text formatting' }).first();
+  for (const action of ['toolbar', 'slash', 'key']) {
+    await editor.press('End');
+    if (action === 'toolbar') await button(controls, 'Code block').click();
+    if (action === 'slash') {
+      await editor.pressSequentially(' /code');
+      await button(page.getByRole('group', { name: 'Insert a block' }), 'Code block').click();
+    }
+    if (action === 'key') await editor.press('ControlOrMeta+Alt+c');
+    const warning = page.getByRole('alert').filter({ hasText: 'before converting' });
+    await expect(warning).toBeVisible();
+    await expect(editor.locator('pre')).toHaveCount(0);
+    await expect(chip).toHaveText(issue.key + ' · Warehouse review');
+    await button(warning, 'Dismiss').click();
+  }
+  await button(page, 'Save page').click();
+  await expect(article(page).getByRole('link')).toHaveText(issue.key + ' · Warehouse review');
+  expect((await read<DocDetail>(page.request, path)).issues[0].embedded).toBe(true);
+});
+
+test('A denied issue creation from Docs retires private content before rechecking membership', async ({
+  page
+}) => {
+  const p = await newProject(page.request);
+  const secret = 'Project-only page text';
+  const doc = await createPage(page, p, 'Restricted page', secret);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/docs/' + doc.id);
+  await expect(article(page)).toHaveText(secret);
+  await button(page, 'Create').click();
+  const dialog = page.getByRole('dialog');
+  await textbox(dialog, 'Issue title').fill('Attempt after revocation');
+  await expect(button(dialog, 'Create issue')).toBeEnabled();
+  await page.route('**/api/v1/**', (r) => {
+    if (r.request().method() === 'GET')
+      return r.fulfill({
+        status: 503,
+        json: { code: 'unavailable', message: 'Recheck unavailable' }
+      });
+    return r.fulfill({ status: 404, json: { code: 'not_found', message: 'Not found' } });
+  });
+  await button(dialog, 'Create issue').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('alert').first()).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(secret);
+  await page.unroute('**/api/v1/**');
+  await button(page, 'Retry').first().click();
+  await expect(article(page)).toHaveText(secret);
+  expect(errors).toEqual([]);
+});

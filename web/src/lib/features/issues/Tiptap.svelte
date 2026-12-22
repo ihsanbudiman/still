@@ -411,7 +411,8 @@
       update ||
       !thread ||
       !window.getSelection()?.isCollapsed ||
-      !(event.target instanceof Element)
+      !(event.target instanceof Element) ||
+      event.target.closest('a[href]')
     )
       return false;
     const hits = new Set<string>();

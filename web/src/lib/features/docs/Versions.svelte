@@ -15,7 +15,7 @@
   import { failure } from '$lib/state/requests';
   import Document from '../issues/Document.svelte';
   import type { EditorSource } from '../issues/editor';
-  import { useCollaborationWrite } from '../issues/write';
+  import { useWrite } from '../issues/write';
   import { needsRefresh } from './queries';
   import { dateLabel } from './pages';
 
@@ -30,7 +30,7 @@
   let page = $state(1);
   let preview = $state<HTMLElement>();
   const { draft, save } = untrack(() =>
-    useCollaborationWrite<RestoreDocInput, DocSummary>(doc.projectId, 'docs', 'restore', doc.id)
+    useWrite<RestoreDocInput, DocSummary>(doc.projectId, 'docs', 'restore', doc.id)
   );
   const selected = $derived(draft.value);
   const list = createQuery(() => {

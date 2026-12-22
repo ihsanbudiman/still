@@ -7,7 +7,7 @@
   import { useSession } from '$lib/state/session';
   import { failure } from '$lib/state/requests';
   import RichDraft from '../issues/RichDraft.svelte';
-  import { useCollaborationWrite } from '../issues/write';
+  import { useWrite } from '../issues/write';
   import { dated } from '../issues/fields';
   import { commentPath, reveal, type DiscussionProps } from './discussion';
 
@@ -33,7 +33,7 @@
   const anchor = $derived(comment.anchor);
   const placed = $derived(anchor?.currentStart !== undefined && anchor.currentEnd !== undefined);
   const { draft, save } = untrack(() =>
-    useCollaborationWrite<never, BatchResult>(
+    useWrite<never, BatchResult>(
       options.project.id,
       target.kind === 'issue' ? target.id : 'doc:' + target.id,
       'comment-action',

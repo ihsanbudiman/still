@@ -1,15 +1,9 @@
-import type { Fragment, Slice } from '@tiptap/pm/model';
+import type { Slice } from '@tiptap/pm/model';
 import type { EditorView } from '@tiptap/pm/view';
 import { handlePaste as pasteCells } from '@tiptap/pm/tables';
 import { newRetryKey } from '$lib/state/requests';
 
-function referenceCount(content: Fragment) {
-  let count = 0;
-  content.descendants((node) => {
-    if (['privateImage', 'mention', 'issueChip'].includes(node.type.name)) count++;
-  });
-  return count;
-}
+import { referenceCount } from './editor-rules';
 
 // Keep only the most recent rich selection, owned by one mounted editor.
 // HTML carries a random capability, never a serialized set of trusted IDs.

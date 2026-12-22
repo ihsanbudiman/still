@@ -8,7 +8,7 @@ import {
   type RichText
 } from '$lib/api/client';
 import { useSession } from '$lib/state/session';
-import { useCollaborationWrite } from '../issues/write';
+import { useWrite } from '../issues/write';
 
 export function useDirectory(project: Project, search = () => '') {
   const session = useSession();
@@ -34,7 +34,7 @@ export function needsRefresh(error: unknown) {
 }
 
 export function usePageWrite(projectId: string, action: 'new' | 'edit', id: string) {
-  return useCollaborationWrite<{ title: string; body: RichText; version: number }, DocSummary>(
+  return useWrite<{ title: string; body: RichText; version: number }, DocSummary>(
     projectId,
     'docs',
     action,
