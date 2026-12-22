@@ -73,17 +73,26 @@
 
   // Update only the contents of the leaf view, never the document, history
   // or selection. Use the same authorized renderer as static comments.
+  // Track the lookup once in the component, even if a response arrives
+  // while ProseMirror is mounting or replacing its node views.
+  const references = new Set<() => void>();
+  $effect(() => {
+    lookup;
+    for (const paint of references) paint();
+  });
   const referenceView: NodeViewRenderer = ({ node }) => {
     const dom = document.createElement('span');
-    const destroy = $effect.root(() => {
-      $effect(() => {
-        const rendered = DOMSerializer.renderSpec(document, node.type.spec.toDOM!(node)).dom;
-        if (!dom.firstChild?.isEqualNode(rendered)) dom.replaceChildren(rendered);
-      });
-    });
+    const paint = () => {
+      const rendered = DOMSerializer.renderSpec(document, node.type.spec.toDOM!(node)).dom;
+      if (!dom.firstChild?.isEqualNode(rendered)) dom.replaceChildren(rendered);
+    };
+    untrack(paint);
+    references.add(paint);
     return {
       dom,
-      destroy,
+      destroy() {
+        references.delete(paint);
+      },
       // An issue chip in the reader is a native link. Keep ProseMirror
       // from turning its pointer events into an atom selection.
       stopEvent: (event) =>

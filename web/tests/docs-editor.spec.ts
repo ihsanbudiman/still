@@ -234,8 +234,28 @@ test('A reopened draft resolves unpublished issue chips and all code block contr
   await write(page.request, 'PATCH', '/issues/' + issue.id, {
     changes: [{ field: 'title', expected: issue.title, value: 'Warehouse review' }]
   });
+  // A fast result can arrive while ProseMirror mounts. Exercise that
+  // path and then a deliberately late result in the same draft.
   await page.getByRole('link', { name: doc.title, exact: true }).click();
   await expect(chip).toHaveText(issue.key + ' · Warehouse review');
+  await page.getByRole('link', { name: 'All pages' }).click();
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => (release = resolve));
+  const search = '**/api/v1/search?**';
+  await page.route(search, async (route) => {
+    if (new URL(route.request().url()).searchParams.getAll('id').includes(issue.id)) await pending;
+    await route.continue();
+  });
+  try {
+    await page.getByRole('link', { name: doc.title, exact: true }).click();
+    await expect(editor).toContainText('Unavailable issue');
+    await editor.press('End');
+  } finally {
+    release();
+  }
+  await expect(chip).toHaveText(issue.key + ' · Warehouse review');
+  await expect(editor).toBeFocused();
+  await page.unroute(search);
   const controls = page.getByRole('group', { name: 'Text formatting' }).first();
   for (const action of ['toolbar', 'slash', 'key']) {
     await editor.press('End');
