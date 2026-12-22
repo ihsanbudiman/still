@@ -86,3 +86,29 @@ func TestDecodeEndpointBudgets(t *testing.T) {
 		}
 	}
 }
+
+func TestExplicitColumnAndLaneFields(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		dst  any
+		ok   bool
+	}{
+		{`{"name":"Review"}`, &api.CreateColumnInput{}, false},
+		{`{"name":"Review","wipLimit":null}`, &api.CreateColumnInput{}, true},
+		{`{"wipLimit":12}`, &api.UpdateColumnInput{}, true},
+		{`{"category":"done"}`, &api.UpdateColumnInput{}, false},
+		{`{"expectedWorkflowVersion":1}`, &api.DeleteColumnInput{}, false},
+		{`{"expectedProjectRevision":0}`, &api.DeleteColumnInput{}, true},
+		{`{"lane":{"field":"assigneeId","expected":null,"value":null}}`, &api.MoveIssueInput{}, true},
+		{`{"lane":{"field":"assigneeId","value":null}}`, &api.MoveIssueInput{}, false},
+		{`{"lane":{"field":"parentId","expected":null}}`, &api.MoveIssueInput{}, false},
+		{`{"lane":null}`, &api.MoveIssueInput{}, false},
+		{`{"columnId":"old","expectedPositionVersion":1}`, &api.MoveIssueInput{}, true},
+	} {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("POST", "/", strings.NewReader(tc.body))
+		if Decode(w, r, tc.dst, "wipLimit", "lane.expected", "lane.value") != tc.ok {
+			t.Errorf("unexpected field presence handling: %s", tc.body)
+		}
+	}
+}

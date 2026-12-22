@@ -52,7 +52,7 @@ func Decode(w http.ResponseWriter, r *http.Request, dst any, nullable ...string)
 	d := json.NewDecoder(bytes.NewReader(body))
 	d.DisallowUnknownFields()
 	if err != nil || len(body) == 0 || body[0] != '{' || !utf8.Valid(body) ||
-		d.Decode(dst) != nil || d.Decode(new(any)) != io.EOF || !validNulls(body, nullable) {
+		d.Decode(dst) != nil || d.Decode(new(any)) != io.EOF || !validNulls(body, nullable) || !requiredFields(body, dst) {
 		Error(w, http.StatusBadRequest, "invalid_request", "Expected a valid JSON object.")
 		return false
 	}
@@ -95,6 +95,26 @@ func validFields(value any, nullable []string) bool {
 			if child == nil || !validFields(child, nullable) {
 				return false
 			}
+		}
+	}
+	return true
+}
+
+// A typed nil cannot distinguish a missing property from an explicit clear.
+// Check the ambiguous required properties before idempotency is resolved.
+func requiredFields(body []byte, dst any) bool {
+	var fields map[string]json.RawMessage
+	switch in := dst.(type) {
+	case *api.CreateColumnInput, *api.UpdateColumnInput:
+		return json.Unmarshal(body, &fields) == nil && fields["wipLimit"] != nil
+	case *api.DeleteColumnInput:
+		return json.Unmarshal(body, &fields) == nil && fields["expectedProjectRevision"] != nil
+	case *api.MoveIssueInput:
+		if in.Lane != nil {
+			var envelope struct {
+				Lane map[string]json.RawMessage `json:"lane"`
+			}
+			return json.Unmarshal(body, &envelope) == nil && envelope.Lane["expected"] != nil && envelope.Lane["value"] != nil
 		}
 	}
 	return true
