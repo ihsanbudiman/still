@@ -22,7 +22,7 @@ Use the milestone table for status and the checkboxes for work. Assign an owner 
 | M0 | Foundation and design system | Design gates | Done | [Gates and evidence](docs/quality/README.md#m0) |
 | M1 | Sign in, create a project and move a card | M0 | Done | [Gates and evidence](docs/quality/README.md#m1) |
 | M2 | Issues, All issues and My work | M1 | Done | [Gates and evidence](docs/quality/README.md#m2) |
-| M3 | Boards and workflows | M2 | In review | [Gates and evidence](docs/quality/README.md#m3) |
+| M3 | Boards and workflows | M2 | Done | [Gates and evidence](docs/quality/README.md#m3) |
 | M4 | Backlog, sprints and history capture | M3 | Not started | — |
 | M5 | Burndown and Timeline | M4 | Not started | — |
 | M6 | Collaboration, Docs and Inbox | M2; can run alongside M3–M5 | Not started | — |
@@ -101,7 +101,7 @@ Workspace administration is workspace-scoped. Project moderation and configurati
 - [x] Support multiple sprint and flow boards, board scope filters, row grouping by epic or assignee, ranking, contextual actions and column creation, rename, reorder, category, WIP limit and deletion.
 - [x] Preserve at least one done and one non-done column. Require a destination when deleting a populated column, including references from soft-deleted issues.
 - [x] Compute WIP counts before personal filters, within board scope. Warn rather than block. Use `done_at`, not last edit time, if D9 limits completed cards.
-- [ ] **Accept:** Keyboard and touch alternatives exist for drag operations. Filtered views cannot hide a WIP warning. Concurrent moves never duplicate ranks. Deletion and restoration leave no invalid references.
+- [x] **Accept:** Keyboard and touch alternatives exist for drag operations. Filtered views cannot hide a WIP warning. Concurrent moves never duplicate ranks. Deletion and restoration leave no invalid references.
 
 ### M4 — Backlog, sprints and event capture
 

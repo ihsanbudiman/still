@@ -135,3 +135,21 @@ The first recheck passed all 118 Chromium and WebKit cases. Firefox failed a key
 - `d9ba3cb` preserves compatible views during split reads, waits for a reordered column to settle before restoring focus, applies acknowledged scope and card edits before refetching, and uses the newer project count. The Firefox column probe passed 16 times after this change. The old build also passed 16 isolated attempts, so the full suite remains important.
 - `bb15864` observes the original in-flight submission from the reopened editor and rechecks epic destinations. `5cbbe47` adds eight end-to-end cases including delayed and failed responses. The 31 targeted Chromium cases and 84 frontend unit tests passed.
 - The backend reviewer raised a further edge case after passing the previous candidate. An unrelated title edit changed how a revoked assignee was reported. The regression reproduced this difference. `87ce8b7` requires a real placement change. The final independent backend review passed 63 top-level tests across two disposable race runs, including both large-project cases. The separate non-race performance measurements above remain the timing reference.
+
+### Confirmations during interrupted refreshes
+
+The last full run on `87ce8b7` passed all 126 cases in each of Chromium, Firefox and WebKit. The clean Firefox run also verified generated code, static checks, race tests, formatting, types and 84 frontend unit tests. The 10,000-card run measured 80 ms p95 for Board and 67 ms p95 for 200 ordinary edits. The deliberately heavy history writes took 8.48 seconds. First display took 771 ms and the last-card search took 163 ms. These measurements were taken before the targeted corrections below and are local results.
+
+The extra review and QA probes found six failure paths and loss of Add issue focus across three layouts. All nine now have [browser regressions](../../web/tests/board-resilience.spec.ts).
+
+- `358d984` preserves Add issue focus through an external reorder, including narrow grouped layouts. Enter still uses the original column.
+- `82d4fab` keeps independent edits while requiring explicit replacement of unavailable proposed values. Both status controls use the latest workflow.
+- `993c1df` applies confirmed limits and removes deleted cards even after a failed read. After a scope expansion, a retry replaces partial WIP totals until the matching card set arrives.
+
+On `a792801`, 54 focused unit tests and 55 Chromium checks passed with clean Svelte and TypeScript checks. Independent QA passed the nine new cases in WebKit. The focused rerun reused the earlier backend and cross-browser evidence. Docker compilation now limits parallelism and targeted UI checks can skip interruption tests without changing the default release suite.
+
+A subsequent review found three sequences outside the earlier tests. `77d880c` uses the workflow that the user confirmed if options are older, hides pending counts for an incomplete scope, and resets deleted details and affected list snapshots. The tests hold a broader scope response open, interrupt both reads after a populated column is deleted from a newer board, and exercise Forward after deletion with a failed detail read followed by Undo. All 18 targeted Chromium cases passed with one worker and Svelte and TypeScript reported no errors.
+
+The recheck identified an interval during Retry where the removed column could become actionable again and a loss of switcher focus after broadening scope from the keyboard. `b6686cf` keeps incompatible workflows hidden while fetching and remembers the control across remounts. The tests now pause the response and check the intermediate state, focus and next keyboard action. All 15 targeted Chromium cases passed with clean Svelte and TypeScript checks.
+
+**Gate result** · Independent backend review passed on `87ce8b7`, with no subsequent backend code changes. The frontend reviewer and QA both passed `b6686cf` after inspecting the final correction and the shared Chromium run. The last two corrections have targeted Chromium evidence only. Cross-engine release coverage remains part of M7.
