@@ -36,7 +36,7 @@
     issueKey,
     opener,
     eventSeq,
-    eventIssue,
+    originIssue,
     group,
     board,
     direct,
@@ -55,7 +55,7 @@
     issueKey: string;
     opener?: HTMLElement;
     eventSeq?: string | null;
-    eventIssue?: string | null;
+    originIssue?: string | null;
     group: BoardGroup;
     board: Board;
     direct: boolean;
@@ -133,27 +133,21 @@
   }
   // On reload the URL survives but the original opener does not.
   const originalSeq = untrack(() => eventSeq);
-  const originalKey = untrack(() => eventIssue);
+  const originalKey = untrack(() => originIssue);
   function restoreCard(event: Event) {
     if (!parsed || direct) return;
     // The same issue can have several chart events. Prefer the exact
     // opening control, even if a refetch replaced its DOM element.
-    const seq = opener?.dataset.eventSeq ?? originalSeq;
-    const sourceKey = opener?.dataset.issueKey ?? originalKey ?? parsed.key;
-    const replacement =
-      seq && sourceKey
-        ? document.querySelector<HTMLElement>(
-            '[data-event-seq="' +
-              CSS.escape(seq) +
-              '"][data-issue-key="' +
-              CSS.escape(sourceKey) +
-              '"]'
-          )
-        : null;
+    const seq = originalSeq ?? opener?.dataset.eventSeq;
+    const sourceKey = originalKey ?? opener?.dataset.issueKey ?? parsed.key;
+    const selector = '[data-issue-key="' + CSS.escape(sourceKey) + '"]';
+    const sameEvent = seq ? '[data-event-seq="' + CSS.escape(seq) + '"]' : '';
     const button =
-      (opener?.isConnected && !opener.matches(':disabled,[aria-disabled="true"]')
+      (opener?.isConnected &&
+      opener.matches(selector + sameEvent + ':not(:disabled,[aria-disabled="true"])')
         ? opener
-        : replacement) ??
+        : document.querySelector<HTMLElement>(selector + sameEvent)) ??
+      document.querySelector<HTMLElement>(selector) ??
       document.querySelector<HTMLElement>('[data-issue-key="' + parsed.key + '"]') ??
       document.querySelector<HTMLElement>('[data-issue-key]') ??
       document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');

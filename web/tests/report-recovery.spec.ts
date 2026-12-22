@@ -94,6 +94,7 @@ test('Burndown restores the exact event after a panel reload', async ({ page }) 
     (u) =>
       u.pathname === base + 'burndown' &&
       !u.searchParams.has('eventSeq') &&
+      !u.searchParams.has('originIssue') &&
       !u.searchParams.has('issue')
   );
 });
@@ -139,7 +140,7 @@ test('Burndown returns to the original event after navigating to a parent and re
   await expect(panel).toContainText(epic.title);
   await expect(page).toHaveURL(
     (u) =>
-      u.searchParams.get('issue') === epic.key && u.searchParams.get('eventIssue') === issue.key
+      u.searchParams.get('issue') === epic.key && u.searchParams.get('originIssue') === issue.key
   );
   await page.reload();
   await expect(panel).toContainText(epic.title);
@@ -177,4 +178,24 @@ test('A project denial in Timeline invalidates Burndown across tabs and browser 
   await page.unroute(report);
   await button(page, 'Retry').click();
   await expect(card(page, issue.key)).toHaveCount(2);
+});
+
+test('Timeline restores the story after following a sub-task without a row and reloading', async ({
+  page
+}) => {
+  const { base, issue, sub } = await reportSample(page);
+  await page.goto(base + 'timeline');
+  const original = card(page, issue.key);
+  await original.press('Enter');
+  const panel = page.getByRole('dialog');
+  await expect(panel).toContainText(issue.title);
+  await panel.getByRole('button').filter({ hasText: sub.title }).click();
+  await expect(page).toHaveURL((u) => u.searchParams.get('issue') === sub.key);
+  await page.reload();
+  await expect(panel).toContainText(sub.title);
+  await expect(original).toBeAttached();
+  await expect(card(page, sub.key)).toHaveCount(0);
+  await button(panel, 'Close').click();
+  await expect(original).toBeFocused();
+  await expect(page).toHaveURL((u) => u.pathname === base + 'timeline' && !u.search);
 });

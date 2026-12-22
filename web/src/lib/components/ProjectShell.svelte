@@ -220,9 +220,9 @@
         replaceState(url, page.state);
       }
       url.searchParams.set('issue', key);
-      if (!issueKey && view === 'burndown' && opener?.dataset.eventSeq) {
-        url.searchParams.set('eventSeq', opener.dataset.eventSeq);
-        url.searchParams.set('eventIssue', key);
+      if (!issueKey && opener && (view === 'timeline' || view === 'burndown')) {
+        url.searchParams.set('originIssue', key);
+        if (opener.dataset.eventSeq) url.searchParams.set('eventSeq', opener.dataset.eventSeq);
       }
       // Child/parent navigation stays one panel above the filtered view.
       if (issueKey)
@@ -241,9 +241,9 @@
       return;
     }
     url.searchParams.delete('issue');
-    if (view === 'burndown') {
+    if (view === 'burndown' || view === 'timeline') {
       url.searchParams.delete('eventSeq');
-      url.searchParams.delete('eventIssue');
+      url.searchParams.delete('originIssue');
     }
     if (page.state.issuePanelBack || previousPageMatches(url)) {
       history.back();
@@ -401,7 +401,9 @@
         {issueKey}
         opener={view === 'timeline' || view === 'burndown' ? reportOrigin : undefined}
         eventSeq={view === 'burndown' ? page.url.searchParams.get('eventSeq') : null}
-        eventIssue={view === 'burndown' ? page.url.searchParams.get('eventIssue') : null}
+        originIssue={view === 'timeline' || view === 'burndown'
+          ? page.url.searchParams.get('originIssue')
+          : null}
         {group}
         {options}
         {refresh}
