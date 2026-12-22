@@ -153,8 +153,13 @@ compose exec -T rustfs sh -ec '
 # Starting an already migrated restore must reject the wrong key before
 # opening the web root. A missing directory also prevents a faulty build
 # from starting a long-running HTTP listener in this negative test.
-if STILL_TOTP_KEY="$(openssl rand -hex 32)" compose run --rm -T --no-deps \
-    -e WEB_DIR=/missing-test-web app serve >"$scratch/wrong-key.log" 2>&1; then
+# Variable assignments to shell functions can persist after they return.
+# Confine the throwaway key to this process and its disposable container.
+if (
+    STILL_TOTP_KEY=$(openssl rand -hex 32) || exit 1
+    export STILL_TOTP_KEY
+    compose run --rm -T --no-deps -e WEB_DIR=/missing-test-web app serve
+) >"$scratch/wrong-key.log" 2>&1; then
     fail 'The restored server accepted the wrong authenticator key.'
 fi
 grep -q 'cannot decrypt enrolled two-step' "$scratch/wrong-key.log" ||
