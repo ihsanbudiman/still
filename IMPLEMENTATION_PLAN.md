@@ -26,7 +26,7 @@ Use the milestone table for status and the checkboxes for work. Assign an owner 
 | M4 | Backlog, sprints and history capture | M3 | Done | [Gates and evidence](docs/quality/README.md#m4) |
 | M5 | Burndown and Timeline | M4 | Done | [Gates and evidence](docs/quality/README.md#m5) |
 | M6 | Collaboration, Docs and Inbox | M2; can run alongside M3–M5 | Done | [Gates and evidence](docs/quality/README.md#m6) |
-| M7 | Administration, CSV and release readiness | M5, M6 | Not started | — |
+| M7 | Administration, CSV and release readiness | M5, M6 | In progress | [Gates and evidence](docs/quality/README.md#m7) |
 | M8 | GitHub integration | M7 | Deferred | D7 |
 | M9 | Jira Cloud and Confluence transfers | M7; independent of M8 | Deferred | D7 |
 

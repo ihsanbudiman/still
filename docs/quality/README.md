@@ -242,3 +242,7 @@ The [collaboration plan](m6.md) records decisions on private project content, do
 - Independent QA passed all 17 M6 scenarios on WebKit at `5b34b22`. A final WebKit recheck passed 9/9 editor scenarios on `0088876`, including two additional link regressions. The 98-case Chromium regression selection passed, including the new cases and the previously ambiguous short-viewport keyboard test. The issue details and attachment regions are distinct. The test now identifies the intended scroll region by name. All selected desktop, narrow, light and dark accessibility checks passed.
 - The [board settings](../../web/tests/board-settings.spec.ts), [sprint discovery](../../web/tests/sprint-discovery.spec.ts), [issue directory](../../server/internal/issues/discovery_test.go) and [board scope](../../server/internal/issues/placement_test.go) checks cover the My work count and routing decisions. Committed-response retry tests now include collaboration. Large-history and whole-release coverage remain part of M7.
 - The local stack was rebuilt and migrated. Docker reported all four services healthy, with only the app bound to loopback. All fault injection and seeded accounts used disposable stacks.
+
+## M7
+
+The [administration and release plan](m7.md) records identity, CSV, recovery, verification and delivery decisions. External provider connections remain deferred.
