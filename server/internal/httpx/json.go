@@ -43,6 +43,10 @@ func Decode(w http.ResponseWriter, r *http.Request, dst any, nullable ...string)
 		// Short paragraphs can expand a valid 20k description or 10k
 		// comment into hundreds of KiB of Tiptap nodes.
 		limit = 1 << 20
+	case *api.InlineCommentInput:
+		limit = 1 << 20
+	case *api.CreateDocInput, *api.SaveDocInput:
+		limit = 4 << 20
 	case *api.BulkInput:
 		// Each of up to 200 items carries expected and replacement values.
 		// Allow multibyte text and escaped characters alongside label IDs.
@@ -156,6 +160,28 @@ func requiredFields(body []byte, dst any) bool {
 		return true
 	}
 	switch in := dst.(type) {
+	case *api.CreateDocInput:
+		return has("parentId", "title", "body")
+	case *api.SaveDocInput:
+		return has("expectedVersion", "title", "body")
+	case *api.MoveDocInput:
+		return has("expectedParentId", "parentId")
+	case *api.InlineCommentInput:
+		return has("sourceVersion", "start", "end", "quote", "prefix", "suffix", "body")
+	case *api.ResolutionInput:
+		return has("expected", "resolved")
+	case *api.EstimateInput:
+		return has("expected", "minutes")
+	case *api.WatchInput:
+		return has("watching")
+	case *api.LinkDocInput:
+		return has("docId", "linked")
+	case *api.ReactionInput:
+		return has("emoji", "active")
+	case *api.CreateWorklogInput, *api.EditWorklogInput:
+		return has("minutes", "workedOn", "note")
+	case *api.InboxReadAll:
+		return has("through")
 	case *api.SprintFields, *api.SprintUpdate, *api.SprintStart:
 		return has("startDate", "endDate", "goal", "nonWorkingDays")
 	case *api.SprintComplete:

@@ -76,8 +76,12 @@ func Save(ctx context.Context, q *store.Queries, row store.IdempotencyKey, proje
 		return nil, err
 	}
 	// Return PostgreSQL's JSONB representation on the first response too.
+	var project *string
+	if projectID != "" {
+		project = &projectID
+	}
 	return q.CompleteRetry(ctx, store.CompleteRetryParams{
-		WorkspaceID: row.WorkspaceID, UserID: row.UserID, Key: row.Key, ProjectID: &projectID,
+		WorkspaceID: row.WorkspaceID, UserID: row.UserID, Key: row.Key, ProjectID: project,
 		Status: pgtype.Int4{Int32: int32(status), Valid: true}, Response: data,
 	})
 }

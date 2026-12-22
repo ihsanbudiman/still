@@ -58,7 +58,12 @@ func (t *Tx) Check(ctx context.Context, projectID, permission string) error {
 
 // Read uses one snapshot for authorization, revision, columns and cards.
 func Read(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, read func(context.Context, *Tx) (any, error)) {
-	ctx := r.Context()
+	body, err := ReadValue(r.Context(), pool, read)
+	Respond(w, http.StatusOK, body, err)
+}
+
+// ReadValue closes the database snapshot before the caller streams a file.
+func ReadValue(ctx context.Context, pool *pgxpool.Pool, read func(context.Context, *Tx) (any, error)) (any, error) {
 	var body any
 	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
 	err := pgx.BeginTxFunc(ctx, pool, opts, func(tx pgx.Tx) error {
@@ -66,7 +71,7 @@ func Read(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, read func(
 		body, err = read(ctx, &Tx{Actor: auth.Actor(ctx), Q: store.New(tx), db: tx})
 		return err
 	})
-	respond(w, http.StatusOK, body, err)
+	return body, err
 }
 
 type Mutation struct {
@@ -74,6 +79,8 @@ type Mutation struct {
 	Nullable   []string
 	Status     int
 	Permission string
+	// ActorScoped receipts belong to the workspace user, without a project revision.
+	ActorScoped bool
 	// Resolve looks up only the immutable project scope. Only project creation has
 	// no existing project; its Apply must set ProjectID on success.
 	Resolve func(context.Context, *Tx) (string, error)
@@ -87,6 +94,12 @@ func Write(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, m Mutatio
 	if !httpx.Decode(w, r, m.Input, m.Nullable...) {
 		return
 	}
+	WritePrepared(w, r, pool, m)
+}
+
+// WritePrepared accepts inputs already decoded and validated by a binary endpoint.
+// Input is the logical retry identity, excluding temporary object keys.
+func WritePrepared(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, m Mutation) {
 	retry, keyErr := idempotency.New(r, m.Input)
 
 	ctx := r.Context()
@@ -96,6 +109,9 @@ func Write(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, m Mutatio
 		t := &Tx{Actor: auth.Actor(ctx), Q: store.New(tx), db: tx}
 		if r.Method == http.MethodDelete && keyErr == nil {
 			t.deletion = &retry
+		}
+		if m.ActorScoped && m.Resolve != nil {
+			return errors.New("unexpected project in personal action")
 		}
 		if m.Resolve != nil {
 			id, err := m.Resolve(ctx, t)
@@ -127,11 +143,20 @@ func Write(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, m Mutatio
 		if row.Status.Valid {
 			// Reauthorize the saved project too: even a workspace admin
 			// can lose access to a private project they created.
-			if row.ProjectID == nil || (m.Resolve != nil && *row.ProjectID != t.ProjectID) {
-				return NotFound
-			}
-			if err := t.Check(ctx, *row.ProjectID, "project.read"); err != nil {
-				return err
+			if m.ActorScoped {
+				if row.ProjectID != nil {
+					return NotFound
+				}
+				if err := t.Check(ctx, "", m.Permission); err != nil {
+					return err
+				}
+			} else {
+				if row.ProjectID == nil || (m.Resolve != nil && *row.ProjectID != t.ProjectID) {
+					return NotFound
+				}
+				if err := t.Check(ctx, *row.ProjectID, "project.read"); err != nil {
+					return err
+				}
 			}
 			status, response = int(row.Status.Int32), row.Response
 			if m.CheckReplay != nil {
@@ -149,10 +174,13 @@ func Write(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, m Mutatio
 				return err
 			}
 		}
+		if (t.ProjectID == "") != m.ActorScoped {
+			return errors.New("unexpected receipt scope")
+		}
 		response, err = idempotency.Save(ctx, t.Q, row, t.ProjectID, status, body)
 		return err
 	})
-	respond(w, status, response, err)
+	Respond(w, status, response, err)
 }
 
 type problem struct {
@@ -173,7 +201,7 @@ func ValidID(s string) bool { return uuid.MatchString(s) }
 func Invalid(message string) error        { return &problem{400, "invalid_request", message} }
 func Conflict(code, message string) error { return &problem{409, code, message} }
 
-func respond(w http.ResponseWriter, status int, body any, err error) {
+func Respond(w http.ResponseWriter, status int, body any, err error) {
 	var p *problem
 	switch {
 	case err == nil:
