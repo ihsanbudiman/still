@@ -23,7 +23,7 @@ Use the milestone table for status and the checkboxes for work. Assign an owner 
 | M1 | Sign in, create a project and move a card | M0 | Done | [Gates and evidence](docs/quality/README.md#m1) |
 | M2 | Issues, All issues and My work | M1 | Done | [Gates and evidence](docs/quality/README.md#m2) |
 | M3 | Boards and workflows | M2 | Done | [Gates and evidence](docs/quality/README.md#m3) |
-| M4 | Backlog, sprints and history capture | M3 | In progress | [Gates and evidence](docs/quality/README.md#m4) |
+| M4 | Backlog, sprints and history capture | M3 | In review | [Gates and evidence](docs/quality/README.md#m4) |
 | M5 | Burndown and Timeline | M4 | Not started | — |
 | M6 | Collaboration, Docs and Inbox | M2; can run alongside M3–M5 | Not started | — |
 | M7 | Administration, CSV and release readiness | M5, M6 | Not started | — |
@@ -105,9 +105,9 @@ Workspace administration is workspace-scoped. Project moderation and configurati
 
 ### M4 — Backlog, sprints and event capture
 
-- [ ] Add sprint tables, membership, baseline, event history and the one-active-sprint constraint. Implement backlog ranking, sprint creation, planning, schedule, start, completion, carry-over and planned-sprint deletion.
-- [ ] Connect all existing issue writes to the same event logic: create, duplicate, move, edit, bulk change, delete, restore, column recategorization and column deletion with reassignment. Require future import and automation paths to use it too.
-- [ ] Freeze the completed report before carrying unfinished work to the backlog or a planned sprint. Return reopened work to the backlog if its former sprint is closed.
+- [x] Add sprint tables, membership, baseline, event history and the one-active-sprint constraint. Implement backlog ranking, sprint creation, planning, schedule, start, completion, carry-over and planned-sprint deletion.
+- [x] Connect all existing issue writes to the same event logic: create, duplicate, move, edit, bulk change, delete, restore, column recategorization and column deletion with reassignment. Require future import and automation paths to use it too.
+- [x] Freeze the completed report before carrying unfinished work to the backlog or a planned sprint. Return reopened work to the backlog if its former sprint is closed.
 - [ ] **Accept:** Exactly one of two concurrent starts succeeds. A move racing completion lands wholly before or after close. Verify issue history, sprint events and revision for every write path. Restoring a deleted open issue after sprint completion cannot change the closed report.
 
 ### M5 — Burndown and Timeline

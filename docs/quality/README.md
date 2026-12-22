@@ -157,3 +157,9 @@ The recheck identified an interval during Retry where the removed column could b
 ## M4
 
 The [sprint contract](m4.md) records the planner's findings, lifecycle decisions, ownership and verification criteria. The first milestone with real sprint tracking must include every earlier issue mutation path before a sprint can be activated.
+
+### First M4 verification
+
+- `c3cb7e9`, `8398ef9` and `6abe6d2` add sprint storage, commands, history, lifecycle and discovery. [The Sprint 24 test](../../server/internal/issues/sprint_capture_test.go) drives real HTTP writes, checks remaining work after each action and verifies that close and subsequent reopening leave the historical sequence intact.
+- The first targeted PostgreSQL run passed 25 checks and caught a rank collision in the test setup. The multi-batch fixture now allocates ranks above the project's current maximum. Its isolated rerun passed. With the [M4 regression suite](../../server/internal/issues/sprint_events_test.go) in place, 71 top-level race tests passed across the database, HTTP helpers and issue packages. The optional large workloads were excluded. The [event model test](../../server/internal/change/sprint_test.go) separately passed 1,000 deterministic transitions against direct recounts.
+- `9bf2654` and `a6d8313` add the Backlog, sprint controls, issue forms and All issues changes. The first UI run passed 11 of 12 cases. The completion conflict could present two alerts. The corrected dialog gives one alert and requires reviewing new counts before resubmission. A single-worker follow-up passed 21 Chromium cases, including the corrected conflict, stale reads, touch planning, earlier Board and list behavior, and responsive layouts. The [browser tests](../../web/tests/sprint-lifecycle.spec.ts) also cover lost responses and actual carry-over. Inspected Backlog at 1440px in light mode and 390px in dark mode. Prettier, Svelte and TypeScript checks and 75 focused frontend unit tests passed.
