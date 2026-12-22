@@ -9,7 +9,7 @@ export function testCredentials(account: Account) {
   if (!password || !process.env.STILL_TEST_URL) {
     throw new Error('Use make e2e to provision a disposable browser workspace.');
   }
-  return { email: account + '@still.test', password };
+  return { email: (account === 'owner' ? 'josé' : account) + '@still.test', password };
 }
 
 export async function loginAPI(request: APIRequestContext, account: Account) {

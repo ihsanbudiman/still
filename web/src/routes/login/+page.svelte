@@ -30,7 +30,10 @@
     <label class="field">
       Email<input
         required
-        type="email"
+        type="text"
+        inputmode="email"
+        autocapitalize="none"
+        spellcheck={false}
         name="email"
         autocomplete="username"
         bind:value={email}

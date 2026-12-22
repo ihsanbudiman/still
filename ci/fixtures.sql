@@ -5,7 +5,7 @@ BEGIN
     IF (SELECT count(*) FROM workspaces) <> 1
         OR NOT EXISTS (SELECT FROM workspaces WHERE name = 'Still browser tests')
         OR (SELECT count(*) FROM users) <> 1
-        OR NOT EXISTS (SELECT FROM users WHERE email = 'owner@still.test')
+        OR NOT EXISTS (SELECT FROM users WHERE email = 'josé@still.test')
         OR EXISTS (SELECT FROM projects) THEN
         RAISE EXCEPTION 'Expected a freshly bootstrapped test database';
     END IF;
@@ -22,7 +22,7 @@ WITH people(email, name, role) AS (VALUES
 ), added AS (
     INSERT INTO users (email, name, password_hash)
     SELECT p.email, p.name, u.password_hash FROM people p
-    CROSS JOIN users u WHERE u.email = 'owner@still.test'
+    CROSS JOIN users u WHERE u.email = 'josé@still.test'
     RETURNING id, email
 )
 INSERT INTO memberships (workspace_id, user_id, role)
@@ -34,7 +34,7 @@ FROM workspaces w CROSS JOIN users u WHERE u.email = 'admin@still.test';
 
 INSERT INTO project_access (workspace_id, project_id, user_id)
 SELECT p.workspace_id, p.id, u.id FROM projects p CROSS JOIN users u
-WHERE u.email <> 'owner@still.test';
+WHERE u.email <> 'josé@still.test';
 
 INSERT INTO boards (project_id, name, kind, is_default)
 SELECT id, 'Team board', 'flow', true FROM projects;
