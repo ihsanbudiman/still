@@ -9,7 +9,7 @@
   import { getMe, logout, type Me } from '$lib/api/client';
   import { sessionCache } from '$lib/state/session-cache';
   import { failure, unauthorized } from '$lib/state/requests';
-  import { provideSession, scopeFor } from '$lib/state/session';
+  import { provideSession, sameAuthority, scopeFor } from '$lib/state/session';
   import { Deletions } from '$lib/state/deletions.svelte';
   import { clearIssueDrafts } from '$lib/features/issues/drafts';
   import { ProjectMoves } from '$lib/features/board/move-state.svelte';
@@ -69,8 +69,11 @@
     try {
       const identity = await getMe(signal);
       if (signal.aborted) return;
-      if (!me || JSON.stringify(identity) !== JSON.stringify(me)) signedIn(identity);
-      else await client?.invalidateQueries();
+      if (!me || !sameAuthority(identity, me)) signedIn(identity);
+      else {
+        if (JSON.stringify(identity) !== JSON.stringify(me)) me = identity;
+        await client?.invalidateQueries();
+      }
     } catch (err) {
       if (signal.aborted) return;
       if (unauthorized(err)) clear();

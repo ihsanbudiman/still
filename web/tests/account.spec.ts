@@ -1,0 +1,220 @@
+import { test, expect } from './fixtures';
+import { loseFirstReceipt } from './collaboration-fixtures';
+import { read, write } from './issue-fixtures';
+import type { Me, WorkspaceSettings } from '../src/lib/api/client';
+import {
+  account,
+  authPost,
+  button,
+  enroll,
+  field,
+  getLink,
+  heading,
+  link,
+  newPassword,
+  openPrivate,
+  provision,
+  saveCodes,
+  signIn,
+  visitor
+} from './account-fixtures';
+
+test.use({ trace: 'off', screenshot: 'off' });
+test.beforeEach(async () => {
+  test.setTimeout(60_000);
+});
+
+test('lost invitation receipt, one-time redemption, role change and revoked member session', async ({
+  page,
+  browser
+}) => {
+  const user = account();
+  const guest = await visitor(browser);
+  try {
+    await page.goto('/admin/people');
+    await button(page, 'Invite').click();
+    const dialog = page.getByRole('dialog');
+    await field(dialog, 'Email').fill(user.email);
+    await dialog.getByRole('combobox', { name: 'Role' }).selectOption('member');
+    const loss = await loseFirstReceipt(page, '/admin/handoffs');
+    await button(dialog, 'Create link').click();
+    await loss.committed();
+    await button(dialog, 'Retry').click();
+    const url = await getLink(page, 'invite');
+    loss.check();
+    await expect(page.getByLabel('Private link')).toHaveCount(0);
+    await expect(page.locator('[data-entry=invite]').filter({ hasText: user.email })).toHaveCount(
+      1
+    );
+
+    await openPrivate(guest, url);
+    await field(guest, 'Name').fill(user.name);
+    await newPassword(guest, user.password);
+    await button(guest, 'Accept invitation').click();
+    await expect(guest.getByRole('status')).toContainText('invited email');
+    await authPost(
+      guest.request,
+      'invitations/accept',
+      { name: user.name, password: user.password, token: new URL(url).hash.slice(1) },
+      400
+    );
+    await signIn(guest, user, '/');
+    await expect(link(guest, 'Account security')).toBeVisible();
+    await expect(link(guest, 'Workspace settings')).toHaveCount(0);
+    expect((await read<Me>(guest.request, '/me')).role).toBe('member');
+    await page.reload();
+    const row = page.locator('[data-entry=member]').filter({ hasText: user.email });
+    await button(row, 'Manage').click();
+    await dialog.getByRole('combobox', { name: 'Role' }).selectOption('viewer');
+    await button(dialog, 'Save changes').click();
+    await expect(dialog).toBeHidden();
+    await expect(row).toContainText(/viewer/i);
+    expect((await guest.request.get('/api/v1/me')).status()).toBe(401);
+    await signIn(guest, user);
+    await expect(heading(guest, 'Account security')).toBeVisible();
+    expect((await read<Me>(guest.request, '/me')).role).toBe('viewer');
+    await button(row, 'Manage').click();
+    await field(dialog, 'Active').uncheck();
+    await button(dialog, 'Save changes').click();
+    await expect(row).toContainText(/inactive/i);
+    expect((await guest.request.get('/api/v1/me')).status()).toBe(401);
+    await authPost(guest.request, 'login', { email: user.email, password: user.password }, 401);
+  } finally {
+    await guest.context().close();
+  }
+});
+
+test('company-domain join requires approval and rotating a private link invalidates the previous one', async ({
+  page,
+  browser
+}) => {
+  const guest = await visitor(browser);
+  const user = account();
+  const before = await read<WorkspaceSettings>(page.request, '/admin/workspace');
+  try {
+    await page.goto('/admin/security');
+    await field(page, 'Require two-step sign-in').check();
+    await button(page, 'Save changes').click();
+    await expect(page.getByRole('alert')).toContainText(/authenticator|recovery/i);
+    await field(page, 'Require two-step sign-in').uncheck();
+    await field(page, 'Company domain').fill('testing.example');
+    await button(page, 'Save changes').click();
+    await expect(page.getByText('Sign-in policy saved.', { exact: true })).toBeVisible();
+    await guest.goto('/login');
+    await link(guest, 'Join a workspace').click();
+    await expect(heading(guest, 'Join a workspace')).toBeVisible();
+    await field(guest, 'Email').fill(user.email);
+    await button(guest, 'Request to join').click();
+    await expect(heading(guest, 'Request received')).toBeVisible();
+    await authPost(guest.request, 'login', { email: user.email, password: user.password }, 401);
+    await link(page.getByRole('navigation', { name: 'Settings' }), 'People').click();
+    await field(page, 'Filter people').selectOption('requests');
+    const entry = page.locator('[data-entry=joinRequest]').filter({ hasText: user.email });
+    await button(entry, 'Approve').click();
+    const dialog = page.getByRole('dialog');
+    await button(dialog, 'Create link').click();
+    const first = await getLink(page, 'invite');
+    await expect(entry).toHaveCount(0);
+    await field(page, 'Filter people').selectOption('invited');
+    const linkRow = page.locator('[data-entry=invite]').filter({ hasText: user.email });
+    await button(linkRow, 'Resend').click();
+    await button(dialog, 'Create link').click();
+    const second = await getLink(page, 'invite');
+    expect(first === second).toBe(false);
+    await openPrivate(guest, first);
+    await field(guest, 'Name').fill(user.name);
+    await newPassword(guest, user.password);
+    await button(guest, 'Accept invitation').click();
+    await expect(heading(guest, 'Link unavailable')).toBeVisible();
+    await openPrivate(guest, second);
+    await field(guest, 'Name').fill(user.name);
+    await newPassword(guest, user.password);
+    await button(guest, 'Accept invitation').click();
+    await expect(guest.getByRole('status')).toContainText('invited email');
+    await signIn(guest, user);
+    await expect(heading(guest, 'Account security')).toBeVisible();
+    expect((await read<Me>(guest.request, '/me')).role).toBe('viewer');
+  } finally {
+    await guest.context().close();
+    const current = await read<WorkspaceSettings>(page.request, '/admin/workspace');
+    if (current.joinDomain !== before.joinDomain)
+      await write(page.request, 'PUT', '/admin/sign-in', {
+        passwordEnabled: true,
+        requireTotp: before.requireTotp,
+        joinDomain: before.joinDomain,
+        expectedVersion: current.version
+      });
+  }
+});
+
+test('authenticator enrollment, recovery code reuse, reset with MFA intact and new credentials', async ({
+  page,
+  browser
+}) => {
+  const user = await provision(page.request);
+  const guest = await visitor(browser);
+  const second = await visitor(browser);
+  try {
+    await signIn(guest, user);
+    await expect(heading(guest, 'Account security')).toBeVisible();
+    await signIn(second, user);
+    await expect(heading(second, 'Account security')).toBeVisible();
+    const codes = await enroll(guest, user.password);
+    await expect(button(guest, 'Replace recovery codes')).toBeVisible();
+    expect((await second.request.get('/api/v1/me')).status()).toBe(401);
+    await signIn(second, user);
+    await field(second, 'Authenticator or recovery code').fill(codes[0]);
+    expect((await second.request.get('/api/v1/me')).status()).toBe(401);
+    await button(second, 'Verify').click();
+    await expect(heading(second, 'Account security')).toBeVisible();
+    await second.context().clearCookies();
+    await second.goto('/login');
+    await link(second, 'Forgot password?').click();
+    await expect(heading(second, 'Request password reset')).toBeVisible();
+    await field(second, 'Email').fill(user.email);
+    await button(second, 'Request password reset').click();
+    await expect(heading(second, 'Request received')).toBeVisible();
+    await page.goto('/admin/people');
+    const entry = page.locator('[data-entry=resetRequest]').filter({ hasText: user.email });
+    await button(entry, 'Approve').click();
+    await button(page.getByRole('dialog'), 'Create link').click();
+    const reset = await getLink(page, 'reset');
+    const password = account().password;
+    await openPrivate(second, reset);
+    await newPassword(second, password);
+    await button(second, 'Reset password').click();
+    await expect(second.getByRole('status')).toContainText('All sessions');
+    expect((await guest.request.get('/api/v1/me')).status()).toBe(401);
+    await authPost(guest.request, 'login', { email: user.email, password: user.password }, 401);
+    await signIn(second, { ...user, password });
+    const proof = field(second, 'Authenticator or recovery code');
+    await proof.fill(codes[0]);
+    await button(second, 'Verify').click();
+    await expect(second.getByRole('alert')).toBeVisible();
+    expect((await second.request.get('/api/v1/me')).status()).toBe(401);
+    await proof.fill(codes[1]);
+    await button(second, 'Verify').click();
+    await expect(heading(second, 'Account security')).toBeVisible();
+    await button(second, 'Replace recovery codes').click();
+    await field(second, 'Current password').fill(password);
+    await proof.fill(codes[2]);
+    await button(second, 'Replace recovery codes').click();
+    const fresh = await saveCodes(second);
+    expect(fresh.some((c) => codes.includes(c))).toBe(false);
+    await button(second, 'Disable two-step sign-in').click();
+    await field(second, 'Current password').fill(password);
+    await proof.fill(fresh[0]);
+    await button(second, 'Disable two-step sign-in').click();
+    await expect(button(second, 'Set up two-step sign-in')).toBeVisible();
+    await button(second, 'Change password').click();
+    await field(second, 'Current password').fill(password);
+    const final = account().password;
+    await newPassword(second, final);
+    await button(second, 'Change password').click();
+    await expect(second.getByText(/Password changed\./)).toBeVisible();
+    await authPost(guest.request, 'login', { email: user.email, password: final }, 200);
+  } finally {
+    await guest.context().close();
+    await second.context().close();
+  }
+});

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Project } from '$lib/api/client';
-import { lastProject, remember } from './session';
+import type { Me, Project } from '$lib/api/client';
+import { lastProject, remember, sameAuthority } from './session';
 
 const first: Project = {
   id: 'a',
@@ -13,6 +13,28 @@ const first: Project = {
   defaultBoardId: 'board'
 };
 const second: Project = { ...first, id: 'b', key: 'BB', name: 'Second', visibility: 'private' };
+
+describe('session refresh', () => {
+  it('keeps presentations separate from the current authorization boundary', () => {
+    const me: Me = {
+      workspace: { id: 'w', name: 'Teal' },
+      user: { id: 'one', name: 'Alex' },
+      role: 'member',
+      permissions: ['project.read', 'issue.write']
+    };
+    expect(
+      sameAuthority(me, {
+        ...me,
+        workspace: { ...me.workspace, name: 'New name' },
+        timezone: 'UTC'
+      })
+    ).toBe(true);
+    expect(sameAuthority(me, { ...me, user: { ...me.user, id: 'two' } })).toBe(false);
+    expect(sameAuthority(me, { ...me, workspace: { ...me.workspace, id: 'x' } })).toBe(false);
+    expect(sameAuthority(me, { ...me, role: 'viewer' })).toBe(false);
+    expect(sameAuthority(me, { ...me, permissions: ['project.read'] })).toBe(false);
+  });
+});
 
 describe('project preferences', () => {
   afterEach(() => vi.unstubAllGlobals());

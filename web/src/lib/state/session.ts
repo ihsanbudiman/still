@@ -14,6 +14,18 @@ export const [useSession, provideSession] = createContext<{
   refresh: () => Promise<void>;
 }>();
 
+// Calendar and workspace name changes can refresh without dropping open drafts.
+// Any authority change requires a fresh client and cleared private state.
+export function sameAuthority(a: Me, b: Me) {
+  return (
+    a.workspace.id === b.workspace.id &&
+    a.user.id === b.user.id &&
+    a.role === b.role &&
+    a.permissions.length === b.permissions.length &&
+    a.permissions.every((permission) => b.permissions.includes(permission))
+  );
+}
+
 export function scopeFor(me: Me) {
   return [me.workspace.id, me.user.id] as const;
 }

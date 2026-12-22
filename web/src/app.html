@@ -5,7 +5,13 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <link rel="icon" href="/still.svg" />
     <script>
-      if (/^\/(invite|reset)\/?$/.test(location.pathname) && location.hash) {
+      const isPrivateLink = () => /^\/(invite|reset)\/?$/.test(location.pathname) && location.hash;
+      // A second link on an already open form can be a fragment-only navigation.
+      // Boot a fresh form so old fields and proofs cannot carry over.
+      addEventListener('hashchange', () => {
+        if (isPrivateLink()) location.reload();
+      });
+      if (isPrivateLink()) {
         const token = location.hash.slice(1);
         history.replaceState(history.state, '', location.pathname);
         if (/^[A-Za-z0-9_-]{43}$/.test(token)) {
