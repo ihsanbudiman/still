@@ -34,7 +34,7 @@ The story’s estimate is 30 minutes and its point value is explicitly zero. The
 
 ## Export a project, selection or filtered view
 
-Administrators and members can export. Use **Export CSV** in **All issues** to choose selected rows, the current filters across pages or the entire accessible project. The project settings page exports the whole project. Check the preview before **Download CSV**. When a parent is outside the selection, the CSV retains its key. Include or import that parent first if the destination needs it.
+Administrators and members can export. Use **Export CSV** in **All issues** to choose selected rows, the current filters across pages or the entire accessible project. **Current filters** applies the filter rules across all pages. Matching epics are included even when grouping hides them in the list. Parents added just for context are omitted. The project settings page exports the whole project. Check the preview before **Download CSV**. When a parent is outside the selection, the CSV retains its key. Include or import that parent first if the destination needs it.
 
 Still writes parent rows before their children and protects formula-like spreadsheet cells with an apostrophe. Preserve original Still headers for re-import. Rich descriptions become plain text. Comments, attachments, worklogs, automation rules and detailed change history stay in the source system.
 

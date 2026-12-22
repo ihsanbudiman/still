@@ -27,7 +27,7 @@
   let { selection, changes, close }: { selection: Selection; changes: Changes; close: () => void } =
     $props();
   const session = useSession();
-  const owner = session.me;
+  let owner = session.me;
   const { entry, action } = untrack(() => selection);
   const reset =
     entry?.kind === 'reset' || entry?.kind === 'resetRequest' || entry?.kind === 'member';
@@ -132,6 +132,8 @@
     try {
       const prepared = await prepareHandoff(recipient(entry, email, role), window.location.origin);
       if (disposed) return;
+      // Opening this dialog and issuing the link can straddle a password change.
+      owner = session.me;
       pendingLink = prepared.link;
       const input = prepared.input;
       await changes.save((key) => issueHandoff(input, key), '', {

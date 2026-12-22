@@ -418,3 +418,62 @@ test('identical display names remain distinguishable from verified email through
     await sibling.context().close();
   }
 });
+
+test('an open invitation and CSV export each use the session current at submission', async ({
+  page,
+  browser
+}) => {
+  const user = await provision(page.request, 'admin');
+  const guest = await visitor(browser);
+  try {
+    await signIn(guest, user, '/admin/people');
+    const sibling = await guest.context().newPage();
+    await guest.bringToFront();
+    const rotate = async (refetch: string) => {
+      const before = await read<Me>(guest.request, '/me');
+      const password = account().password;
+      const response = await sibling.request.post('/api/v1/me/password', {
+        headers: { Origin: process.env.STILL_TEST_URL! },
+        data: { currentPassword: user.password, password }
+      });
+      expect(response.status()).toBe(204);
+      user.password = password;
+      expect((await read<Me>(guest.request, '/me')).sessionTag === before.sessionTag).toBe(false);
+      const refreshed = guest.waitForResponse(
+        (r) => new URL(r.url()).pathname === '/api/v1' + refetch && r.status() === 200
+      );
+      await refocus(guest);
+      await refreshed;
+    };
+
+    await button(guest, 'Invite').click();
+    const dialog = guest.getByRole('dialog');
+    await field(dialog, 'Email').fill(account().email);
+    await rotate('/admin/people');
+    await button(dialog, 'Create link').click();
+    await getLink(guest, 'invite');
+
+    const p = await newProject(guest.request);
+    const secret = 'Private data ' + p.key;
+    await p.create(secret);
+    await guest.goto('/p/' + p.key + '/issues');
+    await expect(guest.getByText(secret, { exact: true })).toBeVisible();
+    await rotate('/projects');
+    // Revoke at dispatch, after any focus refresh. A concurrent request
+    // must not sign us out before this test exercises the export handler.
+    const previewPath = p.route + '/csv/export-preview';
+    await guest.route('**' + previewPath, async (route) => {
+      await authPost(sibling.request, 'logout', undefined, 204);
+      await route.continue();
+    });
+    const [denial] = await Promise.all([
+      guest.waitForResponse((r) => r.url().endsWith(previewPath), { timeout: 10000 }),
+      button(guest, 'Export CSV').click({ timeout: 10000 })
+    ]);
+    expect(denial.status()).toBe(401);
+    await expect(heading(guest, 'Sign in to Still')).toBeVisible();
+    await expect(guest.locator('body')).not.toContainText(secret);
+  } finally {
+    await guest.context().close();
+  }
+});

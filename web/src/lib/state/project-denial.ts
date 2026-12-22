@@ -1,7 +1,7 @@
 import { useQueryClient, type QueryClient } from '@tanstack/svelte-query';
 import { tick } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
-import { ApiError } from '$lib/api/client';
+import { ApiError, type Project } from '$lib/api/client';
 import { useSession } from './session';
 
 // A missing target and a project denial can both return 404. Hide that
@@ -41,6 +41,13 @@ export function useProjectDenial(projectId: string) {
       });
       const queryKey = [...scope, 'projects'];
       await client.cancelQueries({ queryKey });
+      // A transient refetch keeps previous data. First retire only the
+      // denied project, so it cannot reappear from a stale directory.
+      client.setQueryData<Project[]>(queryKey, (projects) =>
+        projects?.some((p) => p.id === projectId)
+          ? projects.filter((p) => p.id !== projectId)
+          : undefined
+      );
       await client.invalidateQueries({ queryKey });
     } finally {
       pending.delete(projectId);

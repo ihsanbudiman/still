@@ -345,6 +345,12 @@ func TestCSVParentFirstRoundTripAndSelection(t *testing.T) {
 	if filtered.Count != 1 || !strings.Contains(filtered.Csv, "CP-2") {
 		t.Fatal("filter included context or used pagination")
 	}
+	// Grouping changes presentation, not the across-pages filter scope.
+	filters = "group=assignee&page=2&limit=1"
+	grouped := s.csvDownload(t, s.admin, "CP", api.CsvSelection{Scope: "filtered", Filters: &filters})
+	if grouped.Count != 3 || grouped.Csv != copyCSV {
+		t.Fatal("a presentation-only grouping excluded a matching epic")
+	}
 	foreign := s.card(t, b, "Foreign", 0)
 	other := []string{story.Id, foreign.Id}
 	expect(t, s.request(s.admin, path+"export-preview", "", api.CsvSelection{Scope: "selected", Ids: &other}), 404)

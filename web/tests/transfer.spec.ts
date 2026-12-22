@@ -183,3 +183,79 @@ test('All issues export honors selection and filters while viewer access exclude
     await viewer.context().close();
   }
 });
+
+for (const { late, status } of [
+  { late: 'csv/preview', status: 404 },
+  { late: 'issue-options', status: 401 }
+]) {
+  test(
+    'a late ' + status + ' from ' + late + ' overrides a concurrent CSV preflight outage',
+    async ({ page }) => {
+      const p = await newProject(page.request);
+      const secret = 'Only in ' + p.key;
+      await p.create(secret);
+      await page.goto('/p/' + p.key + '/board');
+      await expect(page.getByText(secret, { exact: true })).toBeVisible();
+      await link(page, 'Project settings').click();
+      await link(page, 'Import and export').click();
+      await choose(page, 'Issue key,Summary\n' + p.key + '-27,Private sample\n');
+      const preview = button(page, 'Preview import');
+      await expect(preview).toBeEnabled();
+      let release!: () => void;
+      const hold = new Promise<void>((resolve) => (release = resolve));
+      const prefix = '/api/v1' + p.route + '/';
+      const response = page.waitForResponse(
+        (r) => r.url().endsWith(prefix + late) && r.status() === status
+      );
+      await page.route('**/api/v1/**', async (route) => {
+        const path = new URL(route.request().url()).pathname;
+        if (path === prefix + late) {
+          await hold;
+          return route.fulfill({
+            status,
+            json: { code: status === 401 ? 'unauthorized' : 'not_found', message: 'No access' }
+          });
+        }
+        if (path === prefix + 'csv/preview' || path === prefix + 'issue-options')
+          return route.fulfill({
+            status: 503,
+            json: { code: 'unavailable', message: 'Preview offline' }
+          });
+        return route.fulfill({
+          status: 503,
+          json: { code: 'unavailable', message: 'Directory offline' }
+        });
+      });
+      try {
+        await preview.click();
+        await expect(page.getByRole('alert').filter({ hasText: 'Preview offline' })).toBeVisible();
+      } finally {
+        release();
+      }
+      await response;
+      if (status === 401) {
+        await expect(heading(page, 'Sign in to Still')).toBeVisible();
+      } else {
+        await expect(
+          page.getByRole('alert').filter({ hasText: 'Directory offline' })
+        ).toBeVisible();
+      }
+      await expect(page.locator('body')).not.toContainText('Private sample');
+      await expect(page.locator('body')).not.toContainText('Zinc ' + p.key);
+      await expect(field(page, 'Jira CSV file')).toHaveCount(0);
+      await expect(button(page, 'Export CSV')).toHaveCount(0);
+      if (status === 404) {
+        await page.goBack();
+        await expect(page).toHaveURL('/p/' + p.key + '/settings/general');
+        await page.goBack();
+        await expect(page).toHaveURL('/p/' + p.key + '/board');
+        await expect(page.getByRole('alert').first()).toBeVisible();
+        await expect(page.locator('body')).not.toContainText(secret);
+        await expect(page.locator('body')).not.toContainText('Zinc ' + p.key);
+        await page.unroute('**/api/v1/**');
+        await button(page, 'Retry').first().click();
+        await expect(page.getByText(secret, { exact: true })).toBeVisible();
+      }
+    }
+  );
+}

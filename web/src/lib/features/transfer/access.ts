@@ -2,18 +2,27 @@ import { ApiError } from '$lib/api/client';
 import { useProjectDenial } from '$lib/state/project-denial';
 import { useSession } from '$lib/state/session';
 
-// Transfers bypass the query/mutation caches so neither files nor samples
-// outlive the form. Recheck access explicitly on this session's client.
-export function useTransferDenial(projectId: string) {
+export function denied(error: unknown): error is ApiError {
+  return error instanceof ApiError && [401, 403, 404, 410].includes(error.status);
+}
+
+// CSV and samples stay outside the query cache. Attach the session check
+// to each request so an earlier failure in Promise.all can't mask a denial.
+export function useTransferRequest(projectId: string) {
   const session = useSession();
-  const issuingTag = session.me.sessionTag;
   const recheck = useProjectDenial(projectId);
-  return (error: unknown) => {
-    if (!(error instanceof ApiError) || ![401, 403, 404, 410].includes(error.status)) return false;
-    if (error.status === 401) session.expire(issuingTag);
-    else if (error.status === 403) void session.refresh();
-    void recheck(error);
-    return true;
+  return function guard<T>(request: Promise<T>): Promise<T> {
+    const issuingTag = session.me.sessionTag;
+    return request.catch((error: unknown) => {
+      if (denied(error)) {
+        if (error.status === 401) session.expire(issuingTag);
+        else {
+          void recheck(error);
+          if (error.status === 403) void session.refresh();
+        }
+      }
+      throw error;
+    });
   };
 }
 

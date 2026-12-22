@@ -12,12 +12,12 @@
   import * as Dialog from '$lib/components/ui/dialog';
   import { focusWhenScrollable } from '$lib/scrollable';
   import { failure } from '$lib/state/requests';
-  import { stalePreview, useTransferDenial } from './access';
+  import { denied, stalePreview, useTransferRequest } from './access';
   import { exportOptions, issueCount } from './csv';
   import Sample from './Sample.svelte';
 
   let { project, ids, filters }: { project: Project; ids?: string[]; filters?: string } = $props();
-  const denied = untrack(() => useTransferDenial(project.id));
+  const guard = untrack(() => useTransferRequest(project.id));
   let options = $state.raw(exportOptions());
   let selection = $state.raw<CsvSelection>({ scope: 'all' });
   let preview = $state.raw<CsvExportPreview>();
@@ -52,11 +52,10 @@
     selection = next;
     problem = notice = '';
     try {
-      const result = await previewCsvExport(project.key, next, signal);
+      const result = await guard(previewCsvExport(project.key, next, signal));
       if (!signal.aborted) preview = result;
     } catch (error) {
       if (signal.aborted) return;
-      denied(error);
       problem = failure(error);
     }
   }
@@ -68,14 +67,16 @@
     downloading = true;
     problem = notice = '';
     try {
-      const file = await exportCsv(
-        project.key,
-        {
-          selection,
-          previewId: preview.previewId,
-          expectedRevision: preview.revision
-        },
-        signal
+      const file = await guard(
+        exportCsv(
+          project.key,
+          {
+            selection,
+            previewId: preview.previewId,
+            expectedRevision: preview.revision
+          },
+          signal
+        )
       );
       if (signal.aborted) return;
       const link = document.createElement('a');
@@ -135,7 +136,8 @@
       </label>
       {#if selection.scope === 'filtered'}
         <p class="-mt-2 text-xs text-muted-foreground">
-          All matching issues across pages. Parents that don’t match are not added.
+          All matches across pages, including matching epics hidden by grouping. Parents must match
+          the filters too.
         </p>
       {/if}
       {#if preview}

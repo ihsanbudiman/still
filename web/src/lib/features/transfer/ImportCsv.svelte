@@ -16,7 +16,7 @@
   import { viewPath } from '$lib/state/navigation';
   import { failure, newRetryKey, retryable } from '$lib/state/requests';
   import { useSession } from '$lib/state/session';
-  import { stalePreview, useTransferDenial } from './access';
+  import { denied, stalePreview, useTransferRequest } from './access';
   import { issueCount, readCsv } from './csv';
   import Mapping from './Mapping.svelte';
   import Review from './Review.svelte';
@@ -24,7 +24,7 @@
   let { project }: { project: Project } = $props();
   const client = useQueryClient();
   const scope = [...useSession().scope];
-  const denied = untrack(() => useTransferDenial(project.id));
+  const guard = untrack(() => useTransferRequest(project.id));
   const lifetime = new AbortController();
   const { signal } = lifetime;
   const steps = ['File', 'Mapping', 'Preview'] as const;
@@ -87,8 +87,8 @@
     pending = 'Checking file and project…';
     try {
       const [result, options] = await Promise.all([
-        previewCsv(project.key, file, signal),
-        getIssueOptions(project.key, signal)
+        guard(previewCsv(project.key, file, signal)),
+        guard(getIssueOptions(project.key, signal))
       ]);
       if (signal.aborted) return;
       preview = result;
@@ -120,15 +120,17 @@
     // the receipt is recovered or the user explicitly abandons the attempt.
     retryKey ||= newRetryKey();
     try {
-      const result = await applyCsv(
-        project.key,
-        {
-          file,
-          previewId: preview.previewId,
-          expectedRevision: preview.revision
-        },
-        retryKey,
-        signal
+      const result = await guard(
+        applyCsv(
+          project.key,
+          {
+            file,
+            previewId: preview.previewId,
+            expectedRevision: preview.revision
+          },
+          retryKey,
+          signal
+        )
       );
       if (!signal.aborted) {
         clearFile();
