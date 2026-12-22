@@ -174,3 +174,7 @@ The independent QA run passed 14 WebKit cases on `aeeb13c`. The two reviewers fo
 - `0c64b8b` shows the exact saved name beside an editable proposal, alongside the peer's current schedule and non-working days. This prevents a rename comparison from using a picker label as a stored name. The new test confirms the difference and abandons the proposal after reviewing the latest values. Five Chromium cases and the static checks passed.
 
 **Gate result** · Both independent code reviews and independent QA passed. Backend review passed on `395c477`. No server code changed afterward. The frontend and QA rechecks passed `0c64b8b`. The final UI corrections used focused Chromium and shared evidence. Full cross-engine and load validation remains scheduled for M7.
+
+## M5
+
+The [reporting and timeline contract](m5.md) records the planner's findings, calendar rules, cache boundaries and verification plan. The existing sprint history supplies all calculations.

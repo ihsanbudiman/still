@@ -24,7 +24,7 @@ Use the milestone table for status and the checkboxes for work. Assign an owner 
 | M2 | Issues, All issues and My work | M1 | Done | [Gates and evidence](docs/quality/README.md#m2) |
 | M3 | Boards and workflows | M2 | Done | [Gates and evidence](docs/quality/README.md#m3) |
 | M4 | Backlog, sprints and history capture | M3 | Done | [Gates and evidence](docs/quality/README.md#m4) |
-| M5 | Burndown and Timeline | M4 | Not started | — |
+| M5 | Burndown and Timeline | M4 | In progress | [Gates and evidence](docs/quality/README.md#m5) |
 | M6 | Collaboration, Docs and Inbox | M2; can run alongside M3–M5 | Not started | — |
 | M7 | Administration, CSV and release readiness | M5, M6 | Not started | — |
 | M8 | GitHub integration | M7 | Deferred | D7 |
