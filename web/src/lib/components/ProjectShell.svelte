@@ -94,15 +94,16 @@
   // Workspace keys this subtree by project ID. Capture the same state even
   // for callbacks that finish after the user navigates to another route.
   const moves = untrack(() => session.movesFor(board.project.id));
+  const onMove = untrack(() => ({ confirmed, refresh }));
   const display = $derived(moves.optimistic ? projectMove(board, moves.optimistic) : board);
   const count = $derived(filterIssues(display, mine, userId).length);
   const moving = createMutation(() => ({
     mutationFn: ({ request, retryKey }: Attempt) => moveIssue(request.id, request.input, retryKey),
-    onSuccess: (result, attempt) => confirmed(result, attempt.request),
+    onSuccess: (result, attempt) => onMove.confirmed(result, attempt.request),
     onError: (error, attempt) => moves.reject(attempt, error),
     onSettled: async (_result, _error, attempt) => {
       try {
-        await refresh();
+        await onMove.refresh();
       } finally {
         moves.settle(attempt);
       }

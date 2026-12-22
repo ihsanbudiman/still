@@ -49,14 +49,21 @@
     queryFn: ({ signal }) => getIssue(board.project.key, parsed!.number, signal),
     enabled: valid && (direct || !card)
   }));
+  const detail = $derived(
+    lookup.data && lookup.data.key === parsed?.key && (!card || lookup.data.id === card.id)
+      ? lookup.data
+      : undefined
+  );
   const issue = $derived(
     !valid
       ? undefined
-      : !card || (lookup.data && lookup.data.positionVersion > card.positionVersion)
-        ? lookup.data
+      : !card || (detail && detail.positionVersion > card.positionVersion)
+        ? detail
         : card
   );
-  const lookupFailed = $derived(lookup.isError && (direct || !card));
+  const lookupFailed = $derived(
+    (lookup.isError || (lookup.isSuccess && !detail)) && (direct || !card)
+  );
   const staleIssue = $derived(lookupFailed && issue && retryable(lookup.error));
   const column = $derived(board.columns.find((item) => item.id === issue?.columnId));
   let wide = $state(false);

@@ -17,7 +17,7 @@ async function snapshot(request: APIRequestContext, project: Project): Promise<B
   return response.json();
 }
 
-async function projectWithCards(request: APIRequestContext, assigned = false) {
+async function projectWithCards(request: APIRequestContext, assigned = false, prefix = '') {
   await loginAPI(request, 'admin');
   const me: Me = await (await request.get('/api/v1/me')).json();
   const key = newKey();
@@ -36,7 +36,11 @@ async function projectWithCards(request: APIRequestContext, assigned = false) {
   for (const title of ['First card', 'Second card', 'Third card']) {
     const created = await request.post('/api/v1/projects/' + key + '/issues', {
       headers: headers(),
-      data: { title, columnId: board.columns[0].id, assigneeId: assigned ? me.user.id : undefined }
+      data: {
+        title: prefix + title,
+        columnId: board.columns[0].id,
+        assigneeId: assigned ? me.user.id : undefined
+      }
     });
     expect(created.status()).toBe(201);
   }
@@ -454,4 +458,70 @@ test('finishing a My work card restores keyboard focus to the remaining board', 
   await expect(card(page, cards[0].key)).toHaveCount(0);
   await expect(page.locator('[data-issue-key]:focus, #tab-board:focus')).toHaveCount(1);
   await expect(page.getByRole('link', { name: /My work\s*2/ })).toBeVisible();
+});
+
+test('a successful move cannot replace an equal-numbered issue in another project', async ({
+  page
+}) => {
+  const a = await projectWithCards(page.request, false, 'Origin · ');
+  const b = await projectWithCards(page.request, false, 'Destination · ');
+  const [first] = a.cards;
+  const [other] = b.cards;
+  expect(first.number).toEqual(other.number);
+  expect(first.title).not.toBe(other.title);
+  const path = '/api/v1/issues/' + first.id + '/move';
+  await page.goto('/p/' + a.project.key + '/board');
+  await card(page, first.key).click();
+  const dialog = page.getByRole('dialog');
+  let release!: () => void;
+  let hasSaved!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const saved = new Promise<void>((resolve) => {
+    hasSaved = resolve;
+  });
+  await page.route(
+    '**' + path,
+    async (route) => {
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      hasSaved();
+      await gate;
+      await route.fulfill({ response });
+    },
+    { times: 1 }
+  );
+  const moved = page.waitForResponse((r) => r.url().endsWith(path));
+  try {
+    await moveFromPanel(page, 'In progress');
+    await saved;
+    await page.keyboard.press('Escape');
+    await expect(dialog).not.toBeVisible();
+    await page
+      .getByRole('complementary', { name: 'Sidebar' })
+      .getByRole('link', { name: new RegExp(b.project.key) })
+      .click();
+    await expect(card(page, other.key)).toBeVisible();
+  } finally {
+    release();
+  }
+  await moved;
+  await card(page, other.key).click();
+  await expect(dialog).toContainText(other.title);
+  await expect(dialog).not.toContainText(first.title);
+  await expect(dialog.getByRole('combobox', { name: 'Move to', exact: true })).toHaveValue(
+    b.columns[0].id
+  );
+  const next = page.waitForResponse((r) => r.url().endsWith('/move'));
+  await moveFromPanel(page, 'In review');
+  const response = await next;
+  expect(response.url()).toContain('/issues/' + other.id + '/move');
+  expect(response.status()).toBe(200);
+  const originCard = (await snapshot(page.request, a.project)).cards.find((c) => c.id === first.id);
+  const destinationCard = (await snapshot(page.request, b.project)).cards.find(
+    (c) => c.id === other.id
+  );
+  expect(originCard).toMatchObject({ columnId: a.columns[1].id, positionVersion: 2 });
+  expect(destinationCard).toMatchObject({ columnId: b.columns[2].id, positionVersion: 2 });
 });
