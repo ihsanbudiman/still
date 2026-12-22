@@ -79,7 +79,11 @@ export function getVersion(fetcher: typeof fetch = fetch, signal?: AbortSignal) 
 }
 
 export function login(input: LoginInput, signal?: AbortSignal) {
-  return request<Me>('/api/v1/auth/login', { method: 'POST', data: input, signal });
+  return request<Me | LoginChallenge>('/api/v1/auth/login', {
+    method: 'POST',
+    data: input,
+    signal
+  });
 }
 
 export function logout(signal?: AbortSignal) {
@@ -964,4 +968,206 @@ export function readAll(input: InboxReadAll, retryKey: string, signal?: AbortSig
 
 export function getDocSummary(id: string, signal?: AbortSignal) {
   return request<DocSummary>('/api/v1/docs/{id}/summary', { path: { id }, signal });
+}
+
+export type WorkspaceSettings = Schemas['WorkspaceSettings'];
+export type UpdateWorkspaceInput = Schemas['UpdateWorkspaceInput'];
+export type SignInPolicyInput = Schemas['SignInPolicyInput'];
+export type DirectoryEntry = Schemas['DirectoryEntry'];
+export type PeoplePage = Schemas['PeoplePage'];
+export type UpdateMemberInput = Schemas['UpdateMemberInput'];
+export type HandoffInput = Schemas['HandoffInput'];
+export type RoleInfo = Schemas['RoleInfo'];
+export type RoleMatrix = Schemas['RoleMatrix'];
+export type AdminProject = Schemas['AdminProject'];
+export type AdminProjects = Schemas['AdminProjects'];
+export type ProjectGrant = Schemas['ProjectGrant'];
+export type ProjectSettings = Schemas['ProjectSettings'];
+export type ProjectSettingsInput = Schemas['ProjectSettingsInput'];
+export type ProjectAccessInput = Schemas['ProjectAccessInput'];
+export type AuditEntry = Schemas['AuditEntry'];
+export type AuditPage = Schemas['AuditPage'];
+export type LoginChallenge = Schemas['LoginChallenge'];
+export type CompleteChallengeInput = Schemas['CompleteChallengeInput'];
+export type ChallengeResult = Schemas['ChallengeResult'];
+export type TotpSetup = Schemas['TotpSetup'];
+export type AccountSecurity = Schemas['AccountSecurity'];
+export type PasswordProof = Schemas['PasswordProof'];
+export type FactorProof = Schemas['FactorProof'];
+export type RecoveryKit = Schemas['RecoveryKit'];
+export type AccountRequestInput = Schemas['AccountRequestInput'];
+export type AcceptInvitationInput = Schemas['AcceptInvitationInput'];
+export type ResetPasswordInput = Schemas['ResetPasswordInput'];
+export type ChangePasswordInput = Schemas['ChangePasswordInput'];
+
+export function getWorkspaceSettings(signal?: AbortSignal) {
+  return request<WorkspaceSettings>('/api/v1/admin/workspace', { signal });
+}
+
+export function updateWorkspaceSettings(
+  input: UpdateWorkspaceInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<WorkspaceSettings>('/api/v1/admin/workspace', {
+    method: 'PATCH',
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function setSignInPolicy(input: SignInPolicyInput, retryKey: string, signal?: AbortSignal) {
+  return request<WorkspaceSettings>('/api/v1/admin/sign-in', {
+    method: 'PUT',
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function getPeople(query: URLSearchParams, signal?: AbortSignal) {
+  return request<PeoplePage>('/api/v1/admin/people', { query, signal });
+}
+
+export function updateMember(
+  id: string,
+  input: UpdateMemberInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<DirectoryEntry>('/api/v1/admin/people/{id}', {
+    method: 'PATCH',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function issueHandoff(input: HandoffInput, retryKey: string, signal?: AbortSignal) {
+  return request<DirectoryEntry>('/api/v1/admin/handoffs', {
+    method: 'POST',
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function revokeHandoff(id: string, retryKey: string, signal?: AbortSignal) {
+  return request<BatchResult>('/api/v1/admin/handoffs/{id}', {
+    method: 'DELETE',
+    path: { id },
+    data: {},
+    retryKey,
+    signal
+  });
+}
+
+export function dismissAccessRequest(id: string, retryKey: string, signal?: AbortSignal) {
+  return request<BatchResult>('/api/v1/admin/requests/{id}', {
+    method: 'DELETE',
+    path: { id },
+    data: {},
+    retryKey,
+    signal
+  });
+}
+
+export function getRoleMatrix(signal?: AbortSignal) {
+  return request<RoleMatrix>('/api/v1/admin/roles', { signal });
+}
+
+export function getAdminProjects(signal?: AbortSignal) {
+  return request<AdminProjects>('/api/v1/admin/projects', { signal });
+}
+
+export function getProjectSettings(key: string, signal?: AbortSignal) {
+  return request<ProjectSettings>('/api/v1/projects/{key}/settings', { path: { key }, signal });
+}
+
+export function updateProjectSettings(
+  key: string,
+  input: ProjectSettingsInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<Project>('/api/v1/projects/{key}/settings', {
+    method: 'PATCH',
+    path: { key },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function setProjectGrant(
+  key: string,
+  input: ProjectAccessInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<BatchResult>('/api/v1/projects/{key}/access', {
+    method: 'PUT',
+    path: { key },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function getAuditLog(query: URLSearchParams, signal?: AbortSignal) {
+  return request<AuditPage>('/api/v1/admin/audit', { query, signal });
+}
+
+export function completeChallenge(input: CompleteChallengeInput, signal?: AbortSignal) {
+  return request<ChallengeResult>('/api/v1/auth/challenge', {
+    method: 'POST',
+    data: input,
+    signal
+  });
+}
+
+export function requestAccountAccess(input: AccountRequestInput, signal?: AbortSignal) {
+  return request<void>('/api/v1/auth/requests', { method: 'POST', data: input, signal });
+}
+
+export function acceptInvitation(input: AcceptInvitationInput, signal?: AbortSignal) {
+  return request<void>('/api/v1/auth/invitations/accept', { method: 'POST', data: input, signal });
+}
+
+export function resetPassword(input: ResetPasswordInput, signal?: AbortSignal) {
+  return request<void>('/api/v1/auth/password/reset', { method: 'POST', data: input, signal });
+}
+
+export function getAccountSecurity(signal?: AbortSignal) {
+  return request<AccountSecurity>('/api/v1/me/security', { signal });
+}
+
+export function beginTotpSetup(input: PasswordProof, signal?: AbortSignal) {
+  return request<TotpSetup>('/api/v1/me/security/setup', { method: 'POST', data: input, signal });
+}
+
+export function confirmTotp(input: FactorProof, signal?: AbortSignal) {
+  return request<RecoveryKit>('/api/v1/me/security/confirm', {
+    method: 'POST',
+    data: input,
+    signal
+  });
+}
+
+export function refreshRecoveryCodes(input: FactorProof, signal?: AbortSignal) {
+  return request<RecoveryKit>('/api/v1/me/security/recovery-codes', {
+    method: 'POST',
+    data: input,
+    signal
+  });
+}
+
+export function disableTotp(input: FactorProof, signal?: AbortSignal) {
+  return request<void>('/api/v1/me/security/disable', { method: 'POST', data: input, signal });
+}
+
+export function changePassword(input: ChangePasswordInput, signal?: AbortSignal) {
+  return request<void>('/api/v1/me/password', { method: 'POST', data: input, signal });
 }

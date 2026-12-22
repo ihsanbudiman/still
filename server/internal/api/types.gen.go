@@ -516,6 +516,39 @@ type APIError struct {
 	Message string             `json:"message"`
 }
 
+// AcceptInvitationInput defines model for AcceptInvitationInput.
+type AcceptInvitationInput struct {
+	Name     string  `json:"name"`
+	Password *string `json:"password,omitempty"`
+	Token    *string `json:"token,omitempty"`
+}
+
+// AccountRequestInput defines model for AccountRequestInput.
+type AccountRequestInput struct {
+	Email string `json:"email"`
+	Kind  string `json:"kind"`
+}
+
+// AccountSecurity defines model for AccountSecurity.
+type AccountSecurity struct {
+	Available     bool   `json:"available"`
+	Email         string `json:"email"`
+	Enabled       bool   `json:"enabled"`
+	RecoveryCount int    `json:"recoveryCount"`
+	Required      bool   `json:"required"`
+}
+
+// AdminProject defines model for AdminProject.
+type AdminProject struct {
+	IssueCount int64   `json:"issueCount"`
+	Project    Project `json:"project"`
+}
+
+// AdminProjects defines model for AdminProjects.
+type AdminProjects struct {
+	Items []AdminProject `json:"items"`
+}
+
 // Attachment defines model for Attachment.
 type Attachment struct {
 	Author    Person    `json:"author"`
@@ -533,6 +566,25 @@ type AttachmentPage struct {
 	Page      int          `json:"page"`
 	PageCount int          `json:"pageCount"`
 	Total     int          `json:"total"`
+}
+
+// AuditEntry defines model for AuditEntry.
+type AuditEntry struct {
+	Action     string    `json:"action"`
+	Actor      Person    `json:"actor"`
+	Category   string    `json:"category"`
+	CreatedAt  time.Time `json:"createdAt"`
+	Detail     string    `json:"detail"`
+	Id         string    `json:"id"`
+	ProjectKey *string   `json:"projectKey,omitempty"`
+	Source     string    `json:"source"`
+	Subject    string    `json:"subject"`
+}
+
+// AuditPage defines model for AuditPage.
+type AuditPage struct {
+	Items      []AuditEntry `json:"items"`
+	NextBefore *string      `json:"nextBefore,omitempty"`
 }
 
 // BatchResult defines model for BatchResult.
@@ -673,6 +725,19 @@ type BurndownTotals struct {
 // BurndownUnit defines model for BurndownUnit.
 type BurndownUnit string
 
+// ChallengeResult defines model for ChallengeResult.
+type ChallengeResult struct {
+	Me            Me        `json:"me"`
+	RecoveryCodes *[]string `json:"recoveryCodes,omitempty"`
+}
+
+// ChangePasswordInput defines model for ChangePasswordInput.
+type ChangePasswordInput struct {
+	Code            *string `json:"code,omitempty"`
+	CurrentPassword *string `json:"currentPassword,omitempty"`
+	Password        *string `json:"password,omitempty"`
+}
+
 // Column defines model for Column.
 type Column struct {
 	Category ColumnCategory `json:"category"`
@@ -716,6 +781,12 @@ type CommentPage struct {
 	Page      int            `json:"page"`
 	PageCount int            `json:"pageCount"`
 	Total     int            `json:"total"`
+}
+
+// CompleteChallengeInput defines model for CompleteChallengeInput.
+type CompleteChallengeInput struct {
+	Challenge *string `json:"challenge,omitempty"`
+	Code      *string `json:"code,omitempty"`
 }
 
 // CreateBoardInput defines model for CreateBoardInput.
@@ -823,6 +894,22 @@ type DeletedBoard struct {
 type DeletedColumn struct {
 	AffectedCount int    `json:"affectedCount"`
 	Id            string `json:"id"`
+}
+
+// DirectoryEntry defines model for DirectoryEntry.
+type DirectoryEntry struct {
+	Active       bool       `json:"active"`
+	Email        string     `json:"email"`
+	ExpiresAt    *time.Time `json:"expiresAt,omitempty"`
+	Id           string     `json:"id"`
+	Kind         string     `json:"kind"`
+	LastActiveAt *time.Time `json:"lastActiveAt,omitempty"`
+	Name         string     `json:"name"`
+	RequestedAt  *time.Time `json:"requestedAt,omitempty"`
+	Role         string     `json:"role"`
+	TwoStep      bool       `json:"twoStep"`
+	UserId       *string    `json:"userId,omitempty"`
+	Version      int64      `json:"version"`
 }
 
 // DocDetail defines model for DocDetail.
@@ -934,6 +1021,12 @@ type ExpectedVersion struct {
 	ExpectedVersion int64 `json:"expectedVersion"`
 }
 
+// FactorProof defines model for FactorProof.
+type FactorProof struct {
+	Code     *string `json:"code,omitempty"`
+	Password *string `json:"password,omitempty"`
+}
+
 // FieldChange defines model for FieldChange.
 type FieldChange struct {
 	Expected ScalarValue      `json:"expected"`
@@ -943,6 +1036,17 @@ type FieldChange struct {
 
 // FieldChangeField defines model for FieldChange.Field.
 type FieldChangeField string
+
+// HandoffInput defines model for HandoffInput.
+type HandoffInput struct {
+	Email       string  `json:"email"`
+	Kind        string  `json:"kind"`
+	ReplacesId  *string `json:"replacesId,omitempty"`
+	RequestId   *string `json:"requestId,omitempty"`
+	Role        string  `json:"role"`
+	TokenDigest string  `json:"tokenDigest"`
+	UserId      *string `json:"userId,omitempty"`
+}
 
 // Health defines model for Health.
 type Health struct {
@@ -1169,6 +1273,13 @@ type LinkIssueInput struct {
 	TargetId string `json:"targetId"`
 }
 
+// LoginChallenge defines model for LoginChallenge.
+type LoginChallenge struct {
+	Challenge  string     `json:"challenge"`
+	Enrollment *TotpSetup `json:"enrollment,omitempty"`
+	ExpiresAt  time.Time  `json:"expiresAt"`
+}
+
 // LoginInput defines model for LoginInput.
 type LoginInput struct {
 	Email    string  `json:"email"`
@@ -1179,7 +1290,9 @@ type LoginInput struct {
 type Me struct {
 	Permissions []string `json:"permissions"`
 	Role        MeRole   `json:"role"`
+	Timezone    *string  `json:"timezone,omitempty"`
 	User        Person   `json:"user"`
+	WeekStart   *string  `json:"weekStart,omitempty"`
 	Workspace   Person   `json:"workspace"`
 }
 
@@ -1219,6 +1332,19 @@ type OrderColumnsInput struct {
 	ExpectedWorkflowVersion int64    `json:"expectedWorkflowVersion"`
 }
 
+// PasswordProof defines model for PasswordProof.
+type PasswordProof struct {
+	Password *string `json:"password,omitempty"`
+}
+
+// PeoplePage defines model for PeoplePage.
+type PeoplePage struct {
+	Items     []DirectoryEntry `json:"items"`
+	Page      int              `json:"page"`
+	PageCount int              `json:"pageCount"`
+	Total     int              `json:"total"`
+}
+
 // Person defines model for Person.
 type Person struct {
 	Id   string `json:"id"`
@@ -1249,6 +1375,35 @@ type Project struct {
 	Visibility     Visibility `json:"visibility"`
 }
 
+// ProjectAccessInput defines model for ProjectAccessInput.
+type ProjectAccessInput struct {
+	ExpectedRevision int64  `json:"expectedRevision"`
+	Granted          bool   `json:"granted"`
+	UserId           string `json:"userId"`
+}
+
+// ProjectGrant defines model for ProjectGrant.
+type ProjectGrant struct {
+	Granted bool   `json:"granted"`
+	Person  Person `json:"person"`
+	Role    string `json:"role"`
+}
+
+// ProjectSettings defines model for ProjectSettings.
+type ProjectSettings struct {
+	People  []ProjectGrant `json:"people"`
+	Project Project        `json:"project"`
+}
+
+// ProjectSettingsInput defines model for ProjectSettingsInput.
+type ProjectSettingsInput struct {
+	Color            string     `json:"color"`
+	ExpectedRevision int64      `json:"expectedRevision"`
+	LeadId           string     `json:"leadId"`
+	Name             string     `json:"name"`
+	Visibility       Visibility `json:"visibility"`
+}
+
 // Reaction defines model for Reaction.
 type Reaction struct {
 	Count int    `json:"count"`
@@ -1262,10 +1417,21 @@ type ReactionInput struct {
 	Emoji  string `json:"emoji"`
 }
 
+// RecoveryKit defines model for RecoveryKit.
+type RecoveryKit struct {
+	RecoveryCodes []string `json:"recoveryCodes"`
+}
+
 // Release defines model for Release.
 type Release struct {
 	Id   string `json:"id"`
 	Name string `json:"name"`
+}
+
+// ResetPasswordInput defines model for ResetPasswordInput.
+type ResetPasswordInput struct {
+	Password *string `json:"password,omitempty"`
+	Token    *string `json:"token,omitempty"`
 }
 
 // ResolutionInput defines model for ResolutionInput.
@@ -1282,6 +1448,17 @@ type RestoreDocInput struct {
 
 // RichText Validated Tiptap document JSON.
 type RichText map[string]any
+
+// RoleInfo defines model for RoleInfo.
+type RoleInfo struct {
+	Permissions []string `json:"permissions"`
+	Role        string   `json:"role"`
+}
+
+// RoleMatrix defines model for RoleMatrix.
+type RoleMatrix struct {
+	Roles []RoleInfo `json:"roles"`
+}
 
 // SaveBodyInput defines model for SaveBodyInput.
 type SaveBodyInput struct {
@@ -1300,6 +1477,14 @@ type SaveDocInput struct {
 
 // ScalarValue defines model for ScalarValue.
 type ScalarValue = json.RawMessage
+
+// SignInPolicyInput defines model for SignInPolicyInput.
+type SignInPolicyInput struct {
+	ExpectedVersion int64  `json:"expectedVersion"`
+	JoinDomain      string `json:"joinDomain"`
+	PasswordEnabled bool   `json:"passwordEnabled"`
+	RequireTotp     bool   `json:"requireTotp"`
+}
 
 // Sprint defines model for Sprint.
 type Sprint struct {
@@ -1404,6 +1589,13 @@ type TimelineSprint struct {
 	Timezone  string      `json:"timezone"`
 }
 
+// TotpSetup defines model for TotpSetup.
+type TotpSetup struct {
+	ExpiresAt time.Time `json:"expiresAt"`
+	Secret    string    `json:"secret"`
+	Uri       string    `json:"uri"`
+}
+
 // UpdateBoardInput defines model for UpdateBoardInput.
 type UpdateBoardInput struct {
 	ExpectedVersion int64      `json:"expectedVersion"`
@@ -1419,6 +1611,21 @@ type UpdateColumnInput struct {
 	ExpectedWorkflowVersion int64          `json:"expectedWorkflowVersion"`
 	Name                    string         `json:"name"`
 	WipLimit                *int           `json:"wipLimit"`
+}
+
+// UpdateMemberInput defines model for UpdateMemberInput.
+type UpdateMemberInput struct {
+	Active          bool   `json:"active"`
+	ExpectedVersion int64  `json:"expectedVersion"`
+	Role            string `json:"role"`
+}
+
+// UpdateWorkspaceInput defines model for UpdateWorkspaceInput.
+type UpdateWorkspaceInput struct {
+	ExpectedVersion int64  `json:"expectedVersion"`
+	Name            string `json:"name"`
+	Timezone        string `json:"timezone"`
+	WeekStart       string `json:"weekStart"`
 }
 
 // Version defines model for Version.
@@ -1465,6 +1672,18 @@ type WorklogPage struct {
 	TotalMinutes    int64     `json:"totalMinutes"`
 }
 
+// WorkspaceSettings defines model for WorkspaceSettings.
+type WorkspaceSettings struct {
+	JoinDomain      string `json:"joinDomain"`
+	Name            string `json:"name"`
+	Origin          string `json:"origin"`
+	PasswordEnabled bool   `json:"passwordEnabled"`
+	RequireTotp     bool   `json:"requireTotp"`
+	Timezone        string `json:"timezone"`
+	Version         int64  `json:"version"`
+	WeekStart       string `json:"weekStart"`
+}
+
 // ID defines model for ID.
 type ID = string
 
@@ -1482,6 +1701,57 @@ type Error = APIError
 
 // Healthy defines model for Healthy.
 type Healthy = Health
+
+// GetAuditLogParams defines parameters for GetAuditLog.
+type GetAuditLogParams struct {
+	Before   *string `form:"before,omitempty" json:"before,omitempty"`
+	Category *string `form:"category,omitempty" json:"category,omitempty"`
+	Limit    *int    `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// IssueHandoffParams defines parameters for IssueHandoff.
+type IssueHandoffParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// RevokeHandoffParams defines parameters for RevokeHandoff.
+type RevokeHandoffParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// GetPeopleParams defines parameters for GetPeople.
+type GetPeopleParams struct {
+	Q     *string `form:"q,omitempty" json:"q,omitempty"`
+	State *string `form:"state,omitempty" json:"state,omitempty"`
+	Page  *int    `form:"page,omitempty" json:"page,omitempty"`
+	Limit *int    `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// UpdateMemberParams defines parameters for UpdateMember.
+type UpdateMemberParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// DismissAccessRequestParams defines parameters for DismissAccessRequest.
+type DismissAccessRequestParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// SetSignInPolicyParams defines parameters for SetSignInPolicy.
+type SetSignInPolicyParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// UpdateWorkspaceSettingsParams defines parameters for UpdateWorkspaceSettings.
+type UpdateWorkspaceSettingsParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
 
 // RemoveAttachmentParams defines parameters for RemoveAttachment.
 type RemoveAttachmentParams struct {
@@ -1763,6 +2033,12 @@ type CreateProjectParams struct {
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
 
+// SetProjectGrantParams defines parameters for SetProjectGrant.
+type SetProjectGrantParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
 // CreateBoardParams defines parameters for CreateBoard.
 type CreateBoardParams struct {
 	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
@@ -1870,6 +2146,12 @@ type CreateReleaseParams struct {
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
 
+// UpdateProjectSettingsParams defines parameters for UpdateProjectSettings.
+type UpdateProjectSettingsParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
 // CreateSprintParams defines parameters for CreateSprint.
 type CreateSprintParams struct {
 	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
@@ -1930,11 +2212,41 @@ type EditWorklogParams struct {
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
 
+// IssueHandoffJSONRequestBody defines body for IssueHandoff for application/json ContentType.
+type IssueHandoffJSONRequestBody = HandoffInput
+
+// RevokeHandoffJSONRequestBody defines body for RevokeHandoff for application/json ContentType.
+type RevokeHandoffJSONRequestBody = EmptyAction
+
+// UpdateMemberJSONRequestBody defines body for UpdateMember for application/json ContentType.
+type UpdateMemberJSONRequestBody = UpdateMemberInput
+
+// DismissAccessRequestJSONRequestBody defines body for DismissAccessRequest for application/json ContentType.
+type DismissAccessRequestJSONRequestBody = EmptyAction
+
+// SetSignInPolicyJSONRequestBody defines body for SetSignInPolicy for application/json ContentType.
+type SetSignInPolicyJSONRequestBody = SignInPolicyInput
+
+// UpdateWorkspaceSettingsJSONRequestBody defines body for UpdateWorkspaceSettings for application/json ContentType.
+type UpdateWorkspaceSettingsJSONRequestBody = UpdateWorkspaceInput
+
 // RemoveAttachmentJSONRequestBody defines body for RemoveAttachment for application/json ContentType.
 type RemoveAttachmentJSONRequestBody = EmptyAction
 
+// CompleteChallengeJSONRequestBody defines body for CompleteChallenge for application/json ContentType.
+type CompleteChallengeJSONRequestBody = CompleteChallengeInput
+
+// AcceptInvitationJSONRequestBody defines body for AcceptInvitation for application/json ContentType.
+type AcceptInvitationJSONRequestBody = AcceptInvitationInput
+
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginInput
+
+// ResetPasswordJSONRequestBody defines body for ResetPassword for application/json ContentType.
+type ResetPasswordJSONRequestBody = ResetPasswordInput
+
+// RequestAccountAccessJSONRequestBody defines body for RequestAccountAccess for application/json ContentType.
+type RequestAccountAccessJSONRequestBody = AccountRequestInput
 
 // DeleteCommentJSONRequestBody defines body for DeleteComment for application/json ContentType.
 type DeleteCommentJSONRequestBody = DeleteCommentInput
@@ -2023,8 +2335,26 @@ type SetWatchingJSONRequestBody = WatchInput
 // CreateWorklogJSONRequestBody defines body for CreateWorklog for application/json ContentType.
 type CreateWorklogJSONRequestBody = CreateWorklogInput
 
+// ChangePasswordJSONRequestBody defines body for ChangePassword for application/json ContentType.
+type ChangePasswordJSONRequestBody = ChangePasswordInput
+
+// ConfirmTotpJSONRequestBody defines body for ConfirmTotp for application/json ContentType.
+type ConfirmTotpJSONRequestBody = FactorProof
+
+// DisableTotpJSONRequestBody defines body for DisableTotp for application/json ContentType.
+type DisableTotpJSONRequestBody = FactorProof
+
+// RefreshRecoveryCodesJSONRequestBody defines body for RefreshRecoveryCodes for application/json ContentType.
+type RefreshRecoveryCodesJSONRequestBody = FactorProof
+
+// BeginTotpSetupJSONRequestBody defines body for BeginTotpSetup for application/json ContentType.
+type BeginTotpSetupJSONRequestBody = PasswordProof
+
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = CreateProjectInput
+
+// SetProjectGrantJSONRequestBody defines body for SetProjectGrant for application/json ContentType.
+type SetProjectGrantJSONRequestBody = ProjectAccessInput
 
 // CreateBoardJSONRequestBody defines body for CreateBoard for application/json ContentType.
 type CreateBoardJSONRequestBody = CreateBoardInput
@@ -2061,6 +2391,9 @@ type CreateLabelJSONRequestBody = CreateLabelInput
 
 // CreateReleaseJSONRequestBody defines body for CreateRelease for application/json ContentType.
 type CreateReleaseJSONRequestBody = CreateReleaseInput
+
+// UpdateProjectSettingsJSONRequestBody defines body for UpdateProjectSettings for application/json ContentType.
+type UpdateProjectSettingsJSONRequestBody = ProjectSettingsInput
 
 // CreateSprintJSONRequestBody defines body for CreateSprint for application/json ContentType.
 type CreateSprintJSONRequestBody = SprintFields

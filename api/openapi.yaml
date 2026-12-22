@@ -46,6 +46,11 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Me' }
+        '202':
+          description: A second step is required before a session can be issued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginChallenge' }
         default: { $ref: '#/components/responses/Error' }
   /api/v1/auth/logout:
     post:
@@ -1449,6 +1454,366 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/DocSummary' }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/workspace:
+    get:
+      operationId: getWorkspaceSettings
+      security: [{ session: [] }]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkspaceSettings' }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      operationId: updateWorkspaceSettings
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateWorkspaceInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkspaceSettings' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/sign-in:
+    put:
+      operationId: setSignInPolicy
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SignInPolicyInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkspaceSettings' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/people:
+    get:
+      operationId: getPeople
+      security: [{ session: [] }]
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: state, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer } }
+        - { name: limit, in: query, schema: { type: integer } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PeoplePage' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/people/{id}:
+    patch:
+      operationId: updateMember
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateMemberInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DirectoryEntry' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/handoffs:
+    post:
+      operationId: issueHandoff
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/HandoffInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DirectoryEntry' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/handoffs/{id}:
+    delete:
+      operationId: revokeHandoff
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmptyAction' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BatchResult' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/requests/{id}:
+    delete:
+      operationId: dismissAccessRequest
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmptyAction' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BatchResult' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/roles:
+    get:
+      operationId: getRoleMatrix
+      security: [{ session: [] }]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoleMatrix' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/projects:
+    get:
+      operationId: getAdminProjects
+      security: [{ session: [] }]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminProjects' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/settings:
+    get:
+      operationId: getProjectSettings
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectSettings' }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      operationId: updateProjectSettings
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProjectSettingsInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/access:
+    put:
+      operationId: setProjectGrant
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProjectAccessInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BatchResult' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/audit:
+    get:
+      operationId: getAuditLog
+      security: [{ session: [] }]
+      parameters:
+        - { name: before, in: query, schema: { type: string } }
+        - { name: category, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditPage' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/auth/challenge:
+    post:
+      operationId: completeChallenge
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CompleteChallengeInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChallengeResult' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/auth/requests:
+    post:
+      operationId: requestAccountAccess
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccountRequestInput' }
+      responses:
+        '204':
+          description: Success
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/auth/invitations/accept:
+    post:
+      operationId: acceptInvitation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AcceptInvitationInput' }
+      responses:
+        '204':
+          description: Success
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/auth/password/reset:
+    post:
+      operationId: resetPassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResetPasswordInput' }
+      responses:
+        '204':
+          description: Success
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/me/security:
+    get:
+      operationId: getAccountSecurity
+      security: [{ session: [] }]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountSecurity' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/me/security/setup:
+    post:
+      operationId: beginTotpSetup
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordProof' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TotpSetup' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/me/security/confirm:
+    post:
+      operationId: confirmTotp
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FactorProof' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecoveryKit' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/me/security/recovery-codes:
+    post:
+      operationId: refreshRecoveryCodes
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FactorProof' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecoveryKit' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/me/security/disable:
+    post:
+      operationId: disableTotp
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FactorProof' }
+      responses:
+        '204':
+          description: Success
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/me/password:
+    post:
+      operationId: changePassword
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangePasswordInput' }
+      responses:
+        '204':
+          description: Success
+        default: { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     session:
@@ -1542,6 +1907,8 @@ components:
         workspace: { $ref: '#/components/schemas/Person' }
         role: { type: string, enum: [admin, member, viewer] }
         permissions: { type: array, items: { type: string } }
+        timezone: { type: string }
+        weekStart: { type: string }
     LoginInput:
       type: object
       additionalProperties: false
@@ -2502,3 +2869,249 @@ components:
           description: Highest unread notification ID per visible project, returned unchanged to mark all as read.
           type: array
           items: { type: string, pattern: '^[1-9][0-9]*$' }
+    WorkspaceSettings:
+      type: object
+      additionalProperties: false
+      required: [name, timezone, weekStart, origin, version, requireTotp, joinDomain, passwordEnabled]
+      properties:
+        name: { type: string }
+        timezone: { type: string }
+        weekStart: { type: string }
+        origin: { type: string }
+        version: { type: integer, format: int64 }
+        requireTotp: { type: boolean }
+        joinDomain: { type: string }
+        passwordEnabled: { type: boolean }
+    UpdateWorkspaceInput:
+      type: object
+      additionalProperties: false
+      required: [name, timezone, weekStart, expectedVersion]
+      properties:
+        name: { type: string }
+        timezone: { type: string }
+        weekStart: { type: string }
+        expectedVersion: { type: integer, format: int64 }
+    SignInPolicyInput:
+      type: object
+      additionalProperties: false
+      required: [requireTotp, joinDomain, passwordEnabled, expectedVersion]
+      properties:
+        requireTotp: { type: boolean }
+        joinDomain: { type: string }
+        passwordEnabled: { type: boolean }
+        expectedVersion: { type: integer, format: int64 }
+    DirectoryEntry:
+      type: object
+      additionalProperties: false
+      required: [id, kind, name, email, role, active, twoStep, version]
+      properties:
+        id: { type: string }
+        kind: { type: string }
+        name: { type: string }
+        email: { type: string }
+        role: { type: string }
+        active: { type: boolean }
+        twoStep: { type: boolean }
+        version: { type: integer, format: int64 }
+        userId: { type: string }
+        lastActiveAt: { type: string, format: date-time }
+        requestedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+    PeoplePage:
+      type: object
+      additionalProperties: false
+      required: [items, page, pageCount, total]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/DirectoryEntry' } }
+        page: { type: integer }
+        pageCount: { type: integer }
+        total: { type: integer }
+    UpdateMemberInput:
+      type: object
+      additionalProperties: false
+      required: [active, role, expectedVersion]
+      properties:
+        active: { type: boolean }
+        role: { type: string }
+        expectedVersion: { type: integer, format: int64 }
+    HandoffInput:
+      type: object
+      additionalProperties: false
+      required: [kind, email, role, tokenDigest]
+      properties:
+        kind: { type: string }
+        email: { type: string }
+        role: { type: string }
+        tokenDigest: { type: string, pattern: '^[a-f0-9]{64}$' }
+        userId: { type: string }
+        requestId: { type: string }
+        replacesId: { type: string }
+    RoleInfo:
+      type: object
+      additionalProperties: false
+      required: [role, permissions]
+      properties:
+        role: { type: string }
+        permissions: { type: array, items: { type: string } }
+    RoleMatrix:
+      type: object
+      additionalProperties: false
+      required: [roles]
+      properties:
+        roles: { type: array, items: { $ref: '#/components/schemas/RoleInfo' } }
+    AdminProject:
+      type: object
+      additionalProperties: false
+      required: [project, issueCount]
+      properties:
+        project: { $ref: '#/components/schemas/Project' }
+        issueCount: { type: integer, format: int64 }
+    AdminProjects:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AdminProject' } }
+    ProjectGrant:
+      type: object
+      additionalProperties: false
+      required: [person, role, granted]
+      properties:
+        person: { $ref: '#/components/schemas/Person' }
+        role: { type: string }
+        granted: { type: boolean }
+    ProjectSettings:
+      type: object
+      additionalProperties: false
+      required: [project, people]
+      properties:
+        project: { $ref: '#/components/schemas/Project' }
+        people: { type: array, items: { $ref: '#/components/schemas/ProjectGrant' } }
+    ProjectSettingsInput:
+      type: object
+      additionalProperties: false
+      required: [name, color, leadId, visibility, expectedRevision]
+      properties:
+        name: { type: string }
+        color: { type: string }
+        leadId: { type: string }
+        visibility: { $ref: '#/components/schemas/Visibility' }
+        expectedRevision: { type: integer, format: int64 }
+    ProjectAccessInput:
+      type: object
+      additionalProperties: false
+      required: [userId, granted, expectedRevision]
+      properties:
+        userId: { type: string }
+        granted: { type: boolean }
+        expectedRevision: { type: integer, format: int64 }
+    AuditEntry:
+      type: object
+      additionalProperties: false
+      required: [id, actor, action, category, subject, detail, source, createdAt]
+      properties:
+        id: { type: string }
+        actor: { $ref: '#/components/schemas/Person' }
+        action: { type: string }
+        category: { type: string }
+        subject: { type: string }
+        detail: { type: string }
+        source: { type: string }
+        createdAt: { type: string, format: date-time }
+        projectKey: { type: string }
+    AuditPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AuditEntry' } }
+        nextBefore: { type: string }
+    LoginChallenge:
+      type: object
+      additionalProperties: false
+      required: [challenge, expiresAt]
+      properties:
+        challenge: { type: string }
+        expiresAt: { type: string, format: date-time }
+        enrollment: { $ref: '#/components/schemas/TotpSetup' }
+    CompleteChallengeInput:
+      type: object
+      additionalProperties: false
+      required: [challenge, code]
+      properties:
+        challenge: { type: string, writeOnly: true }
+        code: { type: string, writeOnly: true }
+    ChallengeResult:
+      type: object
+      additionalProperties: false
+      required: [me]
+      properties:
+        me: { $ref: '#/components/schemas/Me' }
+        recoveryCodes: { type: array, items: { type: string } }
+    TotpSetup:
+      type: object
+      additionalProperties: false
+      required: [secret, uri, expiresAt]
+      properties:
+        secret: { type: string }
+        uri: { type: string }
+        expiresAt: { type: string, format: date-time }
+    AccountSecurity:
+      type: object
+      additionalProperties: false
+      required: [email, enabled, required, recoveryCount, available]
+      properties:
+        email: { type: string }
+        enabled: { type: boolean }
+        required: { type: boolean }
+        recoveryCount: { type: integer }
+        available: { type: boolean }
+    PasswordProof:
+      type: object
+      additionalProperties: false
+      required: [password]
+      properties:
+        password: { type: string, writeOnly: true }
+    FactorProof:
+      type: object
+      additionalProperties: false
+      required: [password, code]
+      properties:
+        password: { type: string, writeOnly: true }
+        code: { type: string, writeOnly: true }
+    RecoveryKit:
+      type: object
+      additionalProperties: false
+      required: [recoveryCodes]
+      properties:
+        recoveryCodes: { type: array, items: { type: string } }
+    AccountRequestInput:
+      type: object
+      additionalProperties: false
+      required: [kind, email]
+      properties:
+        kind: { type: string }
+        email: { type: string }
+    AcceptInvitationInput:
+      type: object
+      additionalProperties: false
+      required: [token, password, name]
+      properties:
+        token: { type: string, writeOnly: true }
+        password: { type: string, minLength: 12, maxLength: 1024, writeOnly: true }
+        name: { type: string }
+    ResetPasswordInput:
+      type: object
+      additionalProperties: false
+      required: [token, password]
+      properties:
+        token: { type: string, writeOnly: true }
+        password: { type: string, minLength: 12, maxLength: 1024, writeOnly: true }
+    ChangePasswordInput:
+      type: object
+      additionalProperties: false
+      required: [currentPassword, password]
+      properties:
+        currentPassword: { type: string, writeOnly: true }
+        password: { type: string, minLength: 12, maxLength: 1024, writeOnly: true }
+        code: { type: string, writeOnly: true }

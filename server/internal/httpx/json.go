@@ -160,6 +160,14 @@ func requiredFields(body []byte, dst any) bool {
 		return true
 	}
 	switch in := dst.(type) {
+	case *api.UpdateMemberInput:
+		return has("expectedVersion", "active", "role")
+	case *api.SignInPolicyInput:
+		return has("expectedVersion", "requireTotp", "joinDomain", "passwordEnabled")
+	case *api.ProjectAccessInput:
+		return has("expectedRevision", "userId", "granted")
+	case *api.HandoffInput:
+		return has("kind", "email", "role", "tokenDigest")
 	case *api.CreateDocInput:
 		return has("parentId", "title", "body")
 	case *api.SaveDocInput:
