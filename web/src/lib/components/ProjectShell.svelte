@@ -246,7 +246,7 @@
   function deleted(result: BatchResult, keys: string[]) {
     deletions.add(result, keys[0]);
     if (active && issueKey && keys.includes(issueKey.toUpperCase())) openIssue();
-    void updates.removed(keys).then(origin.refresh);
+    void updates.removed(keys, result.affectedCount).then(origin.refresh);
   }
 
   async function created(issue: Issue, another = false) {

@@ -148,7 +148,7 @@
       settling = true;
       if (!moving && active) close(deleting ? destination : undefined);
       try {
-        await updates.workflow(expectedWorkflowVersion, result);
+        await updates.workflow(expectedWorkflowVersion, result, columns);
         await origin.refresh();
       } finally {
         if (moving && active) close();

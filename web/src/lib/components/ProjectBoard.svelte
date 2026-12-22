@@ -197,7 +197,9 @@
     retry={refresh}
     home={viewPath(projectKey, 'board')}
   />
-{:else if changed && selection?.scopeAvailable && !query.isFetching && !options.isFetching}
+{:else if changed && selection?.scopeAvailable && (query.isFetching || options.isFetching)}
+  <Notice message="Loading current board…" />
+{:else if changed && selection?.scopeAvailable}
   <Notice
     message="The board changed. Refresh to load its current cards."
     retry={refresh}

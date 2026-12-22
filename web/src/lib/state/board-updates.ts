@@ -6,7 +6,8 @@ import type {
   DeletedBoard,
   DeletedColumn,
   Issue,
-  IssueOptions
+  IssueOptions,
+  IssueView
 } from '$lib/api/client';
 import { inScope, scopeIdentity } from '$lib/features/board/filters';
 import { useSession } from './session';
@@ -138,7 +139,7 @@ export function useBoardUpdates(projectId: string) {
       return { ...cached, boards: next };
     });
   }
-  async function workflow(expected: number, result: WorkflowResult) {
+  async function workflow(expected: number, result: WorkflowResult, original?: Column[]) {
     await Promise.all([
       client.cancelQueries({ queryKey: boards }),
       client.cancelQueries({ queryKey: directory })
@@ -160,19 +161,34 @@ export function useBoardUpdates(projectId: string) {
       }
       return { ...cached, columns, workflowVersion: expected + 1 };
     });
-    client.setQueryData<IssueOptions>(directory, (cached) =>
-      cached && cached.workflowVersion === expected
-        ? {
-            ...cached,
-            columns: workflowColumns(cached.columns, result),
-            workflowVersion: expected + 1
-          }
-        : cached
-    );
+    // Options may have failed to refresh before this command. Use the
+    // workflow the user actually confirmed, never an older column list.
+    client.setQueryData<IssueOptions>(directory, (cached) => {
+      if (!cached || cached.workflowVersion > expected) return cached;
+      const base = original ?? (Array.isArray(result) ? result : cached.columns);
+      return { ...cached, columns: workflowColumns(base, result), workflowVersion: expected + 1 };
+    });
   }
 
-  async function removed(keys: string[]) {
+  async function removed(keys: string[], affectedCount: number) {
     const deleted = new Set(keys);
+    // A history navigation can reopen the exact same detail query. A
+    // transient GET failure must never make a confirmed deletion editable.
+    // A cascade receipt gives a count, not the keys of all descendants.
+    const cascade = affectedCount > deleted.size;
+    const affected = (issue: Issue) =>
+      deleted.has(issue.key) ||
+      (!!issue.parent && deleted.has(issue.parent.key)) ||
+      issue.children?.some((child) => deleted.has(child.key));
+    const cache = client.getQueryCache();
+    for (const query of cache.findAll({ queryKey: [...scope, 'issue', projectId] })) {
+      const issue = query.state.data as Issue | undefined;
+      if (cascade || !issue || affected(issue)) query.reset();
+    }
+    for (const query of cache.findAll({ queryKey: [...scope, 'issueView', projectId] })) {
+      const view = query.state.data as IssueView | undefined;
+      if (cascade || !view || view.rows.some((row) => affected(row.issue))) query.reset();
+    }
     await Promise.all([
       client.cancelQueries({ queryKey: boards }),
       client.cancelQueries({ queryKey: directory })

@@ -72,13 +72,30 @@ test('broadening scope requires complete cards before showing WIP totals', async
   await expect(card(page, bug.key)).toBeVisible();
   const dialog = await chooseBoardAction(page, view.name, 'Board settings');
   await combo(dialog, 'Scope').selectOption('all');
-  await page.route('**/boards/*/cards', busy);
+  let resume!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  await page.route('**/boards/*/cards', async (route) => {
+    await hold;
+    await busy(route);
+  });
+  const started = page.waitForRequest((r) => r.url().endsWith('/cards'));
   const failed = page.waitForResponse((r) => r.url().endsWith('/cards') && r.status() === 503);
   await submitDialog(page, 'Save');
+  await started;
+  try {
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Loading current board' })
+    ).toBeVisible();
+    await expect(page.locator('[data-column-header]')).toHaveCount(0);
+  } finally {
+    resume();
+  }
   await failed;
   await expect(page.getByRole('alert')).toContainText(/board changed/i);
   await expect(page.locator('[data-column-header]')).toHaveCount(0);
-  await page.unroute('**/boards/*/cards', busy);
+  await page.unroute('**/boards/*/cards');
   await button(page, 'Retry').click();
   await expect(card(page, task.key)).toBeVisible();
   await expect(card(page, bug.key)).toBeVisible();
@@ -201,3 +218,69 @@ for (const group of ['none', 'assignee', 'epic']) {
     }
   );
 }
+
+test('deleting a populated column cannot revive an older workflow when both reads fail', async ({
+  page
+}) => {
+  const p = await newProject(page.request);
+  const issue = await p.create('Survives reassignment');
+  const [source, destination, renamed] = p.options.columns;
+  await page.goto(boardURL(p));
+  await expect(card(page, issue.key)).toBeVisible();
+  await write(page.request, 'PUT', p.route + '/columns/' + renamed.id, {
+    name: 'Review now',
+    category: renamed.category,
+    wipLimit: null,
+    expectedWorkflowVersion: 1
+  });
+  await page.route('**/issue-options', busy);
+  expect(await refocus(page)).toEqual([503, 200]);
+  await expect(button(page, 'Options for the Review now column')).toBeVisible();
+  const dialog = await columnAction(page, source.name, 'Delete column');
+  await combo(dialog, 'Move to').selectOption(destination.id);
+  await page.route('**/boards/*/cards', busy);
+  const failed = page.waitForResponse((r) => r.url().endsWith('/cards') && r.status() === 503);
+  await submitDialog(page, 'Delete column');
+  await failed;
+  await expect(page.getByRole('alert')).toContainText(/board changed/i);
+  await expect(button(page, 'Add issue to ' + source.name)).toHaveCount(0);
+  await expect(button(page, 'Options for the ' + source.name + ' column')).toHaveCount(0);
+  await page.unroute('**/boards/*/cards', busy);
+  await button(page, 'Retry').click();
+  await expect(button(page, 'Options for the Review now column')).toBeVisible();
+  await expect(card(page, issue.key)).toBeVisible();
+  expect((await p.get(issue.number)).columnId).toBe(destination.id);
+});
+
+test('history Forward cannot reopen a deleted detail for editing when its lookup fails', async ({
+  page
+}) => {
+  const p = await newProject(page.request);
+  const issue = await p.create('Removed from the board');
+  await page.goto(boardURL(p));
+  await card(page, issue.key).click();
+  const panel = page.getByRole('dialog');
+  await expect(button(panel, 'Delete issue')).toBeEnabled();
+  await page.goBack();
+  await expect(panel).toHaveCount(0);
+  await button(page, 'Actions for ' + issue.key).click();
+  await item(page, 'Delete').click();
+  await submitDialog(page, 'Confirm delete');
+  await expect(card(page, issue.key)).toHaveCount(0);
+  await expect(button(page, 'Undo')).toBeVisible();
+  await page.route('**/issues/' + issue.number, busy);
+  const failure = page.waitForResponse(
+    (r) => r.url().endsWith('/issues/' + issue.number) && r.status() === 503
+  );
+  await page.goForward();
+  await failure;
+  await expect(panel).toContainText('Issue unavailable');
+  await expect(button(panel, 'Delete issue')).toHaveCount(0);
+  await expect(combo(panel, 'Status')).toHaveCount(0);
+  await expect(panel).not.toContainText(issue.title);
+  await page.goBack();
+  await page.unroute('**/issues/' + issue.number, busy);
+  await button(page, 'Undo').click();
+  await card(page, issue.key).click();
+  await expect(button(panel, 'Delete issue')).toBeEnabled();
+});
