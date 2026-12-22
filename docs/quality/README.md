@@ -246,3 +246,35 @@ The [collaboration plan](m6.md) records decisions on private project content, do
 ## M7
 
 The [administration and release plan](m7.md) records identity, CSV, recovery, verification and delivery decisions. External provider connections remain deferred.
+
+### Release candidate checks
+
+- The [administration guide](../operations/administration.md), [offline CSV guide](../operations/csv.md), [recovery procedure](../operations/restore.md) and [HTTP permissions matrix](permissions.md) describe the supported workflows and operating limits.
+- The populated M6 upgrade preserved workspace membership, existing sessions, project counters and prior audit entries. The database refused to rewrite existing audit entries and refused a lossy downgrade after workspace activity. Concurrent changes to the last administrator and revoked writes waiting for a lock have regression tests. The latter covers both fresh requests and receipt replay.
+- The [permission inventory](../../server/internal/httpserver/permissions_inventory_test.go) covers all 114 OpenAPI operations. The initial run retained a previous administrator’s project key in a reused test slice. Fresh decodes plus an independent check of the unauthorized response bytes resolved the false positive. All three authenticated role runs passed. This is representative request coverage. Individual feature tests cover additional transitions, current visibility after a grant change and rollback.
+- The [CSV integration tests](../../server/internal/issues/csv_integration_test.go) exercised a forced audit failure inside import, live and deleted key conflicts, parent-first insertion, retries, sprint states and round trips. Browser checks exercised a lost success response, filtered and selected exports, untracked sprint reports and the next issue number. Imported files cannot supply past sprint events.
+- The [recovery rehearsal](../../ci/restore.sh) restored a named point with PostgreSQL 17 WAL and matching private RustFS data on fresh volumes. It verified an earlier change, excluded a later change, compared history and actual file bytes, tested both report units with an empty cache, rejected the prior session and challenged an enrolled user. It also verified a subsequent write. The rehearsal is local. Production recovery times, archival continuity and retention are unmeasured.
+- Initial browser failures led to handling a new fragment on a previously open password reset form, waiting for the new screen before filling a reused label, and keyboard access to a scrolling settings region. All nine Chromium scenarios and a separate mandatory enrollment run passed. Visual inspection led to a compact settings picker on phones. A 360px dark-mode check confirmed the active section remained visible. On `4277f2c`, independent WebKit QA passed 9/9 plus 1/1 in a fresh mandatory enrollment stack, including eight automated accessibility scans. Dedicated credential tests disable traces and screenshots. No manual screen-reader assessment was performed.
+- Formatting, Svelte and TypeScript checks passed with all 204 frontend unit tests. Staticcheck identified an error name, repeated cache assertions, a first-rune loop and a test status literal. After `7c591b1`, regeneration, module verification, vet and Staticcheck passed.
+
+### Local performance
+
+The [issue view workload](../../server/internal/issues/discovery_load_test.go) and [burndown workload](../../server/internal/issues/report_load_test.go) exercise authenticated HTTP handlers against Docker PostgreSQL. Measurements use a single reader, 30 samples after warmup, a constrained Go process and no browser or HTTP transport time. Results here describe this machine. The ordinary API targets are 200 ms p95 for reads and 300 ms for writes and uncached reports.
+
+| 10,000-issue scenario | p95 |
+|---|---:|
+| Tree page 2 | 21.8 ms |
+| Large epic page | 41.3 ms |
+| Filter and group | 55.7 ms |
+| Issue detail | 3.3 ms |
+| Workspace search | 13.0 ms |
+| Full Board, 6.34 MB response | 78.5 ms |
+| Create an issue | 4.9 ms |
+| Change priority on 200 issues | 61.7 ms |
+| Uncached burndown, points / issues | 70.2 / 85.2 ms |
+| Unavailable cache, points / issues | 56.0 / 63.4 ms |
+| Warm in-memory JSON test store, points / issues | 1.8 / 1.8 ms |
+
+The report had 9,000 starting issues, 10,000 changes in 14 days and 100 events in the first page. Both units agreed byte-for-byte across cache modes. The fallback workload used a missing socket. The separate Docker dependency test exercises real Valkey. In a single Chromium scale run the first visible cards appeared after 447 ms, search found the final card in 136 ms and All issues opened in 180 ms. The Board initially rendered 200 cards.
+
+The [maximum document stress case](../../server/internal/issues/history_load_test.go) took **5.07 seconds** for a single priority edit of 200 issues plus a replay. Every issue contained 20,000 characters over 10,000 lines. The test verified the prior and new document snapshots, one committed revision and an identical receipt. This extreme case still exceeds the ordinary latency budget and holds the project lock longer.

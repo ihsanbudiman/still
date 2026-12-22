@@ -22,11 +22,17 @@ The command prompts for the workspace name, administrator name, email and a pass
 
 Open [Still on localhost](http://127.0.0.1:8787). Sign in and select **Create project**. The project opens on Board. Use **Create** or the plus button in a column to add a card. Open a card and use **Move to** and **Position** to move it without dragging. Use the same origin for browser and API calls. The app binds to loopback. PostgreSQL, Valkey and RustFS are internal services. The first build needs access to the image and package registries.
 
-Keep the generated `.env` private. The RustFS administrator is used only for storage and provisioning. Each `make up` ensures a separate identity for the app with get, put and delete access to `still-files/attachments/*`. Existing installations receive two new attachment credentials on the first upgrade. The original database and storage credentials stay intact. Back up the updated file separately from the data. See [RustFS identity and access management](https://docs.rustfs.com/en/security-compliance/iam) for the policy model.
+Keep the generated `.env` private. The RustFS administrator is used only for storage and provisioning. Each `make up` ensures a separate identity for the app with get, put and delete access to `still-files/attachments/*`. The first upgrade adds missing attachment credentials and a separate 32-byte `STILL_TOTP_KEY`. The original database and storage credentials stay intact. Keep the key with the deployment secrets. Enrolled authenticators depend on it. Back up the updated file separately from the data. See [RustFS identity and access management](https://docs.rustfs.com/en/security-compliance/iam) for the policy model.
 
 `make logs` follows service logs. `make down` stops the project and preserves its data volumes. Run `make up` again after a code change. Keep local credentials private and preserve them alongside local volumes. Replacing the credentials file does not rotate credentials inside existing databases.
 
 The local HTTP setup is for development. Deployments handling real users need TLS, independently managed credentials, protected backups and a verified restore procedure. No external integrations or cloud accounts are required.
+
+## Set up a workspace
+
+- In **Workspace settings**, invite users, manage roles, set the time zone and review activity. Use **Account security** in the profile menu to set up an authenticator and save your recovery codes. Read the [administration guide](docs/operations/administration.md) before requiring two-step sign-in.
+- Use **Project settings** to manage private access. Administrators can import an offline Jira CSV file after reviewing mappings and validation messages. Members and administrators can export matching issues from **All issues**. See the [CSV guide and example](docs/operations/csv.md).
+- Review **Operations** for request timings, connection waits, cache errors and attachment cleanup. Follow the [recovery runbook](docs/operations/restore.md) for coordinated PostgreSQL and RustFS restores. The development stack does not schedule backups.
 
 ## Work with issues
 
@@ -58,6 +64,8 @@ make test
 make up
 make e2e
 make test-dependencies
+make test-policy
+make test-restore
 ```
 
 By default `make browsers` installs Chromium into the ignored project-local `.browsers/` directory. Set `PLAYWRIGHT_BROWSERS_PATH` to use a shared browser cache. `make e2e` launches a separate disposable Compose stack, initializes synthetic users and projects, and deletes only that test stack on exit. It leaves the development database and accounts alone. For other engines on a machine with Docker, run
@@ -71,7 +79,9 @@ The Docker browser option runs a pinned, non-root Playwright image sharing the t
 
 Run `make test-cache` for the disposable Valkey check. It warms project configuration and both burndown units, verifies revision changes, stops the test cache, compares PostgreSQL responses and checks for hits after recovery.
 
-For the optional [10,000-issue workload](docs/quality/README.md#m2-performance-baseline), run `make test-scale`. It prepares disposable PostgreSQL and browser fixtures, prints local API percentiles, and verifies that a card beyond the initial rendered set is searchable.
+Run `make test-policy` for mandatory enrollment on a separate temporary workspace. `make test-restore` uses loopback port 18793 and restores a named PostgreSQL point in time, matching private files and an empty cache on new disposable volumes.
+
+Run `make test-scale` for the optional [10,000-issue workload](docs/quality/README.md#m7). It measures API percentiles, checks both burndown units against 10,000 changes, verifies oversized history snapshots and exercises browser navigation beyond the first visible cards.
 
 Run [the CI script](ci/check.sh) on a clean checkout with those toolchains and a Docker daemon.
 
