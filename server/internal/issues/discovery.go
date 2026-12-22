@@ -33,52 +33,26 @@ func (h handler) options(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		cols, err := tx.Q.Columns(ctx, id)
-		if err != nil {
-			return nil, err
-		}
+		// People and board scope availability depend on current access grants,
+		// which can change without advancing the project revision.
 		people, err := tx.Q.ProjectPeople(ctx, store.ProjectPeopleParams{ProjectID: id})
 		if err != nil {
 			return nil, err
 		}
-		out := api.IssueOptions{Project: project, Columns: make([]api.Column, len(cols)), People: make([]api.Person, len(people))}
-		out.Boards, out.WorkflowVersion, err = boardDirectory(ctx, tx, id)
+		boards, workflow, err := boardDirectory(ctx, tx, id)
 		if err != nil {
 			return nil, err
 		}
-		out.Sprints, err = sprintDirectory(ctx, tx, id)
+		config, err := h.configuration(ctx, tx, project)
 		if err != nil {
 			return nil, err
 		}
-		for j, c := range cols {
-			out.Columns[j] = boardColumn(c)
+		out := api.IssueOptions{
+			Project: project, People: make([]api.Person, len(people)), Boards: boards, WorkflowVersion: workflow,
+			Columns: config.Columns, Sprints: config.Sprints, Labels: config.Labels, Releases: config.Releases,
 		}
 		for j, u := range people {
 			out.People[j] = api.Person{Id: u.ID, Name: u.Name}
-		}
-		rows, err := tx.DB().Query(ctx, "SELECT id,name,color FROM labels WHERE project_id=$1 ORDER BY lower(name),id", id)
-		if err != nil {
-			return nil, err
-		}
-		out.Labels, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (api.Label, error) {
-			var item api.Label
-			err := row.Scan(&item.Id, &item.Name, &item.Color)
-			return item, err
-		})
-		if err != nil {
-			return nil, err
-		}
-		rows, err = tx.DB().Query(ctx, "SELECT id,name FROM releases WHERE project_id=$1 ORDER BY lower(name),id", id)
-		if err != nil {
-			return nil, err
-		}
-		out.Releases, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (api.Release, error) {
-			var item api.Release
-			err := row.Scan(&item.Id, &item.Name)
-			return item, err
-		})
-		if err != nil {
-			return nil, err
 		}
 		err = tx.DB().QueryRow(ctx, `SELECT count(*) FROM issues i
   JOIN columns c ON c.project_id=i.project_id AND c.id=i.column_id

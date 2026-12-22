@@ -24,7 +24,7 @@ func scanComment(row pgx.Row) (api.IssueComment, error) {
 }
 
 func (h handler) comments(w http.ResponseWriter, r *http.Request) {
-	h.timeline(w, r, func(ctx context.Context, tx *change.Tx, page timelinePage) (any, error) {
+	h.issueActivity(w, r, func(ctx context.Context, tx *change.Tx, page timelinePage) (any, error) {
 		out := api.CommentPage{Page: page.number}
 		err := tx.DB().QueryRow(ctx, `SELECT count(*) FROM comments WHERE project_id=$1 AND issue_id=$2 AND deleted_at IS NULL`, tx.ProjectID, page.issue).Scan(&out.Total)
 		if err != nil {

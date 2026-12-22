@@ -11,18 +11,28 @@ import (
 
 	"still/internal/api"
 	"still/internal/auth"
+	"still/internal/cache"
 	"still/internal/change"
 	"still/internal/projects"
 	"still/internal/store"
 )
 
-type handler struct{ pool *pgxpool.Pool }
+type handler struct {
+	pool  *pgxpool.Pool
+	cache cache.Store
+}
 
 func Register(mux *http.ServeMux, pool *pgxpool.Pool) {
-	h := handler{pool}
+	RegisterWithCache(mux, pool, nil)
+}
+
+func RegisterWithCache(mux *http.ServeMux, pool *pgxpool.Pool, c cache.Store) {
+	h := handler{pool: pool, cache: c}
 	h.registerDiscovery(mux)
 	h.registerBoards(mux)
 	h.registerSprints(mux)
+	mux.HandleFunc("GET /api/v1/sprints/{id}/burndown", auth.Require(pool, h.burndown))
+	mux.HandleFunc("GET /api/v1/projects/{key}/timeline", auth.Require(pool, h.timeline))
 	mux.HandleFunc("POST /api/v1/issues/{id}/plan", auth.Require(pool, h.planIssue))
 	mux.HandleFunc("GET /api/v1/boards/{id}/cards", auth.Require(pool, h.board))
 	mux.HandleFunc("GET /api/v1/projects/{key}/issues", auth.Require(pool, h.read))

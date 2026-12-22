@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"still/db"
+	"still/internal/cache"
 	"still/internal/httpserver"
 )
 
@@ -85,7 +86,12 @@ func run(ctx context.Context, args []string) error {
 		return fmt.Errorf("open WEB_DIR: %w", err)
 	}
 	defer web.Close()
-	handler, err := httpserver.New(web, version, schema.Ready, pool, os.Getenv("APP_ORIGIN"))
+	var shared cache.Store
+	if client := cache.New(os.Getenv("VALKEY_ADDR")); client != nil {
+		defer client.Close()
+		shared = client
+	}
+	handler, err := httpserver.NewWithCache(web, version, schema.Ready, pool, os.Getenv("APP_ORIGIN"), shared)
 	if err != nil {
 		return fmt.Errorf("initialize server: %w", err)
 	}

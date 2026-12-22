@@ -18,7 +18,7 @@ type timelinePage struct {
 
 func (p timelinePage) count(total int) int { return (total + p.limit - 1) / p.limit }
 
-func (h handler) timeline(w http.ResponseWriter, r *http.Request, read func(context.Context, *change.Tx, timelinePage) (any, error)) {
+func (h handler) issueActivity(w http.ResponseWriter, r *http.Request, read func(context.Context, *change.Tx, timelinePage) (any, error)) {
 	change.Read(w, r, h.pool, func(ctx context.Context, tx *change.Tx) (any, error) {
 		id := r.PathValue("id")
 		project, err := resolveIssue(id)(ctx, tx)
@@ -76,7 +76,7 @@ const historyProjection = `SELECT c.id,u.id,u.name,c.created_at,c.source,c.actio
 	WHERE c.project_id=$1 AND c.issue_id=$2 `
 
 func (h handler) history(w http.ResponseWriter, r *http.Request) {
-	h.timeline(w, r, func(ctx context.Context, tx *change.Tx, page timelinePage) (any, error) {
+	h.issueActivity(w, r, func(ctx context.Context, tx *change.Tx, page timelinePage) (any, error) {
 		out := api.HistoryPage{Page: page.number}
 		err := tx.DB().QueryRow(ctx, `SELECT count(*) FROM issue_history WHERE project_id=$1 AND issue_id=$2`, tx.ProjectID, page.issue).Scan(&out.Total)
 		if err != nil {
