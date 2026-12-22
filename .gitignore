@@ -17,3 +17,6 @@
 /web/playwright-report/
 /web/test-results/
 /web/blob-report/
+
+# Project-local Playwright runtimes
+/.browsers/

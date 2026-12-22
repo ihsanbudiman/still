@@ -1,7 +1,8 @@
-.PHONY: up down logs generate check test e2e
+.PHONY: up down logs generate check test browsers e2e
 
 # Only the isolated integration runner can supply a database for tests.
 unexport STILL_TEST_DATABASE_URL
+export PLAYWRIGHT_BROWSERS_PATH ?= $(CURDIR)/.browsers
 
 up down logs:
 	@sh ops/local.sh $@
@@ -18,6 +19,9 @@ check:
 test:
 	cd server && go test ./...
 	cd web && npm test
+
+browsers:
+	cd web && node_modules/.bin/playwright install --only-shell chromium
 
 e2e:
 	cd web && npm run test:e2e

@@ -24,7 +24,7 @@ The test runners require Compose 2.24.4 or later for configuration overrides, pl
 
 ```sh
 npm --prefix web ci --no-audit --no-fund
-(cd web && npx --no-install playwright install chromium)
+make browsers
 make generate
 make check
 make test
@@ -32,7 +32,7 @@ make up
 make e2e
 ```
 
-The default browser is Chromium. Use `STILL_BROWSER=webkit make e2e` or `STILL_BROWSER=firefox make e2e` when the matching Playwright runtime is installed.
+By default `make browsers` installs Chromium headless shell into the ignored project-local `.browsers/` directory. Set `PLAYWRIGHT_BROWSERS_PATH` to use a shared browser cache. Use `STILL_BROWSER=webkit make e2e` or `STILL_BROWSER=firefox make e2e` when the matching Playwright runtime is installed.
 
 Run [the CI script](ci/check.sh) on a clean checkout with those toolchains and a Docker daemon.
 
