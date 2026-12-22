@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
   import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from '@lucide/svelte';
   import { getComments, getHistory } from '$lib/api/client';
@@ -68,7 +69,52 @@
     tab = tabs[next];
     group.querySelectorAll('button')[next].focus();
   }
+
+  async function commentShortcut(event: KeyboardEvent) {
+    if (
+      event.key.toLowerCase() !== 'm' ||
+      event.repeat ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      !session.me.permissions.includes('comment.write') ||
+      !group
+    )
+      return;
+    const target = event.target;
+    if (
+      !(target instanceof HTMLElement) ||
+      target.isContentEditable ||
+      target.closest('input,textarea,select,[role="menu"],[role="combobox"]') ||
+      target.closest('[role="dialog"]') !== group.closest('[role="dialog"]')
+    )
+      return;
+    event.preventDefault();
+    if (tab === 'History') tab = 'Comments';
+    await tick();
+    try {
+      await import('./Tiptap.svelte');
+      await tick();
+    } catch {
+      // Document displays its own loading error.
+      return;
+    }
+    const composer = document
+      .getElementById(id + '-stream')
+      ?.querySelector<HTMLElement>('[role="textbox"][aria-label="Comment"]');
+    if (
+      composer?.isContentEditable &&
+      (document.activeElement === target || document.activeElement === document.body)
+    ) {
+      composer.focus();
+      composer.scrollIntoView({ block: 'nearest' });
+    }
+  }
 </script>
+
+<svelte:window onkeydown={commentShortcut} />
 
 {#snippet pager(name: string, page: number, total: number, go: (page: number) => void)}
   {#if total > 1}

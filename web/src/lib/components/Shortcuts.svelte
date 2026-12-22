@@ -7,9 +7,11 @@
   const keys = $derived([
     ['Search issues and commands', '⌘ / Ctrl', 'K'],
     ...(canWrite ? [['Create issue', 'C']] : []),
-    ['Filter board by text', '/'],
-    ['Next or previous card', 'J', 'K'],
-    ['Open focused card', 'Enter'],
+    ['Filter Board or All issues', '/'],
+    ['Next or previous issue', 'J', 'K'],
+    ['Open focused issue', 'Enter'],
+    ['Comment on open issue', 'M'],
+    ...(canWrite ? [['Select issue in All issues', 'X']] : []),
     ['Show shortcuts', '?'],
     ['Close', 'Esc']
   ]);

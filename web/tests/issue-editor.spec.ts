@@ -165,6 +165,9 @@ test('a child created from an epic, a comment and Undo survive a full reload', a
   const posted = page.waitForResponse(
     (r) => r.url().endsWith('/comments') && r.request().method() === 'POST'
   );
+  await panel.getByRole('tab', { name: 'History', exact: true }).click();
+  await page.keyboard.press('m');
+  await expect(textbox(panel, 'Comment')).toBeFocused();
   await textbox(panel, 'Comment').fill('Please use the shared artwork.');
   await button(panel, 'Post comment').click();
   expect((await posted).url()).toContain('/issues/' + child.id + '/comments');
