@@ -16,3 +16,6 @@ if bootstrap >/dev/null 2>&1; then
     exit 1
 fi
 compose exec -T db psql -X -q -U still -d still <ci/fixtures.sql
+if [ "${STILL_RUN_LOAD_TESTS:-0}" = 1 ]; then
+    compose exec -T db psql -X -q -U still -d still <ci/fixtures-load.sql
+fi

@@ -3,7 +3,7 @@
 app=$(compose ps -q app)
 test -n "$app"
 docker run --rm --user pwuser --shm-size 512m --network "container:$app" \
-    -e STILL_TEST_URL=http://127.0.0.1:8080 -e STILL_BROWSER -e STILL_E2E_PASSWORD \
+    -e STILL_TEST_URL=http://127.0.0.1:8080 -e STILL_BROWSER -e STILL_E2E_PASSWORD -e STILL_RUN_LOAD_TESTS \
     -v "$root/web/node_modules:/suite/web/node_modules:ro" \
     -v "$root/web/package.json:/suite/web/package.json:ro" \
     -v "$root/web/tests:/suite/web/tests:ro" \

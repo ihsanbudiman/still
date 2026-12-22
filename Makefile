@@ -1,4 +1,4 @@
-.PHONY: up down logs generate check test browsers e2e bootstrap
+.PHONY: up down logs generate check test browsers e2e bootstrap test-scale
 
 # Only the isolated integration runner can supply a database for tests.
 unexport STILL_TEST_DATABASE_URL
@@ -26,3 +26,7 @@ browsers:
 
 e2e:
 	sh ci/verify-stack.sh
+
+test-scale:
+	STILL_RUN_LOAD_TESTS=1 sh ci/test-go.sh -race=false -v -run '^TestLargeIssueView$$' ./internal/issues
+	STILL_RUN_LOAD_TESTS=1 sh ci/verify-stack.sh tests/scale.spec.ts --reporter=list --output=test-results/scale

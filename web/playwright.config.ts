@@ -17,6 +17,7 @@ if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(ur
 
 export default defineConfig({
   testDir: './tests',
+  testIgnore: process.env.STILL_RUN_LOAD_TESTS === '1' ? [] : ['**/scale.spec.ts'],
   fullyParallel: false,
   workers: 1,
   forbidOnly: true,
