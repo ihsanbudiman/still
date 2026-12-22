@@ -163,7 +163,8 @@
             <label class="field">
               Email<input
                 required
-                type="email"
+                type="text"
+                inputmode="email"
                 name="email"
                 autocomplete="email"
                 autocapitalize="none"

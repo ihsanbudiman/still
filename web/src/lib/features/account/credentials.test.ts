@@ -1,5 +1,33 @@
 import { describe, expect, it } from 'vitest';
-import { passwordProblem, proofLifetime, validHandoff } from './credentials';
+import { passwordProblem, proofLifetime, sameSession, validHandoff } from './credentials';
+
+describe('private session views', () => {
+  const owner = {
+    user: { id: 'user', name: 'Example' },
+    workspace: { id: 'workspace', name: 'Example' },
+    role: 'member' as const,
+    permissions: [],
+    sessionTag: 'before'
+  };
+
+  it('checks the session that issued the codes, not a pre-rotation layout snapshot', () => {
+    const current = { ...owner, sessionTag: 'after' };
+    expect(sameSession(owner, 'after', current)).toBe(true);
+    expect(sameSession(owner, 'before', current)).toBe(false);
+    expect(sameSession(owner, 'after', owner)).toBe(false);
+  });
+
+  it('never treats missing tags or another identity as a match', () => {
+    for (const sessionTag of [undefined, '']) {
+      expect(sameSession(owner, sessionTag, { ...owner, sessionTag })).toBe(false);
+    }
+    for (const field of ['user', 'workspace'] as const) {
+      expect(
+        sameSession(owner, 'before', { ...owner, [field]: { ...owner[field], id: 'other' } })
+      ).toBe(false);
+    }
+  });
+});
 
 describe('new passwords', () => {
   it('counts code points for the minimum and bytes for the maximum', () => {

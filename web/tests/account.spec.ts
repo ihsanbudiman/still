@@ -7,6 +7,7 @@ import {
   authPost,
   button,
   enroll,
+  enterCode,
   field,
   getLink,
   heading,
@@ -14,6 +15,7 @@ import {
   newPassword,
   openPrivate,
   provision,
+  refocus,
   saveCodes,
   signIn,
   visitor
@@ -29,6 +31,7 @@ test('lost invitation receipt, one-time redemption, role change and revoked memb
   browser
 }) => {
   const user = account();
+  user.email = 'josé.' + user.email;
   const guest = await visitor(browser);
   try {
     await page.goto('/admin/people');
@@ -90,6 +93,7 @@ test('company-domain join requires approval and rotating a private link invalida
 }) => {
   const guest = await visitor(browser);
   const user = account();
+  user.email = 'josé.' + user.email;
   const before = await read<WorkspaceSettings>(page.request, '/admin/workspace');
   try {
     await page.goto('/admin/security');
@@ -151,7 +155,7 @@ test('authenticator enrollment, recovery code reuse, reset with MFA intact and n
   page,
   browser
 }) => {
-  const user = await provision(page.request);
+  const user = await provision(page.request, 'member', 'josé.');
   const guest = await visitor(browser);
   const second = await visitor(browser);
   try {
@@ -216,5 +220,51 @@ test('authenticator enrollment, recovery code reuse, reset with MFA intact and n
   } finally {
     await guest.context().close();
     await second.context().close();
+  }
+});
+
+test('another tab refreshes the factor requirement and a rotated session retires the old recovery kit', async ({
+  page,
+  browser
+}) => {
+  const user = await provision(page.request);
+  const guest = await visitor(browser);
+  try {
+    await signIn(guest, user);
+    await expect(button(guest, 'Set up two-step sign-in')).toBeVisible();
+    const sibling = await guest.context().newPage();
+    await sibling.goto('/account');
+    await expect(button(sibling, 'Set up two-step sign-in')).toBeVisible();
+    await refocus(guest);
+    await button(guest, 'Set up two-step sign-in').click();
+    await field(guest, 'Current password').fill(user.password);
+    await button(guest, 'Continue').click();
+    await enterCode(guest);
+    await field(guest, 'Current password').fill(user.password);
+    await button(guest, 'Enable two-step sign-in').click();
+    const list = guest.locator('li > code');
+    await expect(list).toHaveCount(10);
+    const codes = await list.allTextContents();
+    await refocus(sibling);
+    await expect(button(sibling, 'Replace authenticator')).toBeVisible();
+    await button(sibling, 'Change password').click();
+    await expect(field(sibling, 'Authenticator or recovery code')).toBeVisible();
+    await button(sibling, 'Cancel').click();
+    await refocus(guest);
+    await expect(list).toHaveCount(10);
+    expect((await list.allTextContents()).every((code, i) => code === codes[i])).toBe(true);
+    await refocus(sibling);
+    await button(sibling, 'Replace recovery codes').click();
+    await field(sibling, 'Current password').fill(user.password);
+    await field(sibling, 'Authenticator or recovery code').fill(codes[0]);
+    await button(sibling, 'Replace recovery codes').click();
+    const fresh = await saveCodes(sibling);
+    expect(fresh.some((code) => codes.includes(code))).toBe(false);
+    await refocus(guest);
+    await expect(list).toHaveCount(0);
+    await expect(button(guest, 'I saved my recovery codes')).toHaveCount(0);
+    await expect(button(guest, 'Replace authenticator')).toBeVisible();
+  } finally {
+    await guest.context().close();
   }
 });

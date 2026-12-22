@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import {
     ApiError,
     completeChallenge,
+    getMe,
     login,
-    type LoginChallenge,
-    type Me
+    type ChallengeResult,
+    type LoginChallenge
   } from '$lib/api/client';
   import { useSession } from '$lib/state/session';
   import { unauthorized } from '$lib/state/requests';
@@ -13,8 +14,11 @@
   import {
     clearSecrets,
     credentialFailure,
+    inForeground,
     privateForm,
-    proofLifetime
+    proofLifetime,
+    sameSession,
+    watchForeground
   } from '$lib/features/account/credentials';
   import FactorField from '$lib/features/account/FactorField.svelte';
   import RecoveryCodes from '$lib/features/account/RecoveryCodes.svelte';
@@ -23,17 +27,29 @@
   const controller = new AbortController();
   const { signal } = controller;
   let challenge = $state.raw<LoginChallenge>();
-  let kit = $state.raw<{ me: Me; codes: string[] }>();
+  let result = $state.raw<ChallengeResult>();
+  let verified = $state(false);
+  let active = $state(false);
+  let verification = 0;
   let pending = $state(false);
   let error = $state('');
   let failures = 0;
 
   function restart(message = '') {
     challenge = undefined;
-    kit = undefined;
+    verification++;
+    result = undefined;
+    verified = false;
     failures = 0;
     error = message;
   }
+
+  onMount(() =>
+    watchForeground((focused) => {
+      active = focused;
+      void verify();
+    })
+  );
 
   function discard() {
     controller.abort();
@@ -50,16 +66,43 @@
     return () => clearTimeout(timer);
   });
 
-  function saved() {
-    if (!kit) return;
-    const { me } = kit;
-    kit = undefined;
-    session.signedIn(me);
+  function completed(response: ChallengeResult) {
+    challenge = undefined;
+    result = response;
+    void verify();
+  }
+
+  // The layout is still anonymous until the kit is acknowledged. Never install
+  // the login response: another tab can change the cookie even before it arrives.
+  async function verify(acknowledge = false) {
+    if (acknowledge && !verified) return;
+    const request = ++verification;
+    verified = false;
+    if (!result || (result.recoveryCodes && !active) || signal.aborted) return;
+    error = '';
+    try {
+      const current = await getMe(signal);
+      if (signal.aborted || request !== verification || (result.recoveryCodes && !inForeground()))
+        return;
+      if (!sameSession(result.me, result.me.sessionTag, current)) {
+        restart('Your session changed. Sign in again.');
+        void session.refresh();
+      } else if (!result.recoveryCodes || acknowledge) {
+        restart();
+        session.signedIn(current);
+      } else {
+        verified = true;
+      }
+    } catch (err) {
+      if (signal.aborted || request !== verification) return;
+      if (unauthorized(err)) restart('Your session ended. Sign in again.');
+      else error = 'Could not verify your session. Check your connection and try again.';
+    }
   }
 
   async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
-    if (pending || kit) return;
+    if (pending || result) return;
     const fields = new FormData(event.currentTarget);
     clearSecrets(event.currentTarget);
     pending = true;
@@ -72,16 +115,15 @@
         );
         if (signal.aborted) return;
         if ('challenge' in result) challenge = result;
-        else session.signedIn(result);
+        else completed({ me: result });
       } else {
+        const proof = challenge;
         const result = await completeChallenge(
-          { challenge: challenge.challenge, code: String(fields.get('code')).trim() },
+          { challenge: proof.challenge, code: String(fields.get('code')).trim() },
           signal
         );
-        if (signal.aborted) return;
-        challenge = undefined;
-        if (result.recoveryCodes) kit = { me: result.me, codes: result.recoveryCodes };
-        else session.signedIn(result.me);
+        if (signal.aborted || challenge !== proof) return;
+        completed(result);
       }
     } catch (err) {
       if (signal.aborted) return;
@@ -97,14 +139,27 @@
   }
 </script>
 
-<svelte:window onpagehide={discard} />
+<svelte:window
+  onpagehide={(event) => {
+    if (!event.persisted) discard();
+  }}
+/>
 <svelte:head><title>Sign in · Still</title></svelte:head>
 <main class="center-page">
   <div class="page-box">
     <span class="logo" aria-hidden="true"></span>
-    {#if kit}
-      <h1 class="text-xl font-semibold tracking-tight">Two-step sign-in enabled</h1>
-      <RecoveryCodes codes={kit.codes} {saved} />
+    {#if result}
+      {#if verified && result.recoveryCodes}
+        <h1 class="text-xl font-semibold tracking-tight">Two-step sign-in enabled</h1>
+        <RecoveryCodes codes={result.recoveryCodes} saved={() => verify(true)} />
+      {:else if !active}
+        <p role="status">Return to this tab to continue.</p>
+      {:else if error}
+        <p role="alert" class="text-destructive">{error}</p>
+        <Button onclick={() => verify()}>Retry</Button>
+      {:else}
+        <p role="status">Verifying your session…</p>
+      {/if}
     {:else}
       <form class="grid gap-4" method="post" onsubmit={submit} {@attach privateForm}>
         {#if challenge}

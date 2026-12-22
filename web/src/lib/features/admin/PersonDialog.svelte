@@ -178,7 +178,8 @@
             {:else}
               <label class="field">
                 Email<input
-                  type="email"
+                  type="text"
+                  inputmode="email"
                   required
                   maxlength="254"
                   autocomplete="off"

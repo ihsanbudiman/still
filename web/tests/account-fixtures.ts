@@ -44,9 +44,11 @@ export async function authPost(
 
 export async function provision(
   request: APIRequestContext,
-  role: 'member' | 'viewer' | 'admin' = 'member'
+  role: 'member' | 'viewer' | 'admin' = 'member',
+  emailPrefix = ''
 ) {
   const user = account();
+  user.email = emailPrefix + user.email;
   const token = randomBytes(32).toString('base64url');
   const tokenDigest = createHash('sha256').update(token).digest('hex');
   await write(
@@ -130,6 +132,13 @@ export async function enterCode(page: Page) {
   await expect(page.getByRole('img', { name: /Scan with your authenticator/ })).toBeVisible();
   await field(page, 'Authenticator code').fill(authenticator((await code.innerText()).trim()));
 }
+export async function refocus(page: Page) {
+  await page.bringToFront();
+  // Headless engines may consider both tabs focused. Trigger the browser's
+  // focus handler even if no native focus transition was needed.
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+}
+
 export async function saveCodes(page: Page) {
   await expect(page.getByRole('heading', { name: 'Save your recovery codes' })).toBeVisible();
   const list = page.locator('li > code');
@@ -154,6 +163,7 @@ export async function saveCodes(page: Page) {
   return codes;
 }
 export async function enroll(page: Page, password: string) {
+  await page.bringToFront();
   await button(page, 'Set up two-step sign-in').click();
   await field(page, 'Current password').fill(password);
   await button(page, 'Continue').click();

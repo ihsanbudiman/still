@@ -1,4 +1,4 @@
-import { ApiError } from '$lib/api/client';
+import { ApiError, type Me } from '$lib/api/client';
 import { failure } from '$lib/state/requests';
 
 // Match Go's rune count and UTF-8 byte limit. Do not trim or normalize the
@@ -19,6 +19,40 @@ export function validHandoff(token: string) {
 export function proofLifetime(expiresAt: string, now = Date.now()) {
   const remaining = Date.parse(expiresAt) - now;
   return remaining > 0 ? Math.min(remaining, 5 * 60_000) : 0;
+}
+
+// A rotation can keep the same user and permissions but invalidate the entire kit.
+export function sameSession(owner: Me, tag: string | undefined, current: Me) {
+  return (
+    !!tag &&
+    tag === current.sessionTag &&
+    owner.user.id === current.user.id &&
+    owner.workspace.id === current.workspace.id
+  );
+}
+
+export function inForeground() {
+  return document.visibilityState === 'visible' && document.hasFocus();
+}
+
+// Always notify, even for consecutive focus events: a cookie may have changed
+// without an intervening blur (e.g. a restored page or another window).
+export function watchForeground(change: (active: boolean) => void) {
+  const check = () => change(inForeground());
+  const hide = () => change(false);
+  window.addEventListener('blur', hide);
+  window.addEventListener('pagehide', hide);
+  window.addEventListener('focus', check);
+  window.addEventListener('pageshow', check);
+  document.addEventListener('visibilitychange', check);
+  check();
+  return () => {
+    window.removeEventListener('blur', hide);
+    window.removeEventListener('pagehide', hide);
+    window.removeEventListener('focus', check);
+    window.removeEventListener('pageshow', check);
+    document.removeEventListener('visibilitychange', check);
+  };
 }
 
 export function credentialFailure(error: unknown) {
