@@ -284,3 +284,70 @@ test('a title save remains locked when the same issue is reopened on another boa
   await expect(card(page, issue.key)).toContainText('Send schedule');
   expect((await p.get(issue.number)).title).toBe('Send schedule');
 });
+test('moving to an empty epic rolls back on an intervening config change and succeeds on a new attempt', async ({
+  page
+}) => {
+  const p = await newProject(page.request);
+  const first = await p.create('Refactor editor', { type: 'epic' });
+  const empty = await p.create('Finish documentation', { type: 'epic' });
+  const issue = await p.create('Title case', { parentId: first.id, points: 3 });
+  const view = await namedBoard(page, p, 'Editor work', { kind: 'epic', epicId: first.id });
+  await page.goto(boardURL(p, view.id) + '?group=epic');
+  const dialog = page.getByRole('dialog');
+  const target = card(page, issue.key);
+  async function selectEmptyEpic() {
+    await target.focus();
+    await page.keyboard.press('m');
+    await button(dialog, 'Find another epic').click();
+    const search = dialog.getByLabel('Search parent issues');
+    await expect(search).toBeFocused();
+    await search.fill(empty.key);
+    await dialog.getByRole('button', { name: /Finish documentation/ }).click();
+    await expect(combo(dialog, 'Epic row')).toHaveValue(empty.id);
+    await expect(dialog).toContainText('will leave this board');
+  }
+  await selectEmptyEpic();
+  const paused = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  const moveURL = '/api/v1/issues/' + issue.id + '/move';
+  await page.route(
+    '**' + moveURL,
+    async (route) => {
+      paused.resolve();
+      await gate.promise;
+      await route.continue();
+    },
+    { times: 1 }
+  );
+  const response = page.waitForResponse((r) => r.url().endsWith(moveURL));
+  try {
+    await button(dialog, 'Move issue').click();
+    await paused.promise;
+    await expect(target).toHaveCount(0);
+    await write(page.request, 'PUT', p.route + '/boards/' + view.id, {
+      expectedVersion: view.version,
+      name: 'Editor backlog',
+      kind: view.kind,
+      scope: view.scope
+    });
+  } finally {
+    gate.resolve();
+  }
+  expect((await response).status()).toBe(409);
+  await expect(switcher(page, 'Editor backlog')).toBeVisible();
+  await expect(target).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('changed');
+  expect((await p.get(issue.number)).parent?.id).toBe(first.id);
+  await button(page, 'Dismiss').click();
+  await selectEmptyEpic();
+  await button(dialog, 'Move issue').click();
+  await expect.poll(async () => (await p.get(issue.number)).parent?.id).toBe(empty.id);
+  await expect(target).toHaveCount(0);
+  await page.reload();
+  await expect(switcher(page, 'Editor backlog')).toBeVisible();
+  await expect(target).toHaveCount(0);
+  await page.goto(boardURL(p) + '?group=epic');
+  await expect(
+    page.locator('[data-lane-id="' + empty.id + '"]').locator('[data-issue-key]')
+  ).toHaveAttribute('data-issue-key', issue.key);
+});
