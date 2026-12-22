@@ -27,6 +27,9 @@
   let signingOut = $state(false);
   let controller: AbortController | undefined;
   const loginPage = $derived(page.route.id === '/login');
+  const handoffPage = $derived(
+    page.route.id === '/invite' || page.route.id === '/reset' || page.route.id === '/join'
+  );
 
   function clear() {
     controller?.abort();
@@ -123,6 +126,7 @@
       return state;
     },
     signOut,
+    refresh: check,
     signedIn
   });
 
@@ -143,7 +147,7 @@
   });
 
   $effect(() => {
-    if (checking || error || signingOut) return;
+    if (checking || error || signingOut || handoffPage) return;
     if (!me && !loginPage) {
       const next = returnPath(page.url.pathname + page.url.search);
       void goto('/login' + (next === '/' ? '' : '?next=' + encodeURIComponent(next)), {
@@ -163,16 +167,12 @@
 <svelte:head><title>Still</title></svelte:head>
 {#if error}
   <Notice message={error} retry={check} />
+{:else if handoffPage && !checking}
+  {@render children()}
 {:else if me && client && !loginPage}
   {#key client}
     <QueryClientProvider {client}>
       {@render children()}
-      {#if signOutError}<div
-          role="alert"
-          class="fixed bottom-3 left-3 z-[70] rounded-lg bg-card p-3 shadow-popup"
-        >
-          Sign out failed. {signOutError} <button class="underline" onclick={signOut}>Retry</button>
-        </div>{/if}
     </QueryClientProvider>
   {/key}
 {:else if loginPage && !checking && !me}
@@ -180,3 +180,9 @@
 {:else}
   <Notice message="Opening Still…" />
 {/if}
+{#if signOutError}<div
+    role="alert"
+    class="fixed bottom-3 left-3 max-w-[calc(100vw_-_24px)] z-[70] rounded-lg bg-card p-3 shadow-popup"
+  >
+    Sign out failed. {signOutError} <button class="underline" onclick={signOut}>Retry</button>
+  </div>{/if}

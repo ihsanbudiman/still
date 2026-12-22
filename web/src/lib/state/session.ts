@@ -11,6 +11,7 @@ export const [useSession, provideSession] = createContext<{
   deletionsFor: (projectId: string) => Deletions;
   signOut: () => Promise<void>;
   signedIn: (me: Me) => void;
+  refresh: () => Promise<void>;
 }>();
 
 export function scopeFor(me: Me) {
