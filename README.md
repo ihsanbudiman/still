@@ -89,6 +89,14 @@ Run [the CI script](ci/check.sh) on a clean checkout with those toolchains and a
 sh ci/check.sh
 ```
 
+For a lower-impact local run, limit compiler and test parallelism and give other processes priority. Run this command by itself on a clean checkout. The limits apply to this command and its children. Docker and the browser still use multiple processes.
+
+```sh
+GOMAXPROCS=1 GOFLAGS=-p=1 VITEST_MAX_WORKERS=1 \
+  RAYON_NUM_THREADS=1 UV_THREADPOOL_SIZE=1 npm_config_jobs=1 \
+  nice -n 15 sh ci/check.sh
+```
+
 The script runs in a new Compose project and uses loopback port 18787 by default. Set `STILL_TEST_PORT` to select another port. It compares regenerated files against the checkout, checks formatting and types, runs tests including Go race detection, builds the stack and exercises the served app in Chromium. The local Playwright HTML report contains the reference and application screenshots. Container browser runs print the test summary to the terminal.
 
 For a faster iteration, `sh ci/test-go.sh` creates a disposable PostgreSQL instance for the Go suite. `sh ci/verify-stack.sh` checks migration replay, anonymous bucket denial, Valkey failure, database loss, recovery and browser behavior. For one UI change, use `sh ci/verify-stack.sh --focused tests/board-resilience.spec.ts`. This still creates a clean stack and runs one browser worker. It skips the duplicate migration, storage smoke tests and service interruptions covered by the default run. Both commands tear down only the temporary resources they created. The normal development services stay online.
