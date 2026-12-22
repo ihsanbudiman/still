@@ -1,4 +1,5 @@
 import type { Board, Issue, PlanIssueInput, Sprint } from '$lib/api/client';
+import { sprintLabel } from '$lib/sprint-name';
 import { filterIssues } from '../board/filters';
 import { chunk } from '../board/lanes';
 import { types } from '../board/options';
@@ -15,7 +16,7 @@ export type Group = {
 function empty(sprint?: Sprint): Group {
   return {
     sprint,
-    name: sprint?.name ?? 'Backlog',
+    name: sprint ? sprintLabel(sprint.name) : 'Backlog',
     cards: [],
     points: 0,
     done: 0,
@@ -55,6 +56,13 @@ export function backlog(board: Board, sprints: Sprint[]) {
 
 export type Backlog = ReturnType<typeof backlog>;
 
+export function backlogSearchUrl(current: URL, query: string) {
+  const url = new URL(current);
+  if (query) url.searchParams.set('q', query);
+  else url.searchParams.delete('q');
+  return url;
+}
+
 export function searchGroups(board: Board, snapshot: Backlog, q: string) {
   const matches = q.trim() ? new Set(filterIssues(board, { q }, '').map((i) => i.id)) : null;
   let total = 0;
@@ -87,6 +95,16 @@ export function placement(issue: Issue, sprintId: string | null, before?: Issue)
 export function nextCard(group: Group, issue: Issue) {
   const index = group.cards.findIndex((i) => i.id === issue.id);
   if (index >= 0) return group.cards[index + 1];
+}
+
+// Only an explicit reset may drop a stale anchor. Keep the chosen destination
+// if it is still available; otherwise show the issue's current placement.
+export function resetPosition(snapshot: Backlog, { id, input }: Plan) {
+  const issue = snapshot.cards.get(id);
+  if (!issue) return;
+  if (snapshot.groups.has(input.sprintId)) return placement(issue, input.sprintId);
+  const group = snapshot.groups.get(issue.sprintId);
+  if (group) return placement(issue, issue.sprintId, nextCard(group, issue));
 }
 
 export function placementState(snapshot: Backlog, { id, input }: Plan) {

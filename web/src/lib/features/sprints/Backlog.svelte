@@ -1,9 +1,13 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
+  import { page } from '$app/state';
   import { tick, untrack } from 'svelte';
   import { ChevronRight, Flag, Pencil, Plus, Search, Trash2 } from '@lucide/svelte';
   import { planIssue, type Board, type Issue, type IssueOptions } from '$lib/api/client';
   import { Button } from '$lib/components/ui/button';
   import { focusWhenScrollable } from '$lib/scrollable';
+  import { sprintLabel } from '$lib/sprint-name';
+  import { retryable } from '$lib/state/requests';
   import { useSession } from '$lib/state/session';
   import { draftFor, draftOwners } from '../issues/drafts';
   import { useWrite } from '../issues/write';
@@ -13,6 +17,7 @@
   import { proposal, titles, type Action, type Proposal } from './lifecycle';
   import {
     backlog,
+    backlogSearchUrl,
     searchGroups,
     nextCard,
     placement,
@@ -61,9 +66,21 @@
   });
 
   let viewport: HTMLDivElement;
-  let query = $state('');
+  const query = $derived(page.url.searchParams.get('q') ?? '');
   let collapsed = $state<Record<string, boolean>>({});
   let expanded = $state<Record<string, number>>({});
+  $effect.pre(() => {
+    void query;
+    expanded = {};
+  });
+  function search(value: string) {
+    void goto(backlogSearchUrl(page.url, value), {
+      replaceState: true,
+      keepFocus: true,
+      noScroll: true,
+      state: page.state
+    });
+  }
   const results = $derived(searchGroups(board, snapshot, query));
   const filtering = $derived(!!query.trim());
   let refreshing = $state(false);
@@ -74,6 +91,13 @@
   let origin: HTMLElement | null = null;
   let notice = $state('');
   const plan = $derived(editing && (draft.value ?? editing));
+  const retry = $derived(!!plan && draft.retrying(plan));
+  function changePlan(next: Plan) {
+    // Clear a rejected placement, but preserve the key if an ambiguous
+    // request is edited and then restored before the next submission.
+    if (draft.error && !retryable(draft.error)) draft.reapply(next);
+    else draft.value = next;
+  }
   const outstanding = $derived.by(() => {
     const items = [];
     for (const key of draftOwners(session.scope, projectId)) {
@@ -125,6 +149,7 @@
   }
   function lifecycle(event: MouseEvent, action: Action, group?: Group) {
     if (!manage || saving) return;
+    now = Date.now();
     origin = event.currentTarget as HTMLElement;
     sprint =
       outstanding.find(
@@ -216,10 +241,7 @@
           placeholder="Search backlog"
           class="h-8 text-foreground w-40"
           value={query}
-          oninput={(e) => {
-            query = e.currentTarget.value;
-            expanded = {};
-          }}
+          oninput={(e) => search(e.currentTarget.value)}
           onkeydown={(e) => {
             if (e.key === 'Escape' && !query) e.currentTarget.blur();
           }}
@@ -262,12 +284,13 @@
               variant="outline"
               class="justify-self-start max-w-full"
               onclick={(e) => {
+                now = Date.now();
                 origin = e.currentTarget;
                 sprint = item.value;
               }}
             >
               <span class="truncate">
-                Resume: {titles[item.value.action]} · {item.value.fields.name}
+                Resume: {titles[item.value.action]} · {sprintLabel(item.value.fields.name)}
               </span>
             </Button>
           {/if}
@@ -481,9 +504,9 @@
     {snapshot}
     stale={blocked}
     busy={saving || refreshing}
-    retry={draft.retrying(plan)}
-    error={draft.error}
-    change={(next) => (draft.value = next)}
+    {retry}
+    error={retry || !retryable(draft.error) ? draft.error : undefined}
+    change={changePlan}
     submit={move}
     close={() => {
       draft.reset();

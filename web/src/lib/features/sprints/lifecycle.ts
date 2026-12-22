@@ -23,6 +23,9 @@ export type Proposal = {
   original?: Sprint;
   revision: number;
   fields: SprintFields;
+  // Generated dates are suggestions, not local edits. A length shortcut
+  // chooses a duration relative to the start, not an absolute end date.
+  dates: { start?: true; end?: 'fixed' | { weeks: number } };
   carryToSprintId: string | null;
   impact: { count: number; done: number; points: number };
 };
@@ -62,8 +65,43 @@ export function proposal(action: Action, revision: number, group?: Group): Propo
     original,
     revision,
     fields,
+    dates: {},
     carryToSprintId: null,
     impact: { count: group?.cards.length ?? 0, done: group?.done ?? 0, points: group?.points ?? 0 }
+  };
+}
+
+export function editFields(form: Proposal, patch: Partial<SprintFields>): Proposal {
+  const dates = { ...form.dates };
+  if ('startDate' in patch) dates.start = true;
+  // A manual date edit after a shortcut leaves the displayed end in place.
+  if ('endDate' in patch || ('startDate' in patch && dates.end)) dates.end = 'fixed';
+  return { ...form, dates, fields: { ...form.fields, ...patch } };
+}
+
+export function setDuration(form: Proposal, start: string, weeks: number) {
+  const next = editFields(form, {
+    ...(!form.fields.startDate && { startDate: start }),
+    endDate: endOfWeeks(start, weeks)
+  });
+  next.dates.end = { weeks };
+  return next;
+}
+
+// Time can lock an active sprint's start without changing its version.
+// Keep the confirmed version and all other edits until explicit review.
+export function restoreLockedStart(form: Proposal, current?: Sprint): Proposal {
+  if (
+    form.action !== 'edit' ||
+    current?.state !== 'active' ||
+    form.original?.state !== 'active' ||
+    form.fields.startDate === current.startDate
+  )
+    return form;
+  return {
+    ...form,
+    dates: { end: form.dates.end },
+    fields: { ...form.fields, startDate: current.startDate }
   };
 }
 
@@ -73,14 +111,23 @@ export function review(previous: Proposal, revision: number, group: Group, effec
   const next = proposal(previous.action, revision, group);
   const original = previous.original!;
   const fields = next.fields;
-  for (const key of Object.keys(fields) as (keyof SprintFields)[]) {
-    if (
-      group.sprint?.state === 'active' &&
-      (key === 'timezone' || key === 'nonWorkingDays' || (effective && key === 'startDate'))
-    )
-      continue;
+  const active = group.sprint?.state === 'active';
+  for (const key of ['name', 'goal', 'timezone', 'nonWorkingDays'] as const) {
+    if (active && (key === 'timezone' || key === 'nonWorkingDays')) continue;
     if (JSON.stringify(previous.fields[key]) !== JSON.stringify(original[key]))
       Object.assign(fields, { [key]: previous.fields[key] });
+  }
+  if (previous.dates.start && !(active && effective)) {
+    next.dates.start = true;
+    fields.startDate = previous.fields.startDate;
+  }
+  const end = previous.dates.end;
+  if (end) {
+    next.dates.end = end;
+    fields.endDate =
+      end !== 'fixed' && fields.startDate
+        ? endOfWeeks(fields.startDate, end.weeks)
+        : previous.fields.endDate;
   }
   next.carryToSprintId = previous.carryToSprintId;
   return next;

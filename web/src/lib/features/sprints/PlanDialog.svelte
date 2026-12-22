@@ -3,7 +3,7 @@
   import { failure } from '$lib/state/requests';
   import BoardDialog from '../board/BoardDialog.svelte';
   import PlacementSelect from '../board/PlacementSelect.svelte';
-  import { nextCard, placement, placementState, type Backlog, type Plan } from './planning';
+  import { placementState, resetPosition, type Backlog, type Plan } from './planning';
 
   let {
     plan,
@@ -34,7 +34,9 @@
   const state = $derived(placementState(snapshot, plan));
   const input = $derived(plan.input);
   const destinations = $derived(
-    Array.from(snapshot.groups.values()).flatMap((g) => g.sprint ?? [])
+    Array.from(snapshot.groups.values()).flatMap(({ sprint, name }) =>
+      sprint ? [{ id: sprint.id, name }] : []
+    )
   );
   const items = $derived(snapshot.groups.get(input.sprintId)?.cards ?? []);
   const positions = $derived(
@@ -58,9 +60,8 @@
     });
   }
   function reset() {
-    if (!issue) return;
-    const group = snapshot.groups.get(issue.sprintId);
-    if (group) change(placement(issue, issue.sprintId, nextCard(group, issue)));
+    const next = resetPosition(snapshot, plan);
+    if (next) change(next);
   }
 </script>
 
@@ -98,17 +99,21 @@
     Positions include all statuses and issues hidden by search.
   </p>
   {#if !busy}
-    {#if error}<p role="alert" class="text-destructive">{failure(error)}</p>{/if}
     {#if retry}
+      <p role="alert" class="text-destructive">{failure(error)}</p>
       <p>Retry to check this move without submitting a new one.</p>
     {:else if stale}
       <p role="alert">Refresh the backlog before moving this issue.</p>
       <Button variant="outline" onclick={refresh}>Refresh</Button>
     {:else if state === 'stale'}
       <p role="alert">
-        {issue ? 'The issue or destination changed.' : 'This issue is no longer available to plan.'}
+        {issue
+          ? 'The issue or destination changed. Reset position or choose a new placement.'
+          : 'This issue is no longer available to plan.'}
       </p>
       {#if issue}<Button variant="outline" onclick={reset}>Reset position</Button>{/if}
+    {:else if error}
+      <p role="alert" class="text-destructive">{failure(error)}</p>
     {/if}
   {/if}
 </BoardDialog>

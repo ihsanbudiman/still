@@ -1,8 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import type { Board, Issue, Sprint } from '$lib/api/client';
+import { ApiError, type Board, type Issue, type Sprint } from '$lib/api/client';
 import { chunk, dropAnchor } from '../board/lanes';
-import { backlog, nextCard, placement, placementState, searchGroups } from './planning';
-import { command, endOfWeeks, problems, proposal, review, today } from './lifecycle';
+import { draftFor } from '../issues/drafts';
+import {
+  backlog,
+  backlogSearchUrl,
+  nextCard,
+  placement,
+  placementState,
+  resetPosition,
+  searchGroups
+} from './planning';
+import {
+  command,
+  editFields,
+  endOfWeeks,
+  problems,
+  proposal,
+  restoreLockedStart,
+  review,
+  setDuration,
+  today,
+  type Proposal
+} from './lifecycle';
 
 const planned: Sprint = {
   id: 'plan',
@@ -129,6 +149,24 @@ describe('backlog', () => {
     expect(split.groups.get(null)?.cards).toEqual([data.cards[1]]);
   });
 
+  it('changes only q and does not mutate the URL of the current history entry', () => {
+    const url = new URL('https://example.test/p/ABC/backlog?issue=ABC-2&tag=1&tag=2#here');
+    const query = 'new + updated &issue=ABC-3';
+    const filtered = backlogSearchUrl(url, query);
+    expect(filtered.searchParams.get('q')).toBe(query);
+    expect(filtered.searchParams.getAll('issue')).toEqual(['ABC-2']);
+    expect(url.searchParams.has('q')).toBe(false);
+    expect(backlogSearchUrl(filtered, '').href).toEqual(url.href);
+  });
+
+  it('distinguishes a sprint named Backlog without renaming it in the editor', () => {
+    const snapshot = backlog(board(), [{ ...planned, name: 'Backlog' }]);
+    const group = snapshot.groups.get(planned.id)!;
+    expect(group.name).toBe('Backlog (sprint)');
+    expect(snapshot.groups.get(null)?.name).toBe('Backlog');
+    expect(proposal('edit', 18, group).fields.name).toBe('Backlog');
+  });
+
   it('bounds initial rows across many groups and keeps full search and the first hidden anchor', () => {
     const directory = Array.from({ length: 6 }, (_, i) => ({ ...planned, id: 'group' + i }));
     const data = board(
@@ -173,6 +211,13 @@ describe('backlog', () => {
       board(first)
     ])
       expect(placementState(backlog(changed, sprints), move)).toBe('stale');
+    const departed = backlog(board(first, { ...third, sprintId: null }), sprints);
+    const reset = resetPosition(departed, move)!;
+    expect(reset).toEqual(placement(first, planned.id));
+    expect(placementState(departed, reset)).toBe('ready');
+    const removed = backlog(board(first, second), [active]);
+    expect(resetPosition(removed, move)).toEqual(placement(first, null, second));
+    expect(resetPosition(backlog(board(), sprints), move)).toBeUndefined();
     expect(placement(third, null).input).toEqual({
       expectedPositionVersion: 3,
       expectedSprintId: planned.id,
@@ -232,6 +277,72 @@ describe('sprint confirmations', () => {
     });
     expect(problems(original, sprints, false)).toMatch(/active sprint/);
     expect(problems(original, [planned], false)).toBe('');
+  });
+
+  it('keeps generated dates out of a review after a lost response and resumed retry', async () => {
+    const group = backlog(board(card(1, planned.id)), [planned]).groups.get(planned.id)!;
+    const open = () => draftFor<Proposal>(['writer'], 'project', 'sprint:start:plan');
+    const draft = open();
+    draft.value = editFields(proposal('start', 18, group), { goal: 'Keep this goal' });
+    const sent = command(draft.value);
+    expect(sent.data).not.toHaveProperty('dates');
+    let key = '';
+    await draft.submit(sent, async (token) => {
+      key = token;
+      throw new Error('lost response');
+    });
+    const resumed = open();
+    const retry = command(resumed.value!);
+    expect(resumed.retrying(retry)).toBe(true);
+    let secondKey = '';
+    await resumed.submit(retry, async (token) => {
+      secondKey = token;
+      throw new ApiError(409, { code: 'conflict', message: 'Changed' });
+    });
+    expect(secondKey).toBe(key);
+    const dates = { startDate: '2045-01-01', endDate: '2045-01-31' };
+    const latest = { ...group, sprint: { ...planned, ...dates, version: 4 } };
+    const revised = review(open().value!, 19, latest, false);
+    expect(command(revised).data).toMatchObject({
+      ...dates,
+      goal: 'Keep this goal',
+      expectedVersion: 4
+    });
+    expect(command(resumed.value!)).toEqual(sent);
+    draft.reset();
+  });
+
+  it('merges only edited dates and reapplies an explicit length to the latest start', () => {
+    const group = backlog(board(card(1, planned.id)), [planned]).groups.get(planned.id)!;
+    const form = proposal('start', 18, group);
+    const dates = { startDate: '2045-01-01', endDate: '2045-01-31' };
+    const latest = { ...group, sprint: { ...planned, ...dates, version: 4 } };
+    const startOnly = editFields(form, { startDate: '2045-01-02' });
+    expect(review(startOnly, 19, latest, false).fields).toMatchObject({
+      ...dates,
+      startDate: '2045-01-02'
+    });
+    const length = setDuration(form, form.fields.startDate!, 2);
+    const revised = review(length, 19, latest, false);
+    expect(revised.fields).toMatchObject({ ...dates, endDate: '2045-01-14' });
+    const fixed = editFields(revised, { endDate: '2045-01-15' });
+    const moved = { ...group, sprint: { ...latest.sprint, startDate: '2045-01-05', version: 5 } };
+    expect(review(fixed, 20, moved, false).fields).toMatchObject({
+      startDate: '2045-01-05',
+      endDate: '2045-01-15'
+    });
+  });
+
+  it('restores an effective start without changing the retry payload or other draft edits', () => {
+    const group = backlog(board(), [active]).groups.get(active.id)!;
+    const edits = { name: 'Renamed', goal: 'Still editable', endDate: '2027-01-10' };
+    const saved = editFields(proposal('edit', 18, group), { ...edits, startDate: '2026-12-24' });
+    const restored = restoreLockedStart(saved, active);
+    expect(command(restored).data).toMatchObject({ ...edits, startDate: active.startDate });
+    expect(problems(restored, [active], true)).toBe('');
+    expect(command(saved).data).toMatchObject({ startDate: '2026-12-24' });
+    expect(restoreLockedStart(restored, active)).toBe(restored);
+    expect(review(saved, 19, group, true).fields).toEqual(restored.fields);
   });
 
   it('calculates inclusive dates in local sprint time and rejects incomplete schedules', () => {

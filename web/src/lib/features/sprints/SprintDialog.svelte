@@ -2,7 +2,8 @@
   import { untrack } from 'svelte';
   import type { BatchResult, IssueOptions, Sprint, SprintFields } from '$lib/api/client';
   import { Button } from '$lib/components/ui/button';
-  import { failure } from '$lib/state/requests';
+  import { sprintLabel } from '$lib/sprint-name';
+  import { failure, retryable } from '$lib/state/requests';
   import { useSession } from '$lib/state/session';
   import { unavailable } from '../board/configuration';
   import BoardDialog from '../board/BoardDialog.svelte';
@@ -10,10 +11,12 @@
   import { useWrite } from '../issues/write';
   import {
     command,
-    endOfWeeks,
+    editFields,
     problems,
+    restoreLockedStart,
     review,
     send,
+    setDuration,
     titles,
     today,
     type Proposal
@@ -57,15 +60,20 @@
   });
   const title = titles[action];
   const impactful = action === 'start' || action === 'complete' || action === 'delete';
-  const form = $derived(draft.value ?? initial);
+  const group = $derived(id ? snapshot.groups.get(id) : undefined);
+  const current = $derived(group?.sprint);
+  const saved = $derived(draft.value ?? initial);
+  // Never change the payload of an ambiguous write, even across the baseline.
+  const retry = $derived(draft.retrying(command(saved)));
+  const form = $derived(retry || scheduled ? saved : restoreLockedStart(saved, current));
   const { original, fields, impact } = $derived(form);
   const active = $derived(original?.state === 'active');
   const required = $derived(action === 'start' || active);
-  const group = $derived(id ? snapshot.groups.get(id) : undefined);
-  const current = $derived(group?.sprint);
-  const planned = $derived(options.sprints.filter((s) => s.state === 'planned'));
-  const request = $derived(command(form));
-  const retry = $derived(draft.retrying(request));
+  const planned = $derived(
+    options.sprints
+      .filter((s) => s.state === 'planned')
+      .map(({ id, name }) => ({ id, name: sprintLabel(name) }))
+  );
   const missing = $derived(!!id && (!current || current.state !== original?.state));
   const changed = $derived(
     !!id && (current?.version !== original?.version || (impactful && revision !== form.revision))
@@ -91,8 +99,12 @@
           (action !== 'delete' && action !== 'complete' && !fields.name.trim())))
   );
 
+  function change(next: Proposal) {
+    if (draft.error && !retryable(draft.error)) draft.reapply(next);
+    else draft.value = next;
+  }
   function update(patch: Partial<SprintFields>) {
-    draft.value = { ...form, fields: { ...fields, ...patch } };
+    change(editFields(form, patch));
   }
   function toggle(day: number) {
     const days = fields.nonWorkingDays;
@@ -101,7 +113,7 @@
     });
   }
   function duration(weeks: number) {
-    if (firstDate) update({ startDate: firstDate, endDate: endOfWeeks(firstDate, weeks) });
+    if (firstDate) change(setDuration(form, firstDate, weeks));
   }
   async function fetchLatest() {
     refreshing = true;
@@ -113,7 +125,7 @@
   }
   async function submit() {
     if (busy || disabled) return;
-    const data = request;
+    const data = command(form);
     draft.value = form;
     const result = await save(data, (token) => send(project.key, data, token));
     if (result || draft.conflict || unavailable(draft.error)) await fetchLatest();
@@ -136,7 +148,7 @@
 >
   {#if impactful && original}
     <div class="rounded-lg bg-muted p-3 grid gap-1">
-      <strong class="font-semibold">{original.name}</strong>
+      <strong class="font-semibold">{sprintLabel(original.name)}</strong>
       <p class="tabular-nums">
         {impact.count}
         {impact.count === 1 ? 'issue' : 'issues'} · {impact.points}
@@ -167,7 +179,7 @@
       value={form.carryToSprintId ?? ''}
       disabled={busy}
       unavailable="Unavailable sprint"
-      choose={(id) => (draft.value = { ...form, carryToSprintId: id || null })}
+      choose={(id) => change({ ...form, carryToSprintId: id || null })}
     />
   {:else if action !== 'delete'}
     <label class="field">
@@ -225,6 +237,9 @@
         />
       </label>
     </div>
+    {#if form !== saved}
+      <p role="status">The sprint has started. The start date was restored and is now locked.</p>
+    {/if}
     {#if !required}
       <p class="-mt-1 text-xs text-muted-foreground">Leave both dates blank to schedule later.</p>
     {/if}
@@ -256,13 +271,8 @@
     </fieldset>
   {/if}
   {#if !busy}
-    {#if draft.error && (retry || !id || (!stale && !missing && !changed && !error))}<p
-        role="alert"
-        class="text-destructive"
-      >
-        {failure(draft.error)}
-      </p>{/if}
     {#if retry}
+      <p role="alert" class="text-destructive">{failure(draft.error)}</p>
       <p>Retry to check the result of this exact request. Cancel discards the retry.</p>
     {:else if stale && id}
       <p role="alert">Refresh the backlog to verify the latest sprint and issue counts.</p>
@@ -273,7 +283,8 @@
       <div class="rounded-lg border p-3 grid gap-2">
         <p role="alert">The project changed. Review the latest values before confirming.</p>
         <p>
-          {current.name} · {group.cards.length} issues · {group.done} done · {group.points} points
+          {sprintLabel(current.name)} · {group.cards.length} issues · {group.done} done · {group.points}
+          points
         </p>
         {#if current.version !== original?.version}
           <p>{current.goal}</p>
@@ -288,6 +299,8 @@
       </div>
     {:else if error}
       <p role="alert" class="text-destructive">{error}</p>
+    {:else if draft.error && !retryable(draft.error) && form === saved}
+      <p role="alert" class="text-destructive">{failure(draft.error)}</p>
     {/if}
   {/if}
 </BoardDialog>
