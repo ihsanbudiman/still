@@ -11,7 +11,7 @@ import {
   viewParams,
   withPreset
 } from './filters';
-import { batch, calendarDay, selectable, visibleRows } from './rows';
+import { batch, calendarDay, reapplyProblem, selectable, visibleRows } from './rows';
 
 const me = { id: 'u1', name: 'Tester' };
 const options = {
@@ -175,6 +175,35 @@ describe('root page projection', () => {
       ]
     });
     expect(batch(issues)).toEqual({ action: 'delete', items: [{ id: 'a' }, { id: 'b' }] });
+  });
+  it('rechecks the whole selection and the live sprint directory before reapplication', () => {
+    const task = row('a', 0, true).issue;
+    const target = { field: 'sprintId' as const, value: 'abc' };
+    const changed = {
+      ...options,
+      sprints: [{ ...options.sprints[0], state: 'completed' as const }]
+    };
+    expect(reapplyProblem([task], target, options)).toBe('');
+    expect(reapplyProblem([task], target, changed)).toContain('no longer accepts');
+    expect(reapplyProblem([task], target, { ...options, sprints: [] })).toContain(
+      'no longer accepts'
+    );
+    expect(reapplyProblem([task], { ...target, value: null }, changed)).toBe('');
+    for (const issue of [row('root', 0, true).issue, row('child', 2, true).issue]) {
+      expect(reapplyProblem([task, issue], target, options)).toContain('independently');
+    }
+  });
+  it('distinguishes a sprint named Backlog while preserving its actual query name', () => {
+    const directory = choices(
+      { ...options, sprints: [{ ...options.sprints[0], name: 'Backlog' }] },
+      me.id
+    );
+    expect(directory.sprint.map((c) => c.name)).toEqual([
+      'Current sprint',
+      'Backlog',
+      'Backlog (sprint)'
+    ]);
+    expect(jql('SE', params('sprint=abc'), directory)).toContain('sprint IN ("Backlog")');
   });
   it('never builds a partial or oversized batch', () => {
     const issues = Array.from({ length: 201 }, (_, i) => row(String(i), 0, true).issue);

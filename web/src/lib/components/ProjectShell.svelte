@@ -508,6 +508,7 @@
         {:else if view === 'issues'}
           <IssueList
             {options}
+            directoryStale={!!refreshWarning}
             {openIssue}
             createIssue={canWrite ? createRelated : undefined}
             {refresh}

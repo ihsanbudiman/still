@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { sprintLabel } from '$lib/sprint-name';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { createMutation, createQuery } from '@tanstack/svelte-query';
@@ -49,6 +50,7 @@
   import {
     batch,
     canPlan,
+    reapplyProblem,
     fieldNames,
     selectable,
     selectionLimit,
@@ -64,12 +66,14 @@
 
   let {
     options,
+    directoryStale,
     openIssue,
     createIssue,
     refresh,
     deleted
   }: {
     options: IssueOptions;
+    directoryStale: boolean;
     openIssue: (key: string) => void;
     createIssue?: (parent?: IssueRef) => void;
     refresh: () => Promise<void>;
@@ -289,21 +293,54 @@
     const subject = issues.length === 1 ? issues[0].key : `${issues.length} issues`;
     if (!change) return `${subject} · duplicate`;
     const { field, value } = change;
+    const sprint = field === 'sprintId' ? options.sprints.find((s) => s.id === value) : undefined;
     const name =
       field === 'columnId'
         ? options.columns.find((c) => c.id === value)?.name
         : field === 'sprintId'
-          ? options.sprints.find((s) => s.id === value)?.name
+          ? value === null
+            ? 'Backlog'
+            : sprint
+              ? sprintLabel(sprint.name)
+              : 'Unavailable sprint'
           : field === 'assigneeId'
             ? options.people.find((p) => p.id === value)?.name
             : value;
     return `${subject} · ${fieldNames[field]} → ${name ?? value ?? 'Clear'}`;
   }
-  const conflict = $derived(failed?.error instanceof ApiError && failed.error.status === 409);
+  const conflict = $derived(
+    failed?.error instanceof ApiError &&
+      (failed.error.status === 409 ||
+        (failed.attempt.change?.field === 'sprintId' && [400, 404].includes(failed.error.status)))
+  );
   let refreshed = $state.raw<Attempt>();
+  let reloading = $state(false);
+  const currentSnapshot = $derived(
+    !reloading &&
+      !directoryStale &&
+      view.isSuccess &&
+      !view.isFetching &&
+      view.data?.revision === options.project.revision
+  );
   async function reload(attempt: Attempt) {
-    const latest = await view.refetch();
-    if (latest.isSuccess) refreshed = attempt;
+    if (reloading) return;
+    refreshed = undefined;
+    reloading = true;
+    try {
+      // An issue-only refresh can still offer a deleted or completed sprint.
+      await invalidate();
+      await tick();
+      if (mounted && failed?.attempt === attempt) refreshed = attempt;
+    } finally {
+      reloading = false;
+    }
+  }
+  function reapply(attempt: Attempt) {
+    if (!currentSnapshot || refreshed !== attempt || !attempt.change) return;
+    const issues = latestIssues(attempt);
+    if (issues.length !== attempt.issues.length || reapplyProblem(issues, attempt.change, options))
+      return;
+    run({ ...attempt, issues, retryKey: newRetryKey() });
   }
   function latestIssues(attempt: Attempt) {
     const latest = new Map(available.map((issue) => [issue.id, issue]));
@@ -371,19 +408,40 @@
     {#if retryable(failed.error)}
       <Button variant="outline" onclick={() => run(attempt)}>Retry</Button>
     {:else if conflict}
-      <Button variant="outline" disabled={view.isFetching} onclick={() => reload(attempt)}>
+      <Button
+        variant="outline"
+        disabled={view.isFetching || reloading}
+        onclick={() => reload(attempt)}
+      >
         Refresh issues
       </Button>
       {#if refreshed === attempt && attempt.change}
         {const latest = $derived(latestIssues(attempt))}
-        {#if latest.length === attempt.issues.length}
-          <Button
-            variant="outline"
-            onclick={() => run({ ...attempt, issues: latest, retryKey: newRetryKey() })}
-          >
-            Apply to latest
-          </Button>
-        {:else}<span>Some issues are no longer visible.</span>{/if}
+        {const problem = $derived(reapplyProblem(latest, attempt.change, options))}
+        {#if !currentSnapshot}
+          <span>Refresh issues and project details before applying this change.</span>
+        {:else if latest.length !== attempt.issues.length}
+          <span>Some issues are no longer visible.</span>
+        {:else if problem}
+          <span>{problem}</span>
+          {#if attempt.change.field === 'sprintId' && latest.every(canPlan)}
+            <Button
+              variant="outline"
+              onclick={(e) =>
+                e.currentTarget instanceof HTMLButtonElement &&
+                (target = {
+                  anchor: e.currentTarget,
+                  issues: latest,
+                  picker: 'sprintId',
+                  bulk: attempt.bulk
+                })}
+            >
+              Choose another sprint
+            </Button>
+          {/if}
+        {:else}
+          <Button variant="outline" onclick={() => reapply(attempt)}>Apply to latest</Button>
+        {/if}
       {/if}
     {/if}
     <Button variant="ghost" onclick={() => (failed = undefined)}>Dismiss</Button>

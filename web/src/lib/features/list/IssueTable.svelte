@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { sprintLabel } from '$lib/sprint-name';
   import { onMount } from 'svelte';
   import {
     ArrowDown,
@@ -59,7 +60,7 @@
   } = $props();
   const group = $derived(readGroup(params));
   const byId = $derived(new Map(options.columns.map((c) => [c.id, c])));
-  const sprintNames = $derived(new Map(options.sprints.map((s) => [s.id, s.name])));
+  const sprintNames = $derived(new Map(options.sprints.map((s) => [s.id, sprintLabel(s.name)])));
   const shown = $derived(columnKeys.filter((key) => !hidden.includes(key)));
   const direction = $derived(params.get('direction') === 'desc' ? 'descending' : 'ascending');
   const formatter = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' });

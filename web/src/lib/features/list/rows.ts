@@ -1,4 +1,4 @@
-import type { BulkInput, Issue, IssueRow, ScalarValue } from '$lib/api/client';
+import type { BulkInput, Issue, IssueOptions, IssueRow, ScalarValue } from '$lib/api/client';
 import type { Group } from './filters';
 
 export type Row = IssueRow & { kind: 'issue'; expandable: boolean };
@@ -72,6 +72,20 @@ export type Action = { kind: 'edit'; change: Change } | { kind: 'duplicate' | 'd
 export type Target = { anchor: HTMLButtonElement; issues: Issue[]; picker: Picker; bulk: boolean };
 export function currentValue(issue: Issue, field: Field) {
   return field === 'assigneeId' ? (issue.assignee?.id ?? null) : issue[field];
+}
+// A changed issue type or directory can invalidate a previously legal proposal.
+export function reapplyProblem(issues: Issue[], change: Change, options: IssueOptions) {
+  const { field, value } = change;
+  if (field === 'sprintId') {
+    if (!issues.every(canPlan)) return 'Only stories, tasks and bugs can be planned independently.';
+    if (value !== null && !options.sprints.some((s) => s.id === value && s.state !== 'completed'))
+      return 'That sprint no longer accepts issues.';
+  }
+  if (field === 'columnId' && !options.columns.some((c) => c.id === value))
+    return 'That status is no longer available.';
+  if (field === 'assigneeId' && value !== null && !options.people.some((p) => p.id === value))
+    return 'That assignee is no longer available.';
+  return '';
 }
 export function batch(issues: Issue[], change?: Change): BulkInput {
   if (

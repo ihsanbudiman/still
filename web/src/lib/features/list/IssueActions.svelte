@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { sprintLabel } from '$lib/sprint-name';
   import { tick, untrack } from 'svelte';
   import {
     Calendar,
@@ -188,7 +189,9 @@
             .includes(search.trim().toLowerCase()) ) as sprint (sprint?.id)}
         {const id = $derived(sprint?.id ?? null)}
         <button aria-pressed={all('sprintId', id)} onclick={() => edit('sprintId', id)}>
-          <RefreshCw /><span class="min-w-0 wrap-anywhere">{sprint?.name ?? 'Backlog'}</span>
+          <RefreshCw /><span class="min-w-0 wrap-anywhere">
+            {sprint ? sprintLabel(sprint.name) : 'Backlog'}
+          </span>
           {#if sprint?.state === 'active'}<span class="text-muted-foreground text-xs">
               Active
             </span>{/if}

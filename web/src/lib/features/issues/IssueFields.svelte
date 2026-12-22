@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { sprintLabel } from '$lib/sprint-name';
   import {
     Calendar,
     CalendarRange,
@@ -40,7 +41,11 @@
     creating?: boolean;
   } = $props();
   const column = $derived(options.columns.find((x) => x.id === fields.columnId));
-  const candidates = $derived(options.sprints.filter((s) => s.state !== 'completed'));
+  const candidates = $derived(
+    options.sprints
+      .filter((s) => s.state !== 'completed')
+      .map((s) => ({ id: s.id, name: sprintLabel(s.name) }))
+  );
   // New or changed parents have been checked by useParentReference (detail GET).
   // Only the existing parent may use the sub-task detail's inherited value.
   const membership = $derived.by(() => {
@@ -58,7 +63,7 @@
       : membership === null
         ? 'Backlog'
         : sprint
-          ? sprint.name + (sprint.state === 'completed' ? ' · Completed' : '')
+          ? sprintLabel(sprint.name) + (sprint.state === 'completed' ? ' · Completed' : '')
           : 'Unavailable sprint'
   );
   const labels = $derived([

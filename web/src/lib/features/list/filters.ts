@@ -1,3 +1,4 @@
+import { sprintLabel } from '$lib/sprint-name';
 import type { IssueOptions, Person } from '$lib/api/client';
 import { label, priorities, allTypes } from '$lib/features/board/options';
 
@@ -46,7 +47,7 @@ export const filterNames = {
 };
 export type Filter = keyof typeof filterNames;
 export const filterKeys = Object.keys(filterNames) as Filter[];
-export type Choice = { id: string; name: string; person?: Person };
+export type Choice = { id: string; name: string; person?: Person; queryName?: string };
 export type Choices = Record<Filter, Choice[]>;
 export const presets = {
   'Default view': {},
@@ -77,7 +78,7 @@ export function choices(options: IssueOptions, userId: string): Choices {
     sprint: [
       { id: 'active', name: 'Current sprint' },
       { id: 'none', name: 'Backlog' },
-      ...options.sprints.map(({ id, name }) => ({ id, name }))
+      ...options.sprints.map(({ id, name }) => ({ id, name: sprintLabel(name), queryName: name }))
     ],
     flagged: [
       { id: 'true', name: 'Yes' },
@@ -171,7 +172,13 @@ export function jql(project: string, params: URLSearchParams, choices: Choices) 
       else if (key === 'flagged') clauses.push(`Flagged IS ${value === 'true' ? 'NOT ' : ''}EMPTY`);
       else if (key === 'status' && (value === 'open' || value === 'done'))
         clauses.push(`statusCategory ${value === 'open' ? '!=' : '='} Done`);
-      else values.push(quote(choiceName(choices, key, value)));
+      else
+        values.push(
+          quote(
+            choices[key].find((item) => item.id === value)?.queryName ??
+              choiceName(choices, key, value)
+          )
+        );
     }
     if (values.length) clauses.unshift(`${field} IN (${values.join(', ')})`);
     if (clauses.length) parts.push(clauses.length > 1 ? `(${clauses.join(' OR ')})` : clauses[0]);
