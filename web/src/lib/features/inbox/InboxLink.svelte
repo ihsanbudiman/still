@@ -6,7 +6,6 @@
 
   let { navigate, active }: { navigate: () => void; active: boolean } = $props();
   const session = useSession();
-  const id = $props.id();
   const count = createQuery(() => ({
     queryKey: [...session.scope, 'inbox', null, 'count'],
     queryFn: ({ signal }) => getInboxCount(signal),
@@ -15,29 +14,19 @@
 </script>
 
 <div class="flex shrink-0 items-center gap-1 mb-0.5">
-  <a
-    class="entry"
-    href="/inbox"
-    aria-label="Inbox"
-    onclick={navigate}
-    aria-current={active ? 'page' : undefined}
-    aria-describedby={id}
-  >
+  <a class="entry" href="/inbox" onclick={navigate} aria-current={active ? 'page' : undefined}>
     <Inbox />Inbox
     {#if count.isSuccess && count.data && count.data.unread > 0}
       <span
         class="ml-auto rounded-md bg-accent px-1.5 text-[11.5px] font-semibold tabular-nums text-accent-foreground"
-        aria-hidden="true"
+        aria-live="polite"
       >
-        {count.data.unread}
+        {count.data.unread} <span class="sr-only">unread</span>
       </span>
     {/if}
   </a>
-  <span class="sr-only" {id} aria-live="polite">
-    {#if count.isSuccess && count.data}{count.data.unread} unread{:else if count.isError}Unread
-      count unavailable.{/if}
-  </span>
   {#if count.isError}
+    <span class="sr-only" role="status">Unread count unavailable.</span>
     <button
       type="button"
       class="grid size-7 place-items-center rounded-md hover:bg-hover"

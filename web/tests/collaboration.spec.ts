@@ -43,7 +43,9 @@ test('A mention reaches a watcher once, opens the exact thread and stays on its 
   expect(comments.total).toBe(1);
   const id = comments.items[0].id;
   await viewer.goto('/p/' + p.key + '/board');
-  await link(viewer, 'Inbox').click();
+  const inbox = viewer.getByRole('link', { name: /^Inbox \d+ unread$/ });
+  await expect(inbox).toBeVisible();
+  await inbox.click();
   const list = viewer.getByRole('list', { name: 'Notifications' });
   const notification = list.getByRole('listitem').filter({ hasText: first.key });
   await expect(notification).toHaveCount(1);
