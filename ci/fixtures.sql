@@ -60,19 +60,21 @@ WITH samples (number, title, kind, priority, position, assignee, seq) AS (VALUES
     (10, 'Low-stock alert per product','story','medium',2,'admin',10),
     (9, 'Move stock between branches','story','high',3,'member',11),
     (15, 'Choose the default receipt template','task','low',3,'admin',12)
+), cards AS (
+    SELECT samples.*,
+        CASE WHEN number = 11 THEN 'Cancel a refund after selling the last item. The balance should return to zero.' ELSE '' END AS description
+    FROM samples
 )
-INSERT INTO issues (workspace_id, project_id, number, title, description, type, priority,
+INSERT INTO issues (workspace_id, project_id, number, title, description, body, type, priority,
                     column_id, assignee_id, reporter_id, rank, done_at)
-SELECT p.workspace_id, p.id, s.number, s.title,
-    CASE WHEN s.number = 11 THEN 'Cancel a refund after selling the last item. The balance should return to zero.' ELSE '' END,
+SELECT p.workspace_id, p.id, s.number, s.title, s.description,
+    CASE WHEN s.description = '' THEN '{"type":"doc","content":[{"type":"paragraph"}]}'::jsonb
+         ELSE jsonb_build_object('type','doc','content',jsonb_build_array(
+             jsonb_build_object('type','paragraph','content',jsonb_build_array(jsonb_build_object('type','text','text',s.description))))) END,
     s.kind, s.priority, c.id, u.id, p.lead_id, s.seq * 65536,
     CASE WHEN c.category = 'done' THEN now() END
-FROM samples s JOIN columns c ON s.position = c.position
+FROM cards s JOIN columns c ON s.position = c.position
 JOIN projects p ON p.id = c.project_id JOIN users u ON u.email = s.assignee || '@still.test';
-
-UPDATE issues SET body=jsonb_build_object('type','doc','content',jsonb_build_array(
-    jsonb_build_object('type','paragraph','content',jsonb_build_array(jsonb_build_object('type','text','text',description)))))
-WHERE description <> '';
 
 -- Reproduce the release plan's two Sprint 24 series with a frozen closing instant.
 -- Reuse the synthetic WR identities without changing the current board or assignments.

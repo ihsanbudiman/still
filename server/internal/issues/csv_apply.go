@@ -83,7 +83,7 @@ func (p *csvPlan) insert(ctx context.Context, tx *change.Tx) error {
 		for _, r := range group {
 			i := &r.issue
 			ids[r.values["key"]] = i.ID
-			i.Body = nil // Record loads the current body directly in PostgreSQL.
+			i.Body = nil // History references the immutable version saved with the issue.
 			events = append(events, change.Transition{After: *i})
 			if len(r.labels) > 0 {
 				edit := labelEdit{Issue: i.ID}

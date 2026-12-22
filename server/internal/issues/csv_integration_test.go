@@ -272,6 +272,7 @@ func TestCSVAtomicImportAndSprintHistory(t *testing.T) {
 	s.exec(t, `ALTER TABLE audit_log ADD CONSTRAINT fail_import CHECK(action<>'csv.import')`)
 	expect(t, apply(), 500)
 	s.assertWorkflow(t, `SELECT revision=$2 AND next_issue_no=2 AND (SELECT count(*) FROM issues)=1 AND (SELECT count(*) FROM issue_history)=1
+		AND (SELECT count(*) FROM issue_documents)=1
 		AND (SELECT count(*) FROM sprints)=1 AND NOT EXISTS(SELECT FROM sprint_events) AND NOT EXISTS(SELECT FROM issue_estimates)
 		AND NOT EXISTS(SELECT FROM idempotency_keys WHERE key='batch') AND NOT EXISTS(SELECT FROM labels) AND NOT EXISTS(SELECT FROM releases)
 		FROM projects WHERE id=$1`, b.Project.Id, in.ExpectedRevision)
@@ -280,7 +281,9 @@ func TestCSVAtomicImportAndSprintHistory(t *testing.T) {
 	if result.Counts.Issues != 3 || result.Counts.People != 1 || result.Counts.Sprints != 3 {
 		t.Fatal("incorrect result", result)
 	}
-	s.assertWorkflow(t, `SELECT (SELECT count(*) FROM issue_history WHERE source='import' AND action='create')=3
+	s.assertWorkflow(t, `SELECT (SELECT count(*) FROM issue_history_full h JOIN issues i ON i.id=h.issue_id
+		WHERE h.source='import' AND h.action='create' AND h.before_state IS NULL AND h.after_state->'body'=i.body)=3
+		AND (SELECT count(*) FROM issue_documents)=4
 		AND (SELECT count(*) FROM sprint_events WHERE source='import.create' AND action='add' AND after_state->>'points'='5')=1
 		AND (SELECT count(*) FROM sprint_baseline)=1 AND (SELECT count(*) FROM issue_estimates WHERE minutes IN (0,2))=2
 		AND NOT EXISTS(SELECT FROM notifications) AND NOT EXISTS(SELECT FROM issue_watchers w JOIN issues i ON i.id=w.issue_id WHERE i.number>1)

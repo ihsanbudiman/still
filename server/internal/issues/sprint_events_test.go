@@ -251,7 +251,7 @@ func TestSprintEventsBulkRollbackAcrossChunks(t *testing.T) {
 	s.eventRecount(t, active, 132)
 	s.assertWorkflow(t, `SELECT count(*)=132 AND bool_and(e.source='bulk.edit' AND e.action=CASE WHEN e.seq%2=1 THEN 'estimate' ELSE 'complete' END
 		AND length(e.after_state::text)<512 AND h.after_state->'body'=i.body AND h.before_state->'body'=i.body)
-		FROM sprint_events e JOIN issues i ON e.issue_id=i.id JOIN issue_history h ON h.issue_id=i.id WHERE e.sprint_id=$1`, active.Id)
+		FROM sprint_events e JOIN issues i ON e.issue_id=i.id JOIN issue_history_full h ON h.issue_id=i.id WHERE e.sprint_id=$1`, active.Id)
 	// Workflow operations split groups independently of history and event batches.
 	expect(t, s.request(s.admin, "/projects/EB/columns", "new-done", api.CreateColumnInput{
 		ExpectedWorkflowVersion: b.WorkflowVersion, Name: "Released", Category: api.Done}), 201)

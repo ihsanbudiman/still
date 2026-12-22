@@ -77,7 +77,19 @@ func TestHistoryKeepsDocumentVersions(t *testing.T) {
 	old := richtext.Plain("First\nversion")
 	next := richtext.Plain("Second version")
 	i := decode[api.Issue](t, s.request(s.admin, path, "create", api.CreateIssueInput{Title: "Test", ColumnId: b.Columns[0].Id, Body: &old}), 201)
-	expect(t, s.send(s.admin, "PUT", issuePath(i)+"/body", "replace", api.SaveBodyInput{Body: next, ExpectedBodyVersion: 1}), 200)
+	replace := func() response {
+		return s.send(s.admin, "PUT", issuePath(i)+"/body", "replace", api.SaveBodyInput{Body: next, ExpectedBodyVersion: 1})
+	}
+	s.exec(t, "ALTER TABLE issue_history ADD CONSTRAINT fail_body CHECK (action <> 'body')")
+	expect(t, replace(), 500)
+	s.assertWorkflow(t, `SELECT count(*)=1 AND bool_and(body_version=1 AND body=$2::jsonb)
+		FROM issue_documents WHERE issue_id=$1`, i.Id, old)
+	s.exec(t, "ALTER TABLE issue_history DROP CONSTRAINT fail_body")
+	saved := replace()
+	expect(t, saved, 200)
+	if saved != replace() {
+		t.Fatal("body retry changed the receipt")
+	}
 	expect(t, s.request(s.admin, movePath(i), "move", api.MoveIssueInput{ColumnId: b.Columns[1].Id, ExpectedPositionVersion: 1}), 200)
 	var intact bool
 	err := s.db.QueryRow(t.Context(), `SELECT count(*)=3 AND bool_and((CASE action
@@ -85,8 +97,24 @@ func TestHistoryKeepsDocumentVersions(t *testing.T) {
 		 WHEN 'body' THEN before_state->'body'=$2::jsonb AND after_state->'body'=$3::jsonb
 		 WHEN 'move' THEN before_state->'body'=$3::jsonb AND after_state->'body'=$3::jsonb
 		 ELSE false END) IS TRUE)
-		FROM issue_history WHERE issue_id=$1`, i.Id, old, next).Scan(&intact)
+		FROM issue_history_full WHERE issue_id=$1`, i.Id, old, next).Scan(&intact)
 	if err != nil || !intact {
 		t.Fatalf("historical bodies did not retain their versions: %v", err)
 	}
+	// Later writes must neither rewrite earlier snapshots nor copy the
+	// current body into every scalar edit and deletion event.
+	deleted := decode[api.BatchResult](t, s.send(s.admin, "DELETE", issuePath(i), "delete", fields{}), 200)
+	expect(t, s.request(s.admin, "/delete-batches/"+*deleted.BatchId+"/restore", "restore", fields{}), 200)
+	last := richtext.Plain("Third version")
+	expect(t, s.send(s.admin, "PUT", issuePath(i)+"/body", "latest", api.SaveBodyInput{Body: last, ExpectedBodyVersion: 2}), 200)
+	s.assertWorkflow(t, `SELECT (SELECT count(*) FROM issue_documents WHERE issue_id=$1)=3
+		AND (SELECT count(*) FROM issue_history WHERE issue_id=$1 AND NOT (after_state ?| array['body','description'])
+			AND (before_state IS NULL OR NOT (before_state ?| array['body','description'])))=6
+		AND count(*)=6 AND bool_and((NOT (after_state ? '_body_ref')
+		 AND (before_state IS NULL OR NOT (before_state ? '_body_ref'))
+		 AND after_state->'body'=CASE (after_state->>'body_version')::bigint
+			WHEN 1 THEN $2::jsonb WHEN 2 THEN $3::jsonb WHEN 3 THEN $4::jsonb END
+		 AND (before_state IS NULL OR before_state->'body'=CASE (before_state->>'body_version')::bigint
+			WHEN 1 THEN $2::jsonb WHEN 2 THEN $3::jsonb END)) IS TRUE)
+		FROM issue_history_full WHERE issue_id=$1`, i.Id, old, next, last)
 }

@@ -129,7 +129,7 @@ func (q *Queries) InsertIssue(ctx context.Context, arg InsertIssueParams) (Issue
 }
 
 const issuesByID = `-- name: IssuesByID :many
-SELECT id, workspace_id, project_id, number, title, description, type, priority,
+SELECT id, workspace_id, project_id, number, title, ''::text AS description, type, priority,
           column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at,
           created_at, updated_at, parent_id, NULL::jsonb AS body, body_version, start_date,
           due_date, points, release_id, flagged, deletion_batch_id, sprint_id
@@ -360,7 +360,7 @@ UPDATE issues SET deletion_batch_id = $1::uuid,
     deleted_at = CASE WHEN $1::uuid IS NOT NULL THEN statement_timestamp() END,
     updated_at = statement_timestamp(), position_version = position_version + 1
 WHERE project_id = $2 AND id = ANY($3::text[]::uuid[])
-RETURNING id, workspace_id, project_id, number, title, description, type, priority,
+RETURNING id, workspace_id, project_id, number, title, ''::text AS description, type, priority,
           column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at,
           created_at, updated_at, parent_id, NULL::jsonb AS body, body_version, start_date,
           due_date, points, release_id, flagged, deletion_batch_id, sprint_id

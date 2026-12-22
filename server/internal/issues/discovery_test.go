@@ -24,6 +24,8 @@ func TestIssueViewPagesWholeTreesAndCountsOnlyMatches(t *testing.T) {
  type=CASE number WHEN 1 THEN 'epic' WHEN 2 THEN 'story' WHEN 3 THEN 'subtask' WHEN 4 THEN 'bug' ELSE 'task' END,
  parent_id=(SELECT a.id FROM issues a WHERE a.project_id=i.project_id AND a.number=CASE i.number WHEN 2 THEN 1 WHEN 3 THEN 2 WHEN 4 THEN 1 END),
  flagged=number=3,points=number::int,assignee_id=reporter_id,
+ body_version=CASE number WHEN 3 THEN body_version+1 ELSE body_version END,
+ body=CASE number WHEN 3 THEN '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"April blueprints"}]}]}'::jsonb ELSE body END,
  description=CASE number WHEN 3 THEN 'April blueprints' ELSE '' END WHERE project_id=$1`, id)
 	s.exec(t, `WITH label AS(INSERT INTO labels(workspace_id,project_id,name,created_by)
  SELECT workspace_id,id,'Optical',lead_id FROM projects WHERE id=$1 RETURNING id)

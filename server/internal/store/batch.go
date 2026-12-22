@@ -29,7 +29,7 @@ UPDATE issues SET column_id = $3, rank = CASE WHEN $16::boolean THEN $4 ELSE ran
     done_at = CASE WHEN column_id = $3 THEN done_at
                    WHEN $19::boolean THEN coalesce(done_at, statement_timestamp()) END
 WHERE project_id = $1 AND id = $2 AND deleted_at IS NULL
-RETURNING id, workspace_id, project_id, number, title, description, type, priority,
+RETURNING id, workspace_id, project_id, number, title, ''::text AS description, type, priority,
           column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at,
           created_at, updated_at, parent_id, NULL::jsonb AS body, body_version, start_date,
           due_date, points, release_id, flagged, deletion_batch_id, sprint_id
@@ -93,8 +93,8 @@ type UpdateIssueRow struct {
 	SprintID        *string            `json:"sprint_id"`
 }
 
-// Bulk edits, moves and deletion keep the current document in PostgreSQL.
-// Project every other column in schema order for the immutable snapshots.
+// Scalar changes only need the document version. Preserve the schema
+// order for conversion to Issue without copying either document field.
 func (q *Queries) UpdateIssue(ctx context.Context, arg []UpdateIssueParams) *UpdateIssueBatchResults {
 	batch := &pgx.Batch{}
 	for _, a := range arg {

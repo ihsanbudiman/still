@@ -144,7 +144,7 @@ func TestWorkflowAllTypesAndIndependentDeletionBatches(t *testing.T) {
 		AND i.deletion_batch_id IS NOT DISTINCT FROM o.deletion_batch_id AND i.done_at=(h.before_state->>'done_at')::timestamptz
 		AND h.after_state->'body'=i.body AND h.before_state->'body'=i.body AND h.before_state->>'column_name'='Finished'
 		AND h.after_state->>'column_name'='Done' AND h.before_state->>'column_category'='done' AND h.after_state->>'column_category'='done')
-		FROM issues i JOIN original o ON o.id=i.id JOIN issue_history h ON h.issue_id=i.id WHERE h.action='workflow.reassign'`, dst.Id)
+		FROM issues i JOIN original o ON o.id=i.id JOIN issue_history_full h ON h.issue_id=i.id WHERE h.action='workflow.reassign'`, dst.Id)
 	restore := func(batch string) response {
 		return s.request(a, "/delete-batches/"+batch+"/restore", "restore-"+batch, fields{})
 	}
@@ -207,7 +207,7 @@ func TestWorkflowTombstoneOnlyReopenAndBoundedHistory(t *testing.T) {
 	expect(t, s.request(s.admin, "/delete-batches/"+*batch.BatchId+"/restore", "restore", fields{}), 200)
 	s.assertWorkflow(t, `SELECT count(*)=130 AND bool_and(i.deleted_at IS NULL AND i.done_at IS NULL AND i.position_version=5 AND i.column_id=$1
 		AND i.rank=100*i.number AND i.body_version=7 AND h.before_state->'body'=i.body AND h.after_state->'body'=i.body)
-		FROM issues i JOIN issue_history h ON h.issue_id=i.id WHERE h.action LIKE 'workflow.%'`, dst.Id)
+		FROM issues i JOIN issue_history_full h ON h.issue_id=i.id WHERE h.action LIKE 'workflow.%'`, dst.Id)
 }
 
 func TestWorkflowConcurrentCategoryAndMove(t *testing.T) {
