@@ -51,6 +51,7 @@ func NewApplication(web *os.Root, version string, ready func(context.Context) er
 	admin.Register(mux, pool, origin)
 	projects.Register(mux, pool)
 	issues.RegisterWithCache(mux, pool, c)
+	issues.RegisterCSV(mux, pool)
 	docs.Register(mux, pool)
 	files.Register(mux, pool, storage)
 	inbox.Register(mux, pool)
