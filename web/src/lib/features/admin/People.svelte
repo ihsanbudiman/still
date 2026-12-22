@@ -97,6 +97,14 @@
                       <span class={{ 'text-muted-foreground': entry.name !== '' }}>
                         {entry.email}
                       </span>
+                      {#if member}
+                        <details class="text-xs text-muted-foreground">
+                          <summary class="cursor-pointer">
+                            Account ID · {entry.id.slice(0, 8)}
+                          </summary>
+                          <code class="select-all break-all">{entry.id}</code>
+                        </details>
+                      {/if}
                     </div>
                   </div>
                 </td>

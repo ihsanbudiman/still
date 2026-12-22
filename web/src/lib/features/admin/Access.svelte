@@ -12,9 +12,11 @@
   const actor = $derived(session.me.user.id);
   const project = $derived(settings.project);
   let search = $state('');
-  const label = $derived(personLabels(settings.people));
+  const label = $derived(personLabels(settings.people.map((g) => g.person)));
   const people = $derived(
-    settings.people.filter((g) => g.person.name.toLowerCase().includes(search.trim().toLowerCase()))
+    settings.people.filter((g) =>
+      label(g.person).toLowerCase().includes(search.trim().toLowerCase())
+    )
   );
   function change(grant: ProjectGrant) {
     const userId = grant.person.id;
@@ -24,7 +26,7 @@
     void changes.save(
       (key) => setProjectGrant(target, input, key),
       (grant.granted ? 'Removed explicit access for ' : 'Granted explicit access to ') +
-        grant.person.name +
+        label(grant.person) +
         '.'
     );
   }
@@ -71,7 +73,7 @@
               <div class="flex items-center gap-2">
                 <Avatar person={grant.person} size={26} />
                 <div>
-                  <span class="font-medium">{label(grant)}</span>
+                  <span class="font-medium">{label(grant.person)}</span>
                   {#if actor === id}<span class="text-muted-foreground"> (you)</span>{/if}
                   {#if project.lead.id === id}<span class="block text-xs text-muted-foreground">
                       Project lead

@@ -1,7 +1,8 @@
 import { test, expect, loginAPI } from './fixtures';
 import { loseFirstReceipt } from './collaboration-fixtures';
-import { read, write } from './issue-fixtures';
-import type { Me, WorkspaceSettings } from '../src/lib/api/client';
+import { randomUUID } from 'node:crypto';
+import { newProject, read, write } from './issue-fixtures';
+import type { Me, ProjectSettings, WorkspaceSettings } from '../src/lib/api/client';
 import {
   account,
   authPost,
@@ -31,13 +32,14 @@ test('lost invitation receipt, one-time redemption, role change and revoked memb
   browser
 }) => {
   const user = account();
-  user.email = 'josé.' + user.email;
+  const typed = 'İjosé.' + user.email;
+  user.email = 'ijosé.' + user.email;
   const guest = await visitor(browser);
   try {
     await page.goto('/admin/people');
     await button(page, 'Invite').click();
     const dialog = page.getByRole('dialog');
-    await field(dialog, 'Email').fill(user.email);
+    await field(dialog, 'Email').fill(typed);
     await dialog.getByRole('combobox', { name: 'Role' }).selectOption('member');
     const loss = await loseFirstReceipt(page, '/admin/handoffs');
     await button(dialog, 'Create link').click();
@@ -61,7 +63,7 @@ test('lost invitation receipt, one-time redemption, role change and revoked memb
       { name: user.name, password: user.password, token: new URL(url).hash.slice(1) },
       400
     );
-    await signIn(guest, user, '/');
+    await signIn(guest, { ...user, email: typed }, '/');
     await expect(link(guest, 'Account security')).toBeVisible();
     await expect(link(guest, 'Workspace settings')).toHaveCount(0);
     expect((await read<Me>(guest.request, '/me')).role).toBe('member');
@@ -155,7 +157,7 @@ test('authenticator enrollment, recovery code reuse, reset with MFA intact and n
   page,
   browser
 }) => {
-  const user = await provision(page.request, 'member', 'josé.');
+  const user = await provision(page.request, 'member', { email: 'josé.' + account().email });
   const guest = await visitor(browser);
   const second = await visitor(browser);
   try {
@@ -305,5 +307,114 @@ test('a private handoff waits for a live session and disappears after an account
     expect((await read<Me>(admin.request, '/me')).role).toBe('member');
   } finally {
     await admin.context().close();
+  }
+});
+
+test('administration project list retires a revoked private Board even if the next reads fail', async ({
+  page,
+  browser
+}) => {
+  const p = await newProject(page.request);
+  const secret = 'Hidden card ' + p.key;
+  await p.create(secret);
+  const admin = await provision(page.request, 'admin');
+  const guest = await visitor(browser);
+  try {
+    await authPost(guest.request, 'login', { email: admin.email, password: admin.password }, 200);
+    const userId = (await read<Me>(guest.request, '/me')).user.id;
+    const grant = async (granted: boolean) => {
+      const { project } = await read<ProjectSettings>(page.request, p.route + '/settings');
+      await write(page.request, 'PUT', p.route + '/access', {
+        expectedRevision: project.revision,
+        userId,
+        granted
+      });
+    };
+    await grant(true);
+    const board = '/p/' + p.key + '/board';
+    await guest.goto(board);
+    await expect(guest.getByText(secret, { exact: true })).toBeVisible();
+    await link(guest, 'Workspace settings').click();
+    await expect(heading(guest, 'General')).toBeVisible();
+    await grant(false);
+    expect((await guest.request.get('/api/v1' + p.route)).status()).toBe(404);
+    const list = guest.waitForResponse(
+      (r) => r.url().endsWith('/api/v1/admin/projects') && r.status() === 200
+    );
+    await link(guest, 'Projects').click();
+    await list;
+    await field(guest, 'Find a project').fill(p.key);
+    await expect(guest.getByText('No projects match your search.')).toBeVisible();
+    await guest.route('**/api/v1/**', (r) =>
+      r.fulfill({ status: 503, json: { code: 'unavailable', message: 'Check unavailable' } })
+    );
+    await guest.goBack();
+    await expect(heading(guest, 'General')).toBeVisible();
+    await guest.goBack();
+    await expect(guest).toHaveURL(board);
+    await expect(guest.getByRole('alert').first()).toBeVisible();
+    await expect(guest.locator('body')).not.toContainText(secret);
+    await expect(guest.locator('body')).not.toContainText('Zinc ' + p.key);
+  } finally {
+    await guest.context().close();
+  }
+});
+
+test('identical display names remain distinguishable from verified email through private project access', async ({
+  page,
+  browser
+}) => {
+  const name = 'Alex ' + randomUUID().slice(0, 7);
+  const lead = await provision(page.request, 'member', { name });
+  const peer = await provision(page.request, 'member', { name });
+  const guest = await visitor(browser);
+  const sibling = await visitor(browser);
+  try {
+    await authPost(guest.request, 'login', { email: lead.email, password: lead.password }, 200);
+    await authPost(sibling.request, 'login', { email: peer.email, password: peer.password }, 200);
+    const leadId = (await read<Me>(guest.request, '/me')).user.id;
+    const peerId = (await read<Me>(sibling.request, '/me')).user.id;
+    const label = (id: string) => name + ' · ' + id.slice(0, 8);
+    await page.goto('/admin/people');
+    await field(page, 'Find a person').fill(name);
+    const rows = page.locator('[data-entry=member]');
+    await expect(rows).toHaveCount(2);
+    for (const [email, id] of [
+      [lead.email, leadId],
+      [peer.email, peerId]
+    ]) {
+      const row = rows.filter({ hasText: email });
+      await expect(row).toContainText('Account ID · ' + id.slice(0, 8));
+      await row.locator('summary').click();
+      await expect(row.locator('code')).toHaveText(id);
+    }
+    await link(page, 'Projects').click();
+    await button(page, 'New project').click();
+    const dialog = page.getByRole('dialog');
+    const key = 'QA' + randomUUID().slice(0, 7).toUpperCase();
+    await field(dialog, 'Project name').fill('Zinc ' + key);
+    await field(dialog, 'Project key').fill(key);
+    const select = dialog.getByRole('combobox', { name: 'Lead', exact: true });
+    await expect(select.getByRole('option', { name: label(peerId), exact: true })).toHaveCount(1);
+    await select.selectOption({ label: label(leadId) });
+    await dialog.getByRole('combobox', { name: 'Visibility', exact: true }).selectOption('private');
+    await button(dialog, 'Create project').click();
+    await expect(dialog).toBeHidden();
+    const project = '/api/v1/projects/' + key;
+    expect((await guest.request.get(project)).status()).toBe(200);
+    expect((await sibling.request.get(project)).status()).toBe(404);
+    await field(page, 'Find a project').fill(key);
+    await link(page.getByRole('row').filter({ hasText: key }), 'Settings').click();
+    await link(page, 'Access').click();
+    const second = page.getByRole('row').filter({ hasText: label(peerId) });
+    await expect(page.getByRole('row').filter({ hasText: label(leadId) })).toContainText(
+      'Project lead'
+    );
+    await button(second, 'Grant access').click();
+    await expect(button(second, 'Remove access')).toBeVisible();
+    expect((await sibling.request.get(project)).status()).toBe(200);
+  } finally {
+    await guest.context().close();
+    await sibling.context().close();
   }
 });

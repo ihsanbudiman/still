@@ -14,7 +14,7 @@
   let leadId = $state(initial.lead.id);
   let visibility = $state(initial.visibility);
 
-  const label = $derived(personLabels(settings.people));
+  const label = $derived(personLabels(settings.people.map((g) => g.person)));
   const leads = $derived(settings.people.filter((grant) => eligibleLead(initial, grant)));
   const outdated = $derived(settings.project.revision !== expectedRevision);
   const changed = $derived(
@@ -50,7 +50,7 @@
         Lead
         <select required bind:value={leadId}>
           {#each leads as grant (grant.person.id)}
-            <option value={grant.person.id}>{label(grant)}</option>
+            <option value={grant.person.id}>{label(grant.person)}</option>
           {/each}
         </select>
       </label>

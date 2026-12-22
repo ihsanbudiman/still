@@ -7,7 +7,7 @@ export function recipient(
   email: string,
   role: string
 ): Recipient {
-  if (!entry) return { kind: 'invite', email: email.trim().toLowerCase(), role };
+  if (!entry) return { kind: 'invite', email: email.trim(), role };
   const { id, kind, userId } = entry;
   if (kind === 'joinRequest')
     return { kind: 'invite', email: entry.email, role: 'viewer', requestId: id };

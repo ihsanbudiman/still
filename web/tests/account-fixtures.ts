@@ -45,10 +45,9 @@ export async function authPost(
 export async function provision(
   request: APIRequestContext,
   role: 'member' | 'viewer' | 'admin' = 'member',
-  emailPrefix = ''
+  overrides: Partial<ReturnType<typeof account>> = {}
 ) {
-  const user = account();
-  user.email = emailPrefix + user.email;
+  const user = { ...account(), ...overrides };
   const token = randomBytes(32).toString('base64url');
   const tokenDigest = createHash('sha256').update(token).digest('hex');
   await write(

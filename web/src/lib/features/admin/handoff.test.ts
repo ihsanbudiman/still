@@ -29,11 +29,16 @@ describe('manual links', () => {
     expect(Buffer.from(token, 'base64url')).toHaveLength(32);
     expect(input).toEqual({
       kind: 'invite',
-      email: address,
+      email: 'Person@Example.Test',
       role: 'viewer',
       tokenDigest: createHash('sha256').update(token, 'utf8').digest('hex')
     });
     expect((await prepareHandoff(target, origin)).link).not.toBe(link);
+  });
+
+  it('leaves Unicode case mapping to the same server that verifies sign-in', () => {
+    const typed = 'İΟΣ@example.test';
+    expect(recipient(undefined, ' ' + typed + ' ', 'viewer').email).toBe(typed);
   });
 
   it('does not allow request approval to elevate a Viewer or retarget the address', () => {

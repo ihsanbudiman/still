@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Project, ProjectGrant } from '$lib/api/client';
-import { eligibleLead, requiredGrant } from './project';
+import { eligibleLead, personLabels, requiredGrant } from './project';
 
 const project: Project = {
   id: 'project',
@@ -19,6 +19,20 @@ const grant: ProjectGrant = {
 };
 
 describe('project administration', () => {
+  it('disambiguates names even when account IDs share a short prefix', () => {
+    const people = [
+      { name: 'Kai', id: 'abcdefgh-1' },
+      { name: 'KAI', id: 'abcdefgh-2' },
+      { name: 'Kai', id: '12345678-3' },
+      { name: 'Dana', id: '12345679-4' }
+    ];
+    expect(people.map(personLabels(people))).toEqual([
+      'Kai · abcdefgh-1',
+      'KAI · abcdefgh-2',
+      'Kai · 12345678',
+      'Dana'
+    ]);
+  });
   it('requires current private project access for a new lead, independent of workspace role', () => {
     expect(eligibleLead(project, { ...grant, role: 'admin' })).toBe(false);
     expect(eligibleLead(project, { ...grant, granted: true })).toBe(true);

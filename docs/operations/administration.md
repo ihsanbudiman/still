@@ -34,6 +34,7 @@ In **Sign-in**, requiring a second factor needs an enrolled administrator with a
 
 In **Projects**, open **Settings** for an accessible project. **Details** changes its name, color, lead and visibility. The project key stays fixed. A workspace-visible project is available to active members of the workspace. A private project requires an explicit grant, including for administrators. Check **Access** before changing visibility. Explicit grants survive the switch to private.
 
+- When people share a display name, compare the ID next to the name in **Lead** or **Access** with **Account ID** under the person’s email in **People**. Expand **Account ID** to see the complete value.
 - Assign a replacement lead before deactivating a lead. Keep an active administrator in the workspace and on every private project.
 - Role changes end sessions and revoke pending links issued by or for the affected user. Deactivation also removes project grants. Reactivation requires regranting private access. The person’s historical contributions remain.
 - **Activity log** filters by category and only includes project activity the administrator can currently access. Concurrent changes require reviewing the latest settings before submitting again.
