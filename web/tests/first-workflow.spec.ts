@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import type { Board, Issue, Me, Project } from '../src/lib/api/client';
-import { loginAPI, loginUI, testCredentials } from './fixtures';
+import { test as signedIn, loginAPI, loginUI, testCredentials } from './fixtures';
 
 const origin = process.env.STILL_TEST_URL!;
 const newKey = () => 'QA' + randomUUID().slice(0, 7).toUpperCase();
@@ -18,7 +18,6 @@ async function snapshot(request: APIRequestContext, project: Project): Promise<B
 }
 
 async function projectWithCards(request: APIRequestContext, assigned = false, prefix = '') {
-  await loginAPI(request, 'admin');
   const me: Me = await (await request.get('/api/v1/me')).json();
   const key = newKey();
   const result = await request.post('/api/v1/projects', {
@@ -92,7 +91,9 @@ test('first administrator signs in, makes a private project, creates and moves t
   for (const [index, title] of ['Set up notebooks', 'Prepare invitations'].entries()) {
     await page.getByRole('button', { name: 'Add issue to To do' }).click();
     await dialog.getByLabel('Issue title').fill(title);
-    await dialog.getByLabel('Description').fill('A synthetic description.');
+    await dialog
+      .getByRole('textbox', { name: 'Description', exact: true })
+      .fill('A synthetic description.');
     await dialog.getByLabel('Assignee').selectOption({ label: 'Test Owner' });
     await dialog.getByRole('button', { name: 'Create issue', exact: true }).click();
     await expect(dialog).not.toBeVisible();
@@ -115,10 +116,13 @@ test('first administrator signs in, makes a private project, creates and moves t
   await expect(card(column(page, 'In progress'), key + '-1')).toBeVisible();
   await expect(card(column(page, 'To do'), key + '-2')).toBeVisible();
   await page.goto('/issue/' + key + '-1');
-  await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText(key + '-1');
-  await expect(dialog).toContainText('Set up notebooks');
-  await expect(dialog).toContainText('A synthetic description.');
+  const detail = page.getByRole('article', { name: 'Issue', exact: true });
+  await expect(detail).toBeVisible();
+  await expect(detail).toContainText(key + '-1');
+  await expect(detail).toContainText('Set up notebooks');
+  await expect(detail).toContainText('A synthetic description.');
+  await expect(page.getByRole('tab', { name: 'Board', exact: true })).toHaveCount(0);
+  await audit(page);
   await page.goto('/p/' + key);
   await expect(card(page, key + '-2')).toBeVisible();
   await page
@@ -132,80 +136,84 @@ test('first administrator signs in, makes a private project, creates and moves t
   await expect(page.locator('[data-issue-key]')).toHaveCount(0);
 });
 
-test('a dropped create response can be retried without creating a second card', async ({
-  page
-}) => {
-  const { project } = await projectWithCards(page.request);
-  await page.goto('/p/' + project.key);
-  const url = '**/api/v1/projects/' + project.key + '/issues';
-  const keys: string[] = [];
-  await page.route(url, async (route) => {
-    if (route.request().method() !== 'POST') return route.continue();
-    keys.push(route.request().headers()['idempotency-key']);
-    if (keys.length === 1) {
-      const response = await route.fetch();
-      expect(response.status()).toBe(201);
-      return route.abort('connectionreset');
-    }
-    return route.continue();
-  });
-  await page.getByRole('button', { name: 'Add issue to To do' }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Issue title').fill('Only one copy');
-  await dialog.getByRole('button', { name: 'Create issue' }).click();
-  await expect(dialog.getByRole('alert')).toBeVisible();
-  await expect(dialog.getByLabel('Issue title')).toHaveValue('Only one copy');
-  await dialog.getByRole('button', { name: 'Retry', exact: true }).click();
-  await expect(dialog).not.toBeVisible();
-  expect(keys).toHaveLength(2);
-  expect(keys[0]).toBeTruthy();
-  expect(keys[1]).toBe(keys[0]);
-  expect(
-    (await snapshot(page.request, project)).cards.filter((i) => i.title === 'Only one copy')
-  ).toHaveLength(1);
-  await page.reload();
-  await expect(page.getByText('Only one copy', { exact: true })).toHaveCount(1);
-});
+signedIn(
+  'a dropped create response can be retried without creating a second card',
+  async ({ page }) => {
+    const { project } = await projectWithCards(page.request);
+    await page.goto('/p/' + project.key);
+    const url = '**/api/v1/projects/' + project.key + '/issues';
+    const keys: string[] = [];
+    await page.route(url, async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      keys.push(route.request().headers()['idempotency-key']);
+      if (keys.length === 1) {
+        const response = await route.fetch();
+        expect(response.status()).toBe(201);
+        return route.abort('connectionreset');
+      }
+      return route.continue();
+    });
+    await page.getByRole('button', { name: 'Add issue to To do' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Issue title').fill('Only one copy');
+    await dialog.getByRole('button', { name: 'Create issue' }).click();
+    await expect(dialog.getByRole('alert')).toBeVisible();
+    await expect(dialog.getByLabel('Issue title')).toHaveValue('Only one copy');
+    await dialog.getByRole('button', { name: 'Retry', exact: true }).click();
+    await expect(dialog).not.toBeVisible();
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+    expect(
+      (await snapshot(page.request, project)).cards.filter((i) => i.title === 'Only one copy')
+    ).toHaveLength(1);
+    await page.reload();
+    await expect(page.getByText('Only one copy', { exact: true })).toHaveCount(1);
+  }
+);
 
-test('a rejected move restores exact order and a drag persists across reload', async ({ page }) => {
-  const { project, cards } = await projectWithCards(page.request);
-  await page.goto('/p/' + project.key);
-  const first = card(page, cards[0].key);
-  const second = card(page, cards[1].key);
-  await expect(first).toBeVisible();
-  await page.route(
-    '**/api/v1/issues/' + cards[1].id + '/move',
-    (route) =>
-      route.fulfill({
-        status: 409,
-        json: { code: 'stale_position', message: 'Position changed. Refresh and try again.' }
-      }),
-    { times: 1 }
-  );
-  await second.click();
-  const dialog = page.getByRole('dialog');
-  await dialog
-    .getByRole('combobox', { name: 'Move to', exact: true })
-    .selectOption({ label: 'In review' });
-  await dialog.getByRole('button', { name: 'Move issue', exact: true }).click();
-  await expect(page.getByRole('alert').first()).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(dialog).not.toBeVisible();
-  const order = () =>
-    column(page, 'To do')
-      .locator('[data-issue-key]')
-      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-issue-key')));
-  await expect.poll(order).toEqual(cards.map((c) => c.key));
-  expect((await snapshot(page.request, project)).cards).toEqual(cards);
-  await second.dragTo(first, { targetPosition: { x: 18, y: 8 } });
-  const expected = [cards[1].key, cards[0].key, cards[2].key];
-  await expect.poll(order).toEqual(expected);
-  await expect
-    .poll(async () => (await snapshot(page.request, project)).cards.map((c) => c.key))
-    .toEqual(expected);
-  await page.reload();
-  await expect.poll(order).toEqual(expected);
-});
+signedIn(
+  'a rejected move restores exact order and a drag persists across reload',
+  async ({ page }) => {
+    const { project, cards } = await projectWithCards(page.request);
+    await page.goto('/p/' + project.key);
+    const first = card(page, cards[0].key);
+    const second = card(page, cards[1].key);
+    await expect(first).toBeVisible();
+    await page.route(
+      '**/api/v1/issues/' + cards[1].id + '/move',
+      (route) =>
+        route.fulfill({
+          status: 409,
+          json: { code: 'stale_position', message: 'Position changed. Refresh and try again.' }
+        }),
+      { times: 1 }
+    );
+    await second.click();
+    const dialog = page.getByRole('dialog');
+    await dialog
+      .getByRole('combobox', { name: 'Move to', exact: true })
+      .selectOption({ label: 'In review' });
+    await dialog.getByRole('button', { name: 'Move issue', exact: true }).click();
+    await expect(page.getByRole('alert').first()).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).not.toBeVisible();
+    const order = () =>
+      column(page, 'To do')
+        .locator('[data-issue-key]')
+        .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-issue-key')));
+    await expect.poll(order).toEqual(cards.map((c) => c.key));
+    expect((await snapshot(page.request, project)).cards).toEqual(cards);
+    await second.dragTo(first, { targetPosition: { x: 18, y: 8 } });
+    const expected = [cards[1].key, cards[0].key, cards[2].key];
+    await expect.poll(order).toEqual(expected);
+    await expect
+      .poll(async () => (await snapshot(page.request, project)).cards.map((c) => c.key))
+      .toEqual(expected);
+    await page.reload();
+    await expect.poll(order).toEqual(expected);
+  }
+);
 
 test('viewer sees only permitted data and cannot mutate cards through UI or API', async ({
   page
@@ -277,11 +285,10 @@ test('incorrect credentials stay generic and external return destinations are di
 });
 
 async function moveFromPanel(page: Page, destination: string) {
-  const dialog = page.getByRole('dialog');
-  await dialog
+  await page
     .getByRole('combobox', { name: 'Move to', exact: true })
     .selectOption({ label: destination });
-  await dialog.getByRole('button', { name: 'Move issue', exact: true }).click();
+  await page.getByRole('button', { name: 'Move issue', exact: true }).click();
 }
 
 async function delayedFailure(page: Page, first: Issue) {
@@ -305,223 +312,265 @@ async function delayedFailure(page: Page, first: Issue) {
   return { release, posted, failed, retryKeys };
 }
 
-test('a direct issue retains a pending failure and retry after closing to Board', async ({
-  page
-}) => {
-  const { project, cards } = await projectWithCards(page.request);
-  const first = cards[0];
-  const { release, posted, failed, retryKeys } = await delayedFailure(page, first);
-  await page.goto('/issue/' + first.key);
-  try {
-    await moveFromPanel(page, 'In progress');
-    await posted;
-    await page.keyboard.press('Escape');
-    await expect(page).toHaveURL((url) => url.pathname === '/p/' + project.key + '/board');
-    await expect(card(page, first.key)).toBeVisible();
-  } finally {
-    release();
-  }
-  await failed;
-  const alert = page.getByRole('alert').filter({ hasText: first.key });
-  await expect(alert).toBeVisible();
-  await expect(card(column(page, 'To do'), first.key)).toBeVisible();
-  const saved = page.waitForResponse((res) => res.url().endsWith('/move') && res.status() === 200);
-  await alert.getByRole('button', { name: 'Retry', exact: true }).click();
-  await saved;
-  await expect(card(column(page, 'In progress'), first.key)).toBeVisible();
-  expect(retryKeys).toHaveLength(2);
-  expect(retryKeys[0]).toBeTruthy();
-  expect(retryKeys[1]).toBe(retryKeys[0]);
-});
-
-test('a delayed failure survives a successful move from a different panel', async ({ page }) => {
-  const { project, cards, columns } = await projectWithCards(page.request);
-  const [first, second] = cards;
-  const { release, posted, failed, retryKeys } = await delayedFailure(page, first);
-  await page.goto('/p/' + project.key + '/board');
-  await card(page, first.key).click();
-  const dialog = page.getByRole('dialog');
-  try {
-    await moveFromPanel(page, 'In progress');
-    await posted;
-    await page.keyboard.press('Escape');
-    await expect(dialog).not.toBeVisible();
-    await card(page, second.key).click();
-    await expect(dialog).toContainText(second.title);
-  } finally {
-    release();
-  }
-  await failed;
-  await expect(dialog.getByRole('combobox', { name: 'Move to', exact: true })).toBeEnabled();
-  await expect(dialog.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
-  await expect(dialog).not.toContainText('Please try again.');
-  const other = page.waitForResponse((res) => res.url().endsWith('/' + second.id + '/move'));
-  await moveFromPanel(page, 'In review');
-  expect((await other).status()).toBe(200);
-  await expect(dialog.getByRole('combobox', { name: 'Move to', exact: true })).toBeEnabled();
-  await page.keyboard.press('Escape');
-  const alert = page.getByRole('alert').filter({ hasText: first.key });
-  await expect(alert).toBeVisible();
-  await alert.getByRole('button', { name: 'Retry', exact: true }).click();
-  await expect(card(column(page, 'In progress'), first.key)).toBeVisible();
-  await expect
-    .poll(
-      async () =>
-        (await snapshot(page.request, project)).cards.find((item) => item.id === first.id)
-          ?.positionVersion
-    )
-    .toBe(2);
-  expect(retryKeys).toHaveLength(2);
-  expect(retryKeys[0]).toBeTruthy();
-  expect(retryKeys[1]).toEqual(retryKeys[0]);
-  expect(
-    (await snapshot(page.request, project)).cards.find((item) => item.id === second.id)
-  ).toMatchObject({ columnId: columns[2].id, positionVersion: 2 });
-});
-
-test('a saved move survives an unsuccessful refresh, including the next version', async ({
-  page
-}) => {
-  const { project, cards, columns } = await projectWithCards(page.request);
-  const issue = cards[0];
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/p/' + project.key + '/board');
-  await card(page, issue.key).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText(issue.title);
-  const path = '/api/v1/boards/' + project.defaultBoardId + '/cards';
-  await page.route(
-    '**' + path,
-    (route) =>
-      route.fulfill({ status: 503, json: { code: 'unavailable', message: 'Not available yet.' } }),
-    { times: 1 }
-  );
-  const moved = page.waitForResponse((res) => res.url().endsWith('/move'));
-  const refresh = page.waitForResponse((res) => res.url().endsWith(path) && res.status() === 503);
-  await moveFromPanel(page, 'In progress');
-  expect((await moved).status()).toBe(200);
-  await refresh;
-  const select = dialog.getByRole('combobox', { name: 'Move to', exact: true });
-  await expect(select).toBeEnabled();
-  await expect(dialog.getByRole('alert').filter({ hasText: /refresh/i })).toBeVisible();
-  await expect(dialog).not.toContainText('Could not move');
-  await page.keyboard.press('Escape');
-  await expect(card(column(page, 'In progress'), issue.key)).toBeVisible();
-  await card(page, issue.key).click();
-  await expect(select).toHaveValue(columns[1].id);
-  const next = page.waitForResponse((res) => res.url().endsWith('/move'));
-  await moveFromPanel(page, 'In review');
-  const response = await next;
-  expect(response.request().postDataJSON().expectedPositionVersion).toBe(2);
-  expect(response.status()).toBe(200);
-  await expect(select).toBeEnabled();
-  await page.keyboard.press('Escape');
-  await page.reload();
-  await expect(card(column(page, 'In review'), issue.key)).toBeVisible();
-});
-
-test('a panel URL from home still opens its own project after switching projects', async ({
-  page
-}) => {
-  const { project, cards } = await projectWithCards(page.request);
-  await page.goto('/p/' + project.key + '/board');
-  await expect(card(page, cards[0].key)).toBeVisible();
-  await page.goto('/');
-  await card(page, cards[0].key).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText(cards[0].title);
-  const link = page.url();
-  await page.goto('/p/WR/board');
-  await expect(card(page, 'WR-11')).toBeVisible();
-  await page.goto('/');
-  await expect(card(page, 'WR-11')).toBeVisible();
-  await page.goto(link);
-  await expect(dialog).toContainText(cards[0].key);
-  await expect(dialog).toContainText(cards[0].title);
-  await page.keyboard.press('Escape');
-  await expect(card(page, cards[1].key)).toBeVisible();
-});
-
-test('finishing a My work card restores keyboard focus to the remaining board', async ({
-  page
-}) => {
-  const { project, cards } = await projectWithCards(page.request, true);
-  await page.goto('/p/' + project.key + '/board?assignee=me&status=open&sprint=all');
-  await card(page, cards[0].key).focus();
-  await page.keyboard.press('Enter');
-  const dialog = page.getByRole('dialog');
-  const moved = page.waitForResponse((res) => res.url().endsWith('/move'));
-  await moveFromPanel(page, 'Done');
-  expect((await moved).status()).toBe(200);
-  await expect(dialog.getByRole('combobox', { name: 'Move to', exact: true })).toBeEnabled();
-  await page.keyboard.press('Escape');
-  await expect(card(page, cards[0].key)).toHaveCount(0);
-  await expect(page.locator('[data-issue-key]:focus, #tab-board:focus')).toHaveCount(1);
-  await expect(page.getByRole('link', { name: /My work\s*2/ })).toBeVisible();
-});
-
-test('a successful move cannot replace an equal-numbered issue in another project', async ({
-  page
-}) => {
-  const a = await projectWithCards(page.request, false, 'Origin · ');
-  const b = await projectWithCards(page.request, false, 'Destination · ');
-  const [first] = a.cards;
-  const [other] = b.cards;
-  expect(first.number).toEqual(other.number);
-  expect(first.title).not.toBe(other.title);
-  const path = '/api/v1/issues/' + first.id + '/move';
-  await page.goto('/p/' + a.project.key + '/board');
-  await card(page, first.key).click();
-  const dialog = page.getByRole('dialog');
-  let release!: () => void;
-  let hasSaved!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const saved = new Promise<void>((resolve) => {
-    hasSaved = resolve;
-  });
-  await page.route(
-    '**' + path,
-    async (route) => {
-      const response = await route.fetch();
-      expect(response.status()).toBe(200);
-      hasSaved();
-      await gate;
-      await route.fulfill({ response });
-    },
-    { times: 1 }
-  );
-  const moved = page.waitForResponse((r) => r.url().endsWith(path));
-  try {
-    await moveFromPanel(page, 'In progress');
+signedIn(
+  'a direct issue retains a pending failure and retry after closing to Board',
+  async ({ page }) => {
+    const { project, cards } = await projectWithCards(page.request);
+    const first = cards[0];
+    const { release, posted, failed, retryKeys } = await delayedFailure(page, first);
+    await page.goto('/issue/' + first.key);
+    try {
+      await moveFromPanel(page, 'In progress');
+      await posted;
+      await page.keyboard.press('Escape');
+      await expect(page).toHaveURL((url) => url.pathname === '/p/' + project.key + '/board');
+      await expect(card(page, first.key)).toBeVisible();
+    } finally {
+      release();
+    }
+    await failed;
+    const alert = page.getByRole('alert').filter({ hasText: first.key });
+    await expect(alert).toBeVisible();
+    await expect(card(column(page, 'To do'), first.key)).toBeVisible();
+    const saved = page.waitForResponse(
+      (res) => res.url().endsWith('/move') && res.status() === 200
+    );
+    await alert.getByRole('button', { name: 'Retry', exact: true }).click();
     await saved;
-    await page.keyboard.press('Escape');
-    await expect(dialog).not.toBeVisible();
-    await page
-      .getByRole('complementary', { name: 'Sidebar' })
-      .getByRole('link', { name: new RegExp(b.project.key) })
-      .click();
-    await expect(card(page, other.key)).toBeVisible();
-  } finally {
-    release();
+    await expect(card(column(page, 'In progress'), first.key)).toBeVisible();
+    expect(retryKeys).toHaveLength(2);
+    expect(retryKeys[0]).toBeTruthy();
+    expect(retryKeys[1]).toBe(retryKeys[0]);
   }
-  await moved;
-  await card(page, other.key).click();
-  await expect(dialog).toContainText(other.title);
-  await expect(dialog).not.toContainText(first.title);
-  await expect(dialog.getByRole('combobox', { name: 'Move to', exact: true })).toHaveValue(
-    b.columns[0].id
-  );
-  const next = page.waitForResponse((r) => r.url().endsWith('/move'));
-  await moveFromPanel(page, 'In review');
-  const response = await next;
-  expect(response.url()).toContain('/issues/' + other.id + '/move');
-  expect(response.status()).toBe(200);
-  const originCard = (await snapshot(page.request, a.project)).cards.find((c) => c.id === first.id);
-  const destinationCard = (await snapshot(page.request, b.project)).cards.find(
-    (c) => c.id === other.id
-  );
-  expect(originCard).toMatchObject({ columnId: a.columns[1].id, positionVersion: 2 });
-  expect(destinationCard).toMatchObject({ columnId: b.columns[2].id, positionVersion: 2 });
-});
+);
+
+signedIn(
+  'a delayed failure survives a successful move from a different panel',
+  async ({ page }) => {
+    const { project, cards, columns } = await projectWithCards(page.request);
+    const [first, second] = cards;
+    const { release, posted, failed, retryKeys } = await delayedFailure(page, first);
+    await page.goto('/p/' + project.key + '/board');
+    await card(page, first.key).click();
+    const dialog = page.getByRole('dialog');
+    try {
+      await moveFromPanel(page, 'In progress');
+      await posted;
+      await page.keyboard.press('Escape');
+      await expect(dialog).not.toBeVisible();
+      await card(page, second.key).click();
+      await expect(dialog).toContainText(second.title);
+    } finally {
+      release();
+    }
+    await failed;
+    await expect(dialog.getByRole('combobox', { name: 'Move to', exact: true })).toBeEnabled();
+    await expect(dialog.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
+    await expect(dialog).not.toContainText('Please try again.');
+    const other = page.waitForResponse((res) => res.url().endsWith('/' + second.id + '/move'));
+    await moveFromPanel(page, 'In review');
+    expect((await other).status()).toBe(200);
+    await expect(dialog.getByRole('combobox', { name: 'Move to', exact: true })).toBeEnabled();
+    await page.keyboard.press('Escape');
+    const alert = page.getByRole('alert').filter({ hasText: first.key });
+    await expect(alert).toBeVisible();
+    await alert.getByRole('button', { name: 'Retry', exact: true }).click();
+    await expect(card(column(page, 'In progress'), first.key)).toBeVisible();
+    await expect
+      .poll(
+        async () =>
+          (await snapshot(page.request, project)).cards.find((item) => item.id === first.id)
+            ?.positionVersion
+      )
+      .toBe(2);
+    expect(retryKeys).toHaveLength(2);
+    expect(retryKeys[0]).toBeTruthy();
+    expect(retryKeys[1]).toEqual(retryKeys[0]);
+    expect(
+      (await snapshot(page.request, project)).cards.find((item) => item.id === second.id)
+    ).toMatchObject({ columnId: columns[2].id, positionVersion: 2 });
+  }
+);
+
+signedIn(
+  'a saved move survives an unsuccessful refresh, including the next version',
+  async ({ page }) => {
+    const { project, cards, columns } = await projectWithCards(page.request);
+    const issue = cards[0];
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/p/' + project.key + '/board');
+    await card(page, issue.key).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText(issue.title);
+    const path = '/api/v1/boards/' + project.defaultBoardId + '/cards';
+    await page.route(
+      '**' + path,
+      (route) =>
+        route.fulfill({
+          status: 503,
+          json: { code: 'unavailable', message: 'Not available yet.' }
+        }),
+      { times: 1 }
+    );
+    const moved = page.waitForResponse((res) => res.url().endsWith('/move'));
+    const refresh = page.waitForResponse((res) => res.url().endsWith(path) && res.status() === 503);
+    await moveFromPanel(page, 'In progress');
+    expect((await moved).status()).toBe(200);
+    await refresh;
+    const select = dialog.getByRole('combobox', { name: 'Move to', exact: true });
+    await expect(select).toBeEnabled();
+    await expect(dialog.getByRole('alert').filter({ hasText: /refresh/i })).toBeVisible();
+    await expect(dialog).not.toContainText('Could not move');
+    await page.keyboard.press('Escape');
+    await expect(card(column(page, 'In progress'), issue.key)).toBeVisible();
+    await card(page, issue.key).click();
+    await expect(select).toHaveValue(columns[1].id);
+    const next = page.waitForResponse((res) => res.url().endsWith('/move'));
+    await moveFromPanel(page, 'In review');
+    const response = await next;
+    expect(response.request().postDataJSON().expectedPositionVersion).toBe(2);
+    expect(response.status()).toBe(200);
+    await expect(select).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await page.reload();
+    await expect(card(column(page, 'In review'), issue.key)).toBeVisible();
+  }
+);
+
+signedIn(
+  'a panel URL from home still opens its own project after switching projects',
+  async ({ page }) => {
+    const { project, cards } = await projectWithCards(page.request);
+    await page.goto('/p/' + project.key + '/board');
+    await expect(card(page, cards[0].key)).toBeVisible();
+    await page.goto('/');
+    await card(page, cards[0].key).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText(cards[0].title);
+    const link = page.url();
+    await page.goto('/p/WR/board');
+    await expect(card(page, 'WR-11')).toBeVisible();
+    await page.goto('/');
+    await expect(card(page, 'WR-11')).toBeVisible();
+    await page.goto(link);
+    await expect(dialog).toContainText(cards[0].key);
+    await expect(dialog).toContainText(cards[0].title);
+    await page.keyboard.press('Escape');
+    await expect(card(page, cards[1].key)).toBeVisible();
+  }
+);
+
+signedIn(
+  'finishing a My work card restores keyboard focus to the remaining board',
+  async ({ page }) => {
+    const { project, cards } = await projectWithCards(page.request, true);
+    await page.goto('/p/' + project.key + '/board?assignee=me&status=open&sprint=all');
+    await card(page, cards[0].key).focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog');
+    const moved = page.waitForResponse((res) => res.url().endsWith('/move'));
+    await moveFromPanel(page, 'Done');
+    expect((await moved).status()).toBe(200);
+    await expect(dialog.getByRole('combobox', { name: 'Move to', exact: true })).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await expect(card(page, cards[0].key)).toHaveCount(0);
+    await expect(page.locator('[data-issue-key]:focus, #tab-board:focus')).toHaveCount(1);
+    await expect(page.getByRole('link', { name: /My work\s*2/ })).toBeVisible();
+  }
+);
+
+signedIn(
+  'a successful move cannot replace an equal-numbered issue in another project',
+  async ({ page }) => {
+    const a = await projectWithCards(page.request, false, 'Origin · ');
+    const b = await projectWithCards(page.request, false, 'Destination · ');
+    const [first] = a.cards;
+    const [other] = b.cards;
+    expect(first.number).toEqual(other.number);
+    expect(first.title).not.toBe(other.title);
+    const path = '/api/v1/issues/' + first.id + '/move';
+    await page.goto('/p/' + a.project.key + '/board');
+    await card(page, first.key).click();
+    const dialog = page.getByRole('dialog');
+    let release!: () => void;
+    let hasSaved!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const saved = new Promise<void>((resolve) => {
+      hasSaved = resolve;
+    });
+    await page.route(
+      '**' + path,
+      async (route) => {
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        hasSaved();
+        await gate;
+        await route.fulfill({ response });
+      },
+      { times: 1 }
+    );
+    const moved = page.waitForResponse((r) => r.url().endsWith(path));
+    try {
+      await moveFromPanel(page, 'In progress');
+      await saved;
+      await page.keyboard.press('Escape');
+      await expect(dialog).not.toBeVisible();
+      await page
+        .getByRole('complementary', { name: 'Sidebar' })
+        .getByRole('link', { name: new RegExp(b.project.key) })
+        .click();
+      await expect(card(page, other.key)).toBeVisible();
+    } finally {
+      release();
+    }
+    await moved;
+    await card(page, other.key).click();
+    await expect(dialog).toContainText(other.title);
+    await expect(dialog).not.toContainText(first.title);
+    await expect(dialog.getByRole('combobox', { name: 'Move to', exact: true })).toHaveValue(
+      b.columns[0].id
+    );
+    const next = page.waitForResponse((r) => r.url().endsWith('/move'));
+    await moveFromPanel(page, 'In review');
+    const response = await next;
+    expect(response.url()).toContain('/issues/' + other.id + '/move');
+    expect(response.status()).toBe(200);
+    const originCard = (await snapshot(page.request, a.project)).cards.find(
+      (c) => c.id === first.id
+    );
+    const destinationCard = (await snapshot(page.request, b.project)).cards.find(
+      (c) => c.id === other.id
+    );
+    expect(originCard).toMatchObject({ columnId: a.columns[1].id, positionVersion: 2 });
+    expect(destinationCard).toMatchObject({ columnId: b.columns[2].id, positionVersion: 2 });
+  }
+);
+
+for (const slower of ['options', 'cards'] as const) {
+  signedIn('project opens when ' + slower + ' finishes last', async ({ page }) => {
+    const { project, cards } = await projectWithCards(page.request);
+    const optionsPath = '/api/v1/projects/' + project.key + '/issue-options';
+    const cardsPath = '/api/v1/boards/' + project.defaultBoardId + '/cards';
+    const leading = slower === 'options' ? cardsPath : optionsPath;
+    const trailing = slower === 'options' ? optionsPath : cardsPath;
+    const first = page.waitForResponse((res) => res.url().endsWith(leading));
+    await page.route(
+      '**' + trailing,
+      async (route) => {
+        const response = await first;
+        await response.finished();
+        // Give the leading result an entire paint before the other request resolves.
+        await page.evaluate(
+          () =>
+            new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
+        );
+        await route.continue();
+      },
+      { times: 1 }
+    );
+    await page.goto('/p/' + project.key + '/board');
+    await expect(card(page, cards[0].key)).toBeVisible();
+  });
+}
