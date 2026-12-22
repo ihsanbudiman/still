@@ -139,10 +139,15 @@
         // empty slice. Replacing a selection with that slice deletes text.
         handlePaste: (_, event, slice) => {
           if (!slice.size) return true;
-          if (!event.clipboardData?.getData('text/html')) return false;
+          const html = event.clipboardData?.getData('text/html');
+          if (!html) return false;
+          // WebKit inserts a trailing break even for an image-only copy.
+          // Real line breaks and dividers remain supported on their own.
+          const hasMedia = /<(?:img|picture|video|audio|object|iframe)\b/i.test(html);
           let supported = false;
           slice.content.descendants((node) => {
-            if (node.isText || node.isLeaf) supported = true;
+            if (node.isText) supported ||= !hasMedia || !!node.text?.trim();
+            else if (node.isLeaf) supported ||= !hasMedia || node.type.name !== 'hardBreak';
             return !supported;
           });
           return !supported;
