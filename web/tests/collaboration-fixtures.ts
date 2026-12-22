@@ -66,21 +66,30 @@ export async function textSelection(page: Page, quote: string) {
 
 export async function loseFirstReceipt(page: Page, path: string) {
   const keys: string[] = [];
-  const response = Promise.withResolvers<number>();
-  await page.route('**/api/v1' + path, async (route) => {
-    if (route.request().method() !== 'POST') return route.continue();
-    keys.push(route.request().headers()['idempotency-key']);
-    if (keys.length !== 1) return route.continue();
-    const saved = await route.fetch();
-    response.resolve(saved.status());
-    await route.fulfill({
-      status: 503,
-      json: { code: 'unavailable', message: 'Lost response. Please retry.' }
-    });
+  const endpoint = '/api/v1' + path;
+  // WebKit's intercepted request body omits disk-backed multipart files.
+  // Let the browser send the original bytes, then lose only the response.
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === endpoint)
+      keys.push(request.headers()['idempotency-key']);
   });
+  const receipt = page.waitForResponse(
+    (res) => res.request().method() === 'POST' && new URL(res.url()).pathname === endpoint
+  );
+  await page.evaluate((path) => {
+    const send = window.fetch;
+    window.fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input, location.href);
+      if (url.pathname !== path || init?.method !== 'POST') return send(input, init);
+      window.fetch = send;
+      const response = await send(input, init);
+      await response.arrayBuffer();
+      throw new TypeError('Simulated loss after the server committed the response');
+    };
+  }, endpoint);
   return {
     async committed() {
-      expect(await response.promise).toBe(201);
+      expect((await receipt).status()).toBe(201);
       await expect(page.getByRole('alert').first()).toBeVisible();
     },
     check() {
