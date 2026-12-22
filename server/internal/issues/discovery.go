@@ -46,6 +46,10 @@ func (h handler) options(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
+		out.Sprints, err = sprintDirectory(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
 		for j, c := range cols {
 			out.Columns[j] = boardColumn(c)
 		}

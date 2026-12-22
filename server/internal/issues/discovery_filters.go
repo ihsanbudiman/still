@@ -36,6 +36,8 @@ func checkFilter(key string, values []string) error {
 			valid = valid || v == "me" || v == "none"
 		case "reporter":
 			valid = valid || v == "me"
+		case "sprint":
+			valid = valid || v == "none" || v == "active"
 		case "label", "release":
 			valid = valid || v == "none"
 		}
@@ -81,7 +83,7 @@ func viewParameters(v url.Values, actorID string) (viewQuery, error) {
 		args["flagged"] = v.Get("flagged") == "true"
 		parts = append(parts, "i.flagged=@flagged")
 	}
-	for _, key := range []string{"type", "priority", "status", "assignee", "reporter", "label", "release"} {
+	for _, key := range []string{"type", "priority", "status", "assignee", "reporter", "label", "release", "sprint"} {
 		vals := slices.Clone(v[key])
 		if len(vals) == 0 {
 			continue
@@ -105,6 +107,12 @@ func viewParameters(v url.Values, actorID string) (viewQuery, error) {
    (CASE WHEN c.category='done' THEN 'done' ELSE 'open' END)=ANY(@status::text[]))`)
 		case "assignee", "release", "reporter":
 			parts = append(parts, "coalesce(i."+key+"_id::text,'none')=ANY(@"+key+"::text[])")
+		case "sprint":
+			// Sub-tasks participate in list discovery through their parent,
+			// while only independent cards contribute to sprint totals.
+			const effective = "(CASE WHEN i.type='subtask' THEN parent.sprint_id ELSE i.sprint_id END)"
+			parts = append(parts, "(i.type<>'epic' AND (coalesce("+effective+"::text,'none')=ANY(@sprint::text[])"+
+				" OR ('active'=ANY(@sprint::text[]) AND "+effective+"=(SELECT id FROM sprints WHERE project_id=@project AND state='active'))))")
 		case "label":
 			parts = append(parts, `(EXISTS(SELECT FROM issue_labels il WHERE il.project_id=i.project_id
      AND il.issue_id=i.id AND il.label_id::text=ANY(@label::text[]))

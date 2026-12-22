@@ -22,6 +22,8 @@ func Register(mux *http.ServeMux, pool *pgxpool.Pool) {
 	h := handler{pool}
 	h.registerDiscovery(mux)
 	h.registerBoards(mux)
+	h.registerSprints(mux)
+	mux.HandleFunc("POST /api/v1/issues/{id}/plan", auth.Require(pool, h.planIssue))
 	mux.HandleFunc("GET /api/v1/boards/{id}/cards", auth.Require(pool, h.board))
 	mux.HandleFunc("GET /api/v1/projects/{key}/issues", auth.Require(pool, h.read))
 	mux.HandleFunc("GET /api/v1/projects/{key}/issues/{number}", auth.Require(pool, h.read))
@@ -138,6 +140,7 @@ func projectIssues(ctx context.Context, tx *change.Tx, projectID string, selecti
 		)
 		SELECT i.id,p.key||'-'||i.number,i.number,i.title,i.description,i.type,i.priority,
 			i.column_id,i.position_version,i.done_at,i.created_at,i.updated_at,i.body_version,i.flagged,
+			CASE WHEN i.type='subtask' THEN par.sprint_id ELSE i.sprint_id END,
 			to_char(i.start_date,'YYYY-MM-DD'),to_char(i.due_date,'YYYY-MM-DD'),i.points,
 			r.id,r.name,coalesce(a.id::text,''),coalesce(a.name,''),coalesce(rel.id::text,''),coalesce(rel.name,''),
 			CASE WHEN par.id IS NOT NULL THEN jsonb_build_object(
@@ -161,7 +164,7 @@ func projectIssues(ctx context.Context, tx *change.Tx, projectID string, selecti
 		var a api.Person
 		var rel api.Release
 		err := row.Scan(&i.Id, &i.Key, &i.Number, &i.Title, &i.Description, &i.Type, &i.Priority, &i.ColumnId,
-			&i.PositionVersion, &i.DoneAt, &i.CreatedAt, &i.UpdatedAt, &i.BodyVersion, &i.Flagged,
+			&i.PositionVersion, &i.DoneAt, &i.CreatedAt, &i.UpdatedAt, &i.BodyVersion, &i.Flagged, &i.SprintId,
 			&i.StartDate, &i.DueDate, &i.Points, &i.Reporter.Id, &i.Reporter.Name, &a.Id, &a.Name, &rel.Id, &rel.Name,
 			&i.Parent, &i.Labels, &i.ChildCount, &i.ChildDone, &i.Body)
 		if a.Id != "" {
