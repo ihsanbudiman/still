@@ -216,3 +216,7 @@ The focused WebKit recheck of `f1180c6` passed 8 of 8, including browser Back du
 The focused WebKit recheck of `44891ff` passed 9 of 9. UI review then found that going to Full view and returning via Back remounted the report without its opener. Two Chromium tests reproduced this. `4395bd4` stores the opening issue and event number in router state as well as the URL. Both reports now restore focus through Back, Close, Forward and Escape. Chromium passed 39 of 39 with Board and issue-panel coverage. WebKit passed all 11 focused recovery tests. Both isolated stacks were removed.
 
 **Gate result** · Both independent code reviews and independent QA passed. The backend passed on `0ff26e8`, with no later server changes. The UI and final QA passed on `4395bd4`. For a removed opener, focus can fall back to the first surviving link or selected tab. Preferring a nearby link on long reports remains a non-blocking improvement.
+
+## M6
+
+The [collaboration plan](m6.md) records decisions on private project content, document versions, viewer discussions, upload lifetimes, in-app notifications and acceptance checks.
