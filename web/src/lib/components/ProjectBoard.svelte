@@ -68,8 +68,37 @@
       return result;
     }
   }));
+  // The directory and the cards are independent snapshots. A newer directory
+  // can invalidate the saved view even if the cards request fails. Do not
+  // carry old cards, scope labels or creation defaults into a changed view.
+  const directoryCurrent = $derived(
+    needsBoard &&
+      query.data &&
+      options.data &&
+      options.data.project.revision >= query.data.project.revision
+  );
+  const selection = $derived(options.data?.boards.find((b) => b.id === selectedId));
+  const changed = $derived(
+    directoryCurrent &&
+      selection &&
+      query.data &&
+      options.data &&
+      (selection.version !== query.data.version ||
+        selection.scopeAvailable !== query.data.scopeAvailable ||
+        selection.scopeLabel !== query.data.scopeLabel ||
+        options.data.workflowVersion !== query.data.workflowVersion ||
+        (query.isError &&
+          selection.scope.kind !== 'all' &&
+          options.data.project.revision > query.data.project.revision))
+  );
   const board = $derived.by((): Board | undefined => {
-    if (needsBoard && query.data) return query.data;
+    if (needsBoard && query.data) {
+      if (changed && selection && options.data) {
+        const { project, columns, people, workflowVersion } = options.data;
+        return { ...selection, project, columns, people, workflowVersion, cards: [] };
+      }
+      return query.data;
+    }
     if (view === 'board' || !options.data) return;
     const { project, columns, people, boards, workflowVersion } = options.data;
     const summary = boards.find((b) => b.id === defaultBoardId && b.isDefault);
@@ -155,6 +184,18 @@
   {:else}
     <Notice message={failure(blockingError)} retry={refresh} home signOut={session.signOut} />
   {/if}
+{:else if directoryCurrent && !selection}
+  <Notice
+    message="This board is unavailable in this project."
+    retry={refresh}
+    home={viewPath(projectKey, 'board')}
+  />
+{:else if changed && selection?.scopeAvailable && !query.isFetching && !options.isFetching}
+  <Notice
+    message="The board changed. Refresh to load its current cards."
+    retry={refresh}
+    home={boardId && boardId !== defaultBoardId ? viewPath(projectKey, 'board') : false}
+  />
 {:else if options.data && board}
   {#snippet warning()}
     <RefreshWarning
@@ -171,7 +212,7 @@
     {newProject}
     {board}
     options={options.data}
-    boardReady={needsBoard && !!query.data}
+    boardReady={needsBoard && !!query.data && !changed}
     {confirmed}
     {refresh}
     refreshWarning={(needsBoard && query.isError) || options.isError ? warning : undefined}

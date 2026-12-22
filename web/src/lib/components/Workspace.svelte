@@ -4,7 +4,7 @@
   import { goto } from '$app/navigation';
   import { Plus } from '@lucide/svelte';
   import { listProjects, type Project } from '$lib/api/client';
-  import { viewPath, type View } from '$lib/state/navigation';
+  import { validBoardId, viewPath, type View } from '$lib/state/navigation';
   import { failure, retryable } from '$lib/state/requests';
   import RefreshWarning from './RefreshWarning.svelte';
   import { lastProject, useSession } from '$lib/state/session';
@@ -54,6 +54,11 @@
   <Notice message={failure(list.error)} retry={() => list.refetch()} signOut={session.signOut} />
 {:else if list.isPending}
   <Notice message="Loading projects…" />
+{:else if project && boardId !== undefined && !validBoardId(boardId)}
+  <Notice
+    message="This board is unavailable in this project."
+    home={viewPath(project.key, 'board')}
+  />
 {:else if project}
   {#key project.id + '/' + (boardId ?? project.defaultBoardId)}
     <ProjectBoard
