@@ -142,7 +142,7 @@ func (q *Queries) GrantProject(ctx context.Context, arg GrantProjectParams) erro
 const issueProject = `-- name: IssueProject :one
 SELECT p.id
 FROM projects p JOIN issues i ON i.project_id = p.id
-WHERE p.workspace_id = $1 AND i.id = $2
+WHERE p.workspace_id = $1 AND i.id = $2 AND i.deleted_at IS NULL
 `
 
 type IssueProjectParams struct {
@@ -150,8 +150,8 @@ type IssueProjectParams struct {
 	ID          string `json:"id"`
 }
 
-// Only resolve the immutable issue/project relationship here. Read the
-// actual issue state in a fresh statement once the project lock is held.
+// Exclude removed resources during lookup. Recheck the live issue in
+// a fresh statement once the project lock is held.
 func (q *Queries) IssueProject(ctx context.Context, arg IssueProjectParams) (string, error) {
 	row := q.db.QueryRow(ctx, issueProject, arg.WorkspaceID, arg.ID)
 	var id string

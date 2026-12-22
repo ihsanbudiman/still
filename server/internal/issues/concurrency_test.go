@@ -142,6 +142,10 @@ func TestStaleAnchors(t *testing.T) {
 	s.exec(t, "UPDATE issues SET deleted_at=now() WHERE id=$1", moved.Id)
 	try(in, 409)
 	expect(t, s.request(s.admin, "/projects/ST/issues/2", "", nil), 404)
+	viewer := s.person(t, s.admin.workspace, "viewer")
+	expect(t, s.request(viewer, movePath(a), "gone", api.MoveIssueInput{
+		ColumnId: b.Columns[0].Id, ExpectedPositionVersion: 2,
+	}), 404)
 	expect(t, s.request(s.admin, movePath(a), "away", api.MoveIssueInput{
 		ColumnId: b.Columns[2].Id, ExpectedPositionVersion: 1,
 	}), 404)
