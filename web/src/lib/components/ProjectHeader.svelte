@@ -21,7 +21,11 @@
     size="icon"
     aria-label="Toggle sidebar"
     aria-expanded={expanded}
-    onclick={toggle}
+    onclick={(event) => {
+      // WebKit does not focus a clicked button before the drawer takes focus.
+      event.currentTarget.focus({ preventScroll: true });
+      toggle();
+    }}
   >
     <PanelLeft />
   </Button>
