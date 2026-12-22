@@ -868,6 +868,113 @@ type CreateWorklogInput struct {
 	WorkedOn string `json:"workedOn"`
 }
 
+// CsvApplied defines model for CsvApplied.
+type CsvApplied struct {
+	Counts CsvCounts `json:"counts"`
+}
+
+// CsvApplyInput defines model for CsvApplyInput.
+type CsvApplyInput struct {
+	ExpectedRevision int64          `json:"expectedRevision"`
+	File             CsvImportInput `json:"file"`
+	PreviewId        string         `json:"previewId"`
+}
+
+// CsvColumn defines model for CsvColumn.
+type CsvColumn struct {
+	Example string `json:"example"`
+	Field   string `json:"field"`
+	Header  string `json:"header"`
+}
+
+// CsvCounts defines model for CsvCounts.
+type CsvCounts struct {
+	Epics   int `json:"epics"`
+	Issues  int `json:"issues"`
+	People  int `json:"people"`
+	Sprints int `json:"sprints"`
+}
+
+// CsvDiagnostic defines model for CsvDiagnostic.
+type CsvDiagnostic struct {
+	Column  string `json:"column"`
+	Level   string `json:"level"`
+	Message string `json:"message"`
+	Row     int    `json:"row"`
+}
+
+// CsvDownload defines model for CsvDownload.
+type CsvDownload struct {
+	Count    int    `json:"count"`
+	Csv      string `json:"csv"`
+	FileName string `json:"fileName"`
+}
+
+// CsvExportInput defines model for CsvExportInput.
+type CsvExportInput struct {
+	ExpectedRevision int64        `json:"expectedRevision"`
+	PreviewId        string       `json:"previewId"`
+	Selection        CsvSelection `json:"selection"`
+}
+
+// CsvExportPreview defines model for CsvExportPreview.
+type CsvExportPreview struct {
+	Count     int         `json:"count"`
+	PreviewId string      `json:"previewId"`
+	Revision  int64       `json:"revision"`
+	Sample    []CsvSample `json:"sample"`
+	Warnings  []string    `json:"warnings"`
+}
+
+// CsvField defines model for CsvField.
+type CsvField struct {
+	Field string `json:"field"`
+	Label string `json:"label"`
+}
+
+// CsvImportInput defines model for CsvImportInput.
+type CsvImportInput struct {
+	Csv      string      `json:"csv"`
+	Fields   []string    `json:"fields"`
+	Statuses []CsvStatus `json:"statuses"`
+}
+
+// CsvPreview defines model for CsvPreview.
+type CsvPreview struct {
+	Columns     []CsvColumn     `json:"columns"`
+	Counts      CsvCounts       `json:"counts"`
+	Diagnostics []CsvDiagnostic `json:"diagnostics"`
+	Errors      int             `json:"errors"`
+	Fields      []CsvField      `json:"fields"`
+	PreviewId   string          `json:"previewId"`
+	Revision    int64           `json:"revision"`
+	Sample      []CsvSample     `json:"sample"`
+	Statuses    []CsvStatus     `json:"statuses"`
+	Warnings    int             `json:"warnings"`
+}
+
+// CsvSample defines model for CsvSample.
+type CsvSample struct {
+	Key     string `json:"key"`
+	Parent  string `json:"parent"`
+	Status  string `json:"status"`
+	Summary string `json:"summary"`
+	Type    string `json:"type"`
+}
+
+// CsvSelection defines model for CsvSelection.
+type CsvSelection struct {
+	Filters *string   `json:"filters,omitempty"`
+	Ids     *[]string `json:"ids,omitempty"`
+	Scope   string    `json:"scope"`
+}
+
+// CsvStatus defines model for CsvStatus.
+type CsvStatus struct {
+	ColumnId string `json:"columnId"`
+	Status   string `json:"status"`
+}
+
 // DeleteBoardInput defines model for DeleteBoardInput.
 type DeleteBoardInput struct {
 	ExpectedVersion int64 `json:"expectedVersion"`
@@ -2081,6 +2188,12 @@ type DeleteColumnParams struct {
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
 
+// ApplyCsvParams defines parameters for ApplyCsv.
+type ApplyCsvParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
 // GetDocsParams defines parameters for GetDocs.
 type GetDocsParams struct {
 	Page  *int    `form:"page,omitempty" json:"page,omitempty"`
@@ -2376,6 +2489,18 @@ type UpdateColumnJSONRequestBody = UpdateColumnInput
 
 // DeleteColumnJSONRequestBody defines body for DeleteColumn for application/json ContentType.
 type DeleteColumnJSONRequestBody = DeleteColumnInput
+
+// ApplyCsvJSONRequestBody defines body for ApplyCsv for application/json ContentType.
+type ApplyCsvJSONRequestBody = CsvApplyInput
+
+// ExportCsvJSONRequestBody defines body for ExportCsv for application/json ContentType.
+type ExportCsvJSONRequestBody = CsvExportInput
+
+// PreviewCsvExportJSONRequestBody defines body for PreviewCsvExport for application/json ContentType.
+type PreviewCsvExportJSONRequestBody = CsvSelection
+
+// PreviewCsvJSONRequestBody defines body for PreviewCsv for application/json ContentType.
+type PreviewCsvJSONRequestBody = CsvImportInput
 
 // CreateDocJSONRequestBody defines body for CreateDoc for application/json ContentType.
 type CreateDocJSONRequestBody = CreateDocInput

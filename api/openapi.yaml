@@ -1814,6 +1814,79 @@ paths:
         '204':
           description: Success
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/csv/preview:
+    post:
+      operationId: previewCsv
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CsvImportInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CsvPreview' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/csv/apply:
+    post:
+      operationId: applyCsv
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CsvApplyInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CsvApplied' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/csv/export-preview:
+    post:
+      operationId: previewCsvExport
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CsvSelection' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CsvExportPreview' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/csv/export:
+    post:
+      operationId: exportCsv
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CsvExportInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CsvDownload' }
+        default: { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     session:
@@ -3115,3 +3188,124 @@ components:
         currentPassword: { type: string, writeOnly: true }
         password: { type: string, minLength: 12, maxLength: 1024, writeOnly: true }
         code: { type: string, writeOnly: true }
+    CsvStatus:
+      type: object
+      additionalProperties: false
+      required: [status, columnId]
+      properties:
+        status: { type: string }
+        columnId: { type: string }
+    CsvImportInput:
+      type: object
+      additionalProperties: false
+      required: [csv, fields, statuses]
+      properties:
+        csv: { type: string }
+        fields: { type: array, items: { type: string } }
+        statuses: { type: array, items: { $ref: '#/components/schemas/CsvStatus' } }
+    CsvApplyInput:
+      type: object
+      additionalProperties: false
+      required: [file, previewId, expectedRevision]
+      properties:
+        file: { $ref: '#/components/schemas/CsvImportInput' }
+        previewId: { type: string }
+        expectedRevision: { type: integer, format: int64 }
+    CsvField:
+      type: object
+      additionalProperties: false
+      required: [field, label]
+      properties:
+        field: { type: string }
+        label: { type: string }
+    CsvColumn:
+      type: object
+      additionalProperties: false
+      required: [header, example, field]
+      properties:
+        header: { type: string }
+        example: { type: string }
+        field: { type: string }
+    CsvDiagnostic:
+      type: object
+      additionalProperties: false
+      required: [row, column, message, level]
+      properties:
+        row: { type: integer }
+        column: { type: string }
+        message: { type: string }
+        level: { type: string }
+    CsvSample:
+      type: object
+      additionalProperties: false
+      required: [key, parent, type, summary, status]
+      properties:
+        key: { type: string }
+        parent: { type: string }
+        type: { type: string }
+        summary: { type: string }
+        status: { type: string }
+    CsvCounts:
+      type: object
+      additionalProperties: false
+      required: [issues, epics, people, sprints]
+      properties:
+        issues: { type: integer }
+        epics: { type: integer }
+        people: { type: integer }
+        sprints: { type: integer }
+    CsvPreview:
+      type: object
+      additionalProperties: false
+      required: [previewId, revision, columns, fields, statuses, sample, counts, diagnostics, errors, warnings]
+      properties:
+        previewId: { type: string }
+        revision: { type: integer, format: int64 }
+        columns: { type: array, items: { $ref: '#/components/schemas/CsvColumn' } }
+        fields: { type: array, items: { $ref: '#/components/schemas/CsvField' } }
+        statuses: { type: array, items: { $ref: '#/components/schemas/CsvStatus' } }
+        sample: { type: array, items: { $ref: '#/components/schemas/CsvSample' } }
+        counts: { $ref: '#/components/schemas/CsvCounts' }
+        diagnostics: { type: array, items: { $ref: '#/components/schemas/CsvDiagnostic' } }
+        errors: { type: integer }
+        warnings: { type: integer }
+    CsvApplied:
+      type: object
+      additionalProperties: false
+      required: [counts]
+      properties:
+        counts: { $ref: '#/components/schemas/CsvCounts' }
+    CsvSelection:
+      type: object
+      additionalProperties: false
+      required: [scope]
+      properties:
+        scope: { type: string }
+        ids: { type: array, items: { type: string } }
+        filters: { type: string }
+    CsvExportPreview:
+      type: object
+      additionalProperties: false
+      required: [count, revision, previewId, sample, warnings]
+      properties:
+        count: { type: integer }
+        revision: { type: integer, format: int64 }
+        previewId: { type: string }
+        sample: { type: array, items: { $ref: '#/components/schemas/CsvSample' } }
+        warnings: { type: array, items: { type: string } }
+    CsvExportInput:
+      type: object
+      additionalProperties: false
+      required: [selection, expectedRevision, previewId]
+      properties:
+        selection: { $ref: '#/components/schemas/CsvSelection' }
+        expectedRevision: { type: integer, format: int64 }
+        previewId: { type: string }
+    CsvDownload:
+      type: object
+      additionalProperties: false
+      required: [fileName, csv, count]
+      properties:
+        fileName: { type: string }
+        csv: { type: string }
+        count: { type: integer }

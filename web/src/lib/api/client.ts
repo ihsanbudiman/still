@@ -1171,3 +1171,60 @@ export function disableTotp(input: FactorProof, signal?: AbortSignal) {
 export function changePassword(input: ChangePasswordInput, signal?: AbortSignal) {
   return request<void>('/api/v1/me/password', { method: 'POST', data: input, signal });
 }
+
+export type CsvStatus = Schemas['CsvStatus'];
+export type CsvImportInput = Schemas['CsvImportInput'];
+export type CsvApplyInput = Schemas['CsvApplyInput'];
+export type CsvField = Schemas['CsvField'];
+export type CsvColumn = Schemas['CsvColumn'];
+export type CsvDiagnostic = Schemas['CsvDiagnostic'];
+export type CsvSample = Schemas['CsvSample'];
+export type CsvCounts = Schemas['CsvCounts'];
+export type CsvPreview = Schemas['CsvPreview'];
+export type CsvApplied = Schemas['CsvApplied'];
+export type CsvSelection = Schemas['CsvSelection'];
+export type CsvExportPreview = Schemas['CsvExportPreview'];
+export type CsvExportInput = Schemas['CsvExportInput'];
+export type CsvDownload = Schemas['CsvDownload'];
+
+export function previewCsv(key: string, input: CsvImportInput, signal?: AbortSignal) {
+  return request<CsvPreview>('/api/v1/projects/{key}/csv/preview', {
+    method: 'POST',
+    path: { key },
+    data: input,
+    signal
+  });
+}
+
+export function applyCsv(
+  key: string,
+  input: CsvApplyInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<CsvApplied>('/api/v1/projects/{key}/csv/apply', {
+    method: 'POST',
+    path: { key },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function previewCsvExport(key: string, input: CsvSelection, signal?: AbortSignal) {
+  return request<CsvExportPreview>('/api/v1/projects/{key}/csv/export-preview', {
+    method: 'POST',
+    path: { key },
+    data: input,
+    signal
+  });
+}
+
+export function exportCsv(key: string, input: CsvExportInput, signal?: AbortSignal) {
+  return request<CsvDownload>('/api/v1/projects/{key}/csv/export', {
+    method: 'POST',
+    path: { key },
+    data: input,
+    signal
+  });
+}

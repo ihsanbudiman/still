@@ -123,6 +123,18 @@ func TestCanonicalJSONNames(t *testing.T) {
 		body   string
 		accept bool
 	}{
+		{&api.CsvImportInput{}, `{"csv":"x","fields":[],"statuses":[]}`, true},
+		{&api.CsvImportInput{}, `{"csv":"x","fields":[]}`, false},
+		{&api.CsvApplyInput{}, `{"file":{"csv":"x","fields":[],"statuses":[]},"expectedRevision":0,"previewId":"q"}`, true},
+		{&api.CsvApplyInput{}, `{"file":{"csv":"x","fields":[],"statuses":[]},"previewId":"q"}`, false},
+		{&api.CsvApplyInput{}, `{"file":{"csv":"x","statuses":[]},"expectedRevision":0,"previewId":"q"}`, false},
+		{&api.CsvExportInput{}, `{"selection":{"scope":"all"},"previewId":"q"}`, false},
+		{&api.ProjectAccessInput{}, `{"userId":"user","expectedRevision":1}`, false},
+		{&api.ProjectAccessInput{}, `{"userId":"user","expectedRevision":1,"granted":false}`, true},
+		{&api.UpdateMemberInput{}, `{"role":"member","expectedVersion":1}`, false},
+		{&api.SignInPolicyInput{}, `{"expectedVersion":1,"passwordEnabled":true,"requireTotp":false}`, false},
+		{&api.SignInPolicyInput{}, `{"expectedVersion":1,"passwordEnabled":true,"requireTotp":false,"joinDomain":""}`, true},
+		{&api.HandoffInput{}, `{"kind":"reset","email":"x","tokenDigest":"digest"}`, false},
 		{&api.DeleteBoardInput{}, `{"expectedVersion":2}`, true},
 		{&api.DeleteBoardInput{}, `{"ExpectedVersion":2}`, false},
 		{&api.DeleteBoardInput{}, `{"expectedVersion":1,"expectedVersion":2}`, false},

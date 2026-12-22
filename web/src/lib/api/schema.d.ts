@@ -1447,6 +1447,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{key}/csv/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["previewCsv"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{key}/csv/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["applyCsv"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{key}/csv/export-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["previewCsvExport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{key}/csv/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["exportCsv"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2436,6 +2500,89 @@ export interface components {
             currentPassword: string;
             password: string;
             code?: string;
+        };
+        CsvStatus: {
+            status: string;
+            columnId: string;
+        };
+        CsvImportInput: {
+            csv: string;
+            fields: string[];
+            statuses: components["schemas"]["CsvStatus"][];
+        };
+        CsvApplyInput: {
+            file: components["schemas"]["CsvImportInput"];
+            previewId: string;
+            /** Format: int64 */
+            expectedRevision: number;
+        };
+        CsvField: {
+            field: string;
+            label: string;
+        };
+        CsvColumn: {
+            header: string;
+            example: string;
+            field: string;
+        };
+        CsvDiagnostic: {
+            row: number;
+            column: string;
+            message: string;
+            level: string;
+        };
+        CsvSample: {
+            key: string;
+            parent: string;
+            type: string;
+            summary: string;
+            status: string;
+        };
+        CsvCounts: {
+            issues: number;
+            epics: number;
+            people: number;
+            sprints: number;
+        };
+        CsvPreview: {
+            previewId: string;
+            /** Format: int64 */
+            revision: number;
+            columns: components["schemas"]["CsvColumn"][];
+            fields: components["schemas"]["CsvField"][];
+            statuses: components["schemas"]["CsvStatus"][];
+            sample: components["schemas"]["CsvSample"][];
+            counts: components["schemas"]["CsvCounts"];
+            diagnostics: components["schemas"]["CsvDiagnostic"][];
+            errors: number;
+            warnings: number;
+        };
+        CsvApplied: {
+            counts: components["schemas"]["CsvCounts"];
+        };
+        CsvSelection: {
+            scope: string;
+            ids?: string[];
+            filters?: string;
+        };
+        CsvExportPreview: {
+            count: number;
+            /** Format: int64 */
+            revision: number;
+            previewId: string;
+            sample: components["schemas"]["CsvSample"][];
+            warnings: string[];
+        };
+        CsvExportInput: {
+            selection: components["schemas"]["CsvSelection"];
+            /** Format: int64 */
+            expectedRevision: number;
+            previewId: string;
+        };
+        CsvDownload: {
+            fileName: string;
+            csv: string;
+            count: number;
         };
     };
     responses: {
@@ -5434,6 +5581,117 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    previewCsv: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CsvImportInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CsvPreview"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    applyCsv: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CsvApplyInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CsvApplied"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    previewCsvExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CsvSelection"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CsvExportPreview"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    exportCsv: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CsvExportInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CsvDownload"];
+                };
             };
             default: components["responses"]["Error"];
         };

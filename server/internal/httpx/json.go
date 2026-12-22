@@ -39,6 +39,9 @@ func Decode(w http.ResponseWriter, r *http.Request, dst any, nullable ...string)
 	}
 	limit := int64(256 << 10)
 	switch dst.(type) {
+	case *api.CsvImportInput, *api.CsvApplyInput:
+		// Allow a 5 MiB file including JSON escaping and field mappings.
+		limit = 12 << 20
 	case *api.CreateIssueInput, *api.SaveBodyInput, *api.CreateCommentInput, *api.EditCommentInput:
 		// Short paragraphs can expand a valid 20k description or 10k
 		// comment into hundreds of KiB of Tiptap nodes.
@@ -160,6 +163,13 @@ func requiredFields(body []byte, dst any) bool {
 		return true
 	}
 	switch in := dst.(type) {
+	case *api.CsvImportInput:
+		return in.Csv != "" && in.Fields != nil && in.Statuses != nil
+	case *api.CsvApplyInput:
+		return in.File.Csv != "" && in.File.Fields != nil && in.File.Statuses != nil &&
+			in.PreviewId != "" && has("expectedRevision")
+	case *api.CsvExportInput:
+		return in.Selection.Scope != "" && in.PreviewId != "" && has("expectedRevision")
 	case *api.UpdateMemberInput:
 		return has("expectedVersion", "active", "role")
 	case *api.SignInPolicyInput:
