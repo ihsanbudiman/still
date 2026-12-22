@@ -1,0 +1,272 @@
+# Still — implementation plan and tracker
+
+**Status:** Planning reviewed; implementation has not started.  
+**Next step:** Resolve the three design blockers below before starting M0/M1.  
+**Product reference:** [Interactive Still mockup](mockups/list-view.html). Warung POS is a fictional project inside Still, not the application to build.
+
+- [Milestones and acceptance tests](#milestones-and-acceptance-tests)
+- [Open decisions](#open-decisions)
+- [Architecture and API](#architecture-and-api)
+- [Data and consistency rules](#data-and-consistency-rules)
+- [Sprint reporting specification](#sprint-reporting-specification)
+- [Review checklist](#review-checklist)
+
+## How to track progress
+
+Use the milestone table for status and the checkboxes for work. Assign an owner when work starts. Change status to `In progress`, `Blocked`, `In review` or `Done`. Mark a milestone done only when its acceptance tests pass and the evidence column links to the change and test results. Record product decisions in the decision table rather than silently treating proposals as requirements.
+
+| ID | Deliverable | Depends on | Status | Owner / evidence |
+|---|---|---|---|---|
+| M0 | Foundation and design system | Design gates | Not started | — |
+| M1 | Sign in, create a project and move a card | M0 | Not started | — |
+| M2 | Issues, All issues and My work | M1 | Not started | — |
+| M3 | Boards and workflows | M2 | Not started | — |
+| M4 | Backlog, sprints and history capture | M3 | Not started | — |
+| M5 | Burndown and Timeline | M4 | Not started | — |
+| M6 | Collaboration, Docs and Inbox | M2; can run alongside M3–M5 | Not started | — |
+| M7 | Administration, CSV and release readiness | M5, M6 | Not started | — |
+| M8 | GitHub integration | M7 | Not started | — |
+| M9 | Jira Cloud and Confluence transfers | M7; independent of M8 | Not started | — |
+
+## Design gates
+
+Neon's verdict on the original plan was **revise before implementation**. The proposed corrections are incorporated below. Planning a correction does not mean it has been approved, built or tested.
+
+- [ ] **P0-1 — Access:** Decide workspace scope, project visibility and lead privileges (D3, D6). Write down expected permissions for each role, including project denial, imports, moderation and attachments.
+- [ ] **P0-2 — Dependencies:** Confirm M0 uses static fixtures only, M1 provisions access tables before protected endpoints, and M4 connects every earlier write path to sprint history before activating sprints.
+- [ ] **P0-3 — Retries and moves:** Agree on the mutation contract, retry key scope, project-wide rank and stale-anchor behavior. Include dropped-response and concurrent-move tests in M1.
+
+## Product scope
+
+### Confirmed behavior
+
+- **Board** is the first and default project view. Tabs: **Board → Backlog → All issues → Timeline → Burndown**.
+- **My work** opens Board, filtered to open issues assigned to the signed-in user. It must not navigate to All issues. Sprint scope and badge semantics remain open in D1.
+- **Burndown** is a Jira-style sprint report with a sprint selector, story points or issue count, remaining work versus guideline, non-working days, summary metrics and linked change history.
+- Preserve the mockup's compact visual language, light and dark themes, responsive layout, issue panel and keyboard interactions.
+- Use **SvelteKit, shadcn-svelte, Go, PostgreSQL and a Redis-compatible key/value cache**. The specific cache and supporting libraries below are recommendations.
+
+### Proposed release boundaries
+
+- **Release 1 (M0–M7):** A usable issue tracker with projects, workflows, sprints, reporting, collaboration, Docs, administration and Jira-compatible CSV transfer.
+- **Release 2 (M8–M9):** Live GitHub, Jira Cloud and Confluence integrations, subject to D7. External registrations and credentials are separate prerequisites.
+- **Later:** Workspace switching, custom-field administration and Slack. These are placeholders in the mockup. Minimal project creation is required in M1 even though the prototype only shows a notice.
+- **Test fixtures only:** Demo people, projects, dates, seeded sprint events and integration activity. Do not ship fake progress, demo PR actions, mock saves or a hard-coded timeline window.
+
+## Milestones and acceptance tests
+
+### M0 — Foundation and design system
+
+- [ ] Set up `web/`, `server/`, `api/`, local Compose, CI, migrations and generated API types. Keep the mockup as a reference, not production source.
+- [ ] Build the SvelteKit shell against static fixtures. Map shadcn-svelte and Tailwind tokens to the mockup's OKLCH colors. Self-host Geist; preserve the 13px base text, 240px sidebar, 470px issue panel and container breakpoints.
+- [ ] Implement sidebar, breadcrumbs, tab order, Create, command palette, theme switch, shortcuts and responsive navigation.
+- [ ] **Accept:** One documented command starts the local shell and dependencies without domain seed tables. CI checks build, types, formatting and generated API drift. Compare the shell at 1440, 1024, 760 and 390px in both themes.
+
+### M1 — First working slice: sign in and move a card
+
+1. [ ] Migrate workspace, user, membership, role permissions, session, project, project access, column, board, issue, history and idempotency tables. Add scoped constraints, indexes and a synthetic seed after migrations.
+2. [ ] Implement admin bootstrap, password login/logout, workspace-bound sessions and a shared authorization check. Create a project with a key, name, lead, default board and four initial columns.
+3. [ ] Implement create, list, issue-by-key lookup and move APIs. Make numbering, order, history, retry handling and project revision transactional.
+4. [ ] Connect Board, Create, card details, drag and drop, keyboard-accessible **Move to**, and optimistic rollback. Support direct links and browser refresh.
+5. [ ] **Accept:** Sign in, create a project and two cards, move one to In progress, reload and verify status and order. `/` and `/p/{key}` open Board. A failed move restores the original placement and shows an error.
+6. [ ] **Accept:** Viewer read-only mutations return 403; hidden and cross-workspace resources return 404. Fifty concurrent successful creates allocate 50 distinct consecutive issue numbers. Replaying a committed request creates no duplicate rows or history. A stale move anchor produces a recoverable conflict.
+
+### M2 — Issues, All issues and My work
+
+- [ ] Implement epic → story/task/bug → sub-task hierarchy, title, description, status, priority, dates, points, labels, releases, reporter, assignee, flags, comments and history. Sprint UI arrives in M4; files, links, time and watchers in M6.
+- [ ] Build the issue panel and full-page view, inline editing, duplicate, soft delete and undo. Validate rich text on the server; preserve local drafts on conflicts.
+- [ ] Build tree and grouped views, sorting, display options, search, preset views, assignee shortcuts, filter chips, multi-select, atomic bulk edits and read-only JQL text. Paginate trees by root with complete descendants.
+- [ ] Route My work to the default project board with symbolic `assignee=me&status=open` filters. Finalize sprint and badge behavior in D1 and verify again in M4.
+- [ ] **Accept:** From every project tab, My work opens Board with the expected cards. Two edits to different fields both succeed; stale edits to the same field return 409. Undo restores only the affected deletion batch. A failed bulk edit changes nothing.
+
+### M3 — Boards and workflows
+
+- [ ] Support multiple sprint and flow boards, board scope filters, row grouping by epic or assignee, ranking, contextual actions and column creation, rename, reorder, category, WIP limit and deletion.
+- [ ] Preserve at least one done and one non-done column. Require a destination when deleting a populated column, including references from soft-deleted issues.
+- [ ] Compute WIP counts before personal filters, within board scope. Warn rather than block. Use `done_at`, not last edit time, if D9 limits completed cards.
+- [ ] **Accept:** Keyboard and touch alternatives exist for drag operations. Filtered views cannot hide a WIP warning. Concurrent moves never duplicate ranks. Deletion and restoration leave no invalid references.
+
+### M4 — Backlog, sprints and event capture
+
+- [ ] Add sprint tables, membership, baseline, event history and the one-active-sprint constraint. Implement backlog ranking, sprint creation, planning, schedule, start, completion, carry-over and planned-sprint deletion.
+- [ ] Connect all existing issue writes to the same event logic: create, duplicate, move, edit, bulk change, delete, restore, column recategorization and column deletion with reassignment. Require future import and automation paths to use it too.
+- [ ] Freeze the completed report before carrying unfinished work to the backlog or a planned sprint. Return reopened work to the backlog if its former sprint is closed.
+- [ ] **Accept:** Exactly one of two concurrent starts succeeds. A move racing completion lands wholly before or after close. Verify issue history, sprint events and revision for every write path. Restoring a deleted open issue after sprint completion cannot change the closed report.
+
+### M5 — Burndown and Timeline
+
+- [ ] Implement the [sprint reporting specification](#sprint-reporting-specification) in Go. Render the chart in SVG with pointer and keyboard inspection, summary metrics, date labels and linked events. Handle planned, empty, untracked and completed sprints.
+- [ ] Build Timeline with epic and issue bars, sprint rows, a today marker and a date range derived from project data. Bars are read-only in the mockup.
+- [ ] Add Valkey for shared project configuration and computed reports, with timeouts, failure metrics and PostgreSQL fallback.
+- [ ] **Accept:** Both golden fixtures below match. Test compound edits, weekends, one-day sprints, overdue and early completion, timezone boundaries and daylight saving. Closing stops actuals at completion. Subsequent changes cannot rewrite history. Cache on, off and interrupted return identical data.
+
+### M6 — Collaboration, Docs and Inbox
+
+- [ ] Add threaded comments, reactions, mentions, watchers, worklogs, issue and document links, attachments, notifications and Inbox. Authorize the target of every link and download.
+- [ ] Implement document tree, templates, rich editor, tables, slash commands, issue chips, version history, restore, page comments and inline discussions.
+- [ ] Keep inline comment anchors separate from editable document content. Accept a quote, range/context and comment body, not a replacement document from a viewer. Re-anchor or mark unresolved positions after edits.
+- [ ] Store uploaded and pasted images as private blobs, not inline data URLs. Validate size and type; serve non-raster content safely. Keep blob I/O outside project write locks.
+- [ ] **Accept:** A viewer can comment without changing text, moving another person's highlight or invalidating an editor's content version. Restore creates a new document version. Unauthorized users cannot fetch files. Retried comments and worklogs are not duplicated.
+
+### M7 — Administration, transfers and launch
+
+- [ ] Implement workspace settings, people, invitations, roles, project details/access, audit log, reset and sign-in policies. Add Google sign-in, TOTP and company-domain joining if enabled. Protect the last admin and last usable sign-in method.
+- [ ] Implement Jira CSV preview, validation, collision policy (D8), transactional application and export. Parse before taking write locks. Preserve parent relationships, keys, sprints and points; escape spreadsheet formulas on export.
+- [ ] **Accept:** Test every endpoint against the permission matrix. Failed imports roll back, new issue numbers exceed imported ones, and historical sprints without events show **No burndown history**.
+- [ ] **Release gate:** Run accessibility, visual, concurrency and load tests; verify migrations, monitoring and a restore of both PostgreSQL and blobs. Record results before launch.
+
+### M8 — GitHub integration
+
+- [ ] Implement GitHub App repository mapping, branches, PRs, checks and configurable status rules. Explain the actual GitHub permission scope and restrict writes to approved operations.
+- [ ] **Accept:** Verify signatures, deduplicate deliveries, ignore disabled rules and prevent a branch event from moving already-started work backwards. Automated changes follow the same history rules as manual changes.
+
+### M9 — Jira Cloud and Confluence transfers
+
+- [ ] Implement background import/export jobs with mapping, preview, progress, resumable checkpoints and a skipped-item report.
+- [ ] **Accept:** Restarting an interrupted transfer cannot duplicate entities. Verify links, permissions and unsupported-content reporting with isolated fixtures before any authorized live integration test.
+
+## Open decisions
+
+These are **recommendations, not approvals**. Replace `Open` with the decision and date when confirmed.
+
+| ID | Decision | Recommended starting point | Needed by | Resolution |
+|---|---|---|---|---|
+| D1 | My work sprint scope and badge | Default unfiltered board of the current/last project, `sprint=all`, including backlog. Count only matching board cards, excluding epics and sub-tasks. The mockup currently keeps the selected sprint and counts more than it shows. | M2; retest M4 | Open |
+| D2 | Independent sprint assignments | Epics have none; sub-tasks inherit the parent's sprint. Neither contributes directly to reports. | M2 | Open |
+| D3 | Project visibility and lead authority | Support workspace-visible and private projects. Use a single lead assignment. Do not silently grant delete or settings rights beyond the role policy. | Before M1 | Open |
+| D4 | New labels and releases | Provide a permission-checked Create action in the picker. | M2 | Open |
+| D5 | Hosting, blob storage and email | One container host, S3-compatible storage and SMTP. Confirm upload limit; 25 MB is proposed. | M6 | Open |
+| D6 | Workspace model | One workspace per deployment initially. Bind sessions to a workspace and scope all lookups now. No workspace switcher in Release 1. | Before M1 | Open |
+| D7 | Release boundary | Defer live GitHub, Jira Cloud and Confluence integrations to Release 2. Keep CSV in Release 1. | Before release planning | Open |
+| D8 | CSV key collisions | Reject duplicates during preview; do not overwrite or silently renumber existing issues. | M7 | Open |
+| D9 | Completed cards on flow boards | Preserve existing visibility unless a retention window is approved. Opus proposed the most recent 14 days. | M3 | Open |
+
+## Architecture and API
+
+**Proposed architecture:** A modular Go monolith serves a static SvelteKit SPA and `/api/v1` on one HTTPS origin. No second production web runtime is required. Use a navigation fallback for app routes, never for API or missing asset requests.
+
+| Layer | Proposed implementation |
+|---|---|
+| Web | SvelteKit, TypeScript, `adapter-static`, shadcn-svelte, Tailwind CSS, TanStack Query, Tiptap |
+| API | Go `net/http`, OpenAPI contract generating Go types and a TypeScript client |
+| Persistence | PostgreSQL, `pgx`, `sqlc`, `goose` migrations |
+| Cache | Valkey via Redis protocol and `go-redis`; optional at runtime |
+| Background work | PostgreSQL jobs claimed with `FOR UPDATE SKIP LOCKED`, bounded retries and idempotent handlers |
+| Files | Private S3-compatible storage with authorization on download |
+| Local development | Docker Compose for app, PostgreSQL and Valkey |
+
+```text
+api/openapi.yaml
+server/cmd/still/                 serve, migrate, seed, bootstrap
+server/internal/                  auth, access, issues, boards, sprints, reports,
+                                  docs, notifications, files, jobs, integrations
+server/db/{migrations,queries}/
+web/src/lib/{api,components,features,state,styles}/
+web/src/routes/
+web/tests/
+mockups/list-view.html            approved visual and interaction reference
+compose.yaml
+```
+
+### Browser routes and state
+
+- `/` opens the last accessible project's Board or project onboarding. `/p/[key]` opens Board. Under that project: `/board/[[boardId]]`, `/backlog`, `/issues`, `/timeline`, `/burndown`, `/settings/[section]`.
+- `/issue/[key]`, `/docs/[id]`, `/inbox`, `/admin/[section]`, `/login`, `/invite/[token]`, `/reset/[token]` support direct navigation.
+- Put filters, sprint, report unit and open issue in the URL. Use symbolic `me` and `open`, not names of people or columns. Keep personal display preferences local and remember the last accessible project per user.
+- Refetch after changes and on window focus. Roll back failed optimistic moves. Start without WebSockets; add real-time delivery only if needed.
+
+### First API contracts
+
+All paths below are relative to `/api/v1`. Errors use `{code, message, fields?, current?}`. Scope every resource lookup to the authorized workspace and project.
+
+```text
+POST   /auth/login, /auth/logout                         GET /me
+POST   /projects                                         GET /projects/{key}
+GET    /projects/{key}/issues                            POST /projects/{key}/issues
+GET    /projects/{key}/issues/{number}                   GET /boards/{id}/cards
+PATCH  /issues/{id}                                      PUT /issues/{id}/body
+POST   /issues/{id}/move                                 POST /projects/{key}/issues/bulk
+DELETE /issues/{id}                                      POST /delete-batches/{id}/restore
+POST   /columns/{id}/delete                              POST /projects/{key}/sprints
+POST   /sprints/{id}/start                               POST /sprints/{id}/complete
+GET    /sprints/{id}/burndown?unit=points|issues         GET /search?q=...
+POST   /docs/{id}/inline-comments
+```
+
+## Data and consistency rules
+
+### Core records
+
+- **Identity:** `workspaces`, `users`, `memberships`, `role_permissions`, `sessions`, `invites`, `project_access`. Store hashed session tokens, workspace ID, user ID and expiry. Scope invitations and project membership to the same workspace.
+- **Projects:** `projects` with unique `(workspace_id, key)`, `next_issue_no`, `revision`, visibility and color. `columns` with category, position, color and optional WIP limit. `boards` with kind and scope. Labels and releases are project-scoped.
+- **Issues:** Unique `(project_id, number)`, parent, type, title, rich body JSON and version, column, priority, assignee, reporter, sprint, nonnegative points, dates, rank, `done_at`, `deleted_at` and deletion batch. Use composite foreign keys to prevent cross-project references; add matching `UNIQUE(project_id, id)` constraints on referenced tables. Index live issues by sprint/rank, column/rank and assignee.
+- **History:** Append-only `issue_history`, `sprint_baseline`, `sprint_events` and `audit_log`. Store actor, timestamp, source and before/after values. Preserve issue keys and historical labels independently of live issue records.
+- **Sprints:** `sprints` with state, dates, timezone, non-working days, `started_at`, `baseline_at`, `completed_at`, event sequence and `tracked|untracked` mode. Enforce one active sprint per project with a partial unique index.
+- **Collaboration:** `docs`, `doc_versions`, `doc_issue_refs`, `comments`, `comment_anchors`, `reactions`, `attachments`, `issue_links`, `issue_watchers`, `worklogs`, `notifications`. Track rich comment bodies, edit and deletion timestamps.
+- **Reliability:** `idempotency_keys` and `jobs` live in PostgreSQL, not in the cache.
+
+### Authorization and security
+
+- Check membership and resource permissions on every request, including search, exports, issue links and downloads. Hidden resources return 404; a known resource with a forbidden action returns 403.
+- Proposed baseline: admins manage the workspace; members edit issues, comment, manage sprints and export; viewers read and comment. Private projects require an explicit grant. Document effective lead, import, delete, moderation and settings permissions before M1.
+- Use Argon2id passwords, hashed opaque sessions in `HttpOnly; Secure; SameSite=Lax` cookies, origin checks for mutations, single-use expiring recovery tokens and rate limits. Do not log secrets, issue bodies or comments.
+- Validate Tiptap nodes, marks, links and attachment references server-side. Use a restrictive CSP. Enforce upload limits and type checks; use random object keys, `nosniff` and attachment disposition for unsafe inline formats.
+
+### Writes, ordering and retries
+
+1. Authenticate, authorize and validate the request. Use an `Idempotency-Key` for retryable writes. Scope keys by workspace and user, and hash the method, target and payload. Recheck access before returning a stored result. A reused key with a different request returns 409.
+2. For project writes, acquire the project row with `FOR NO KEY UPDATE` before reading mutable state. Verify expected values and anchors under the lock. Do not perform remote calls, file transfers or CSV parsing inside it.
+3. Use gapped integer ranks in a project-wide order. Renumber under lock when needed. If an anchor moved out of the target container or disappeared, return 409 and refetch instead of silently placing the card elsewhere.
+4. Scalar edits carry the previously seen value; rich text carries a body version. Use add/remove operations for labels and watchers. Bulk edits are atomic, initially capped at 200 issues.
+5. Commit the mutation, history, sprint events, notifications, queued work, revision increment and retry result together. A replay after a lost response returns the original result without repeating side effects. Never return a record solely because a submitted UUID already exists.
+6. Preserve references for soft-deleted records when removing columns or planned sprints. Restore a deletion batch into valid columns; unfinished work from closed sprints returns to the backlog.
+
+### Cache and operations
+
+- Cache only caller-independent configuration and reports. Check access in PostgreSQL first. Compute permissions separately. Never use Valkey as the source of sessions, permissions, history or jobs.
+- Example key: `still:v1:p:{project}:r:{revision}:burn:{sprint}:{unit}:{sprint-local-date}`. Use a 10-minute TTL. On a miss, read the revision and report inputs from one consistent database snapshot. A write advances the revision.
+- Start with a 50 ms cache timeout and a circuit breaker. Fail over to PostgreSQL. `/healthz` checks the process; `/readyz` checks PostgreSQL and schema compatibility, not Valkey.
+- Track request latency, errors, cache failures, job backlog and lock waits. Run migrations separately from deploys. Back up PostgreSQL with point-in-time recovery and back up blobs; rehearse restoration.
+- Proposed load targets at 10,000 issues/project: p95 reads under 200 ms, writes under 300 ms, uncached burndown under 300 ms. Validate under a documented workload, including a cache outage.
+
+## Sprint reporting specification
+
+**Scope:** Count non-deleted stories, tasks and bugs. Never double-count epics or sub-tasks. Done is a column category, not a status name. Save the sprint timezone and working calendar; use local calendar dates for daily buckets.
+
+1. **Start:** Snapshot issue membership, points and done state. Effective baseline time is the later of the start action and local midnight on the scheduled start date. Fold earlier scheduled changes into the baseline. Lock the start date once effective; do not backdate changes across recorded history.
+2. **Track:** Give events a unique `(sprint_id, seq)` and timestamp after locking. For compound edits, removal uses the full old state and addition the full new state. For retained items apply estimate changes before done-state changes. Keep edit and undo as separate events.
+3. **Close:** Capture the completion timestamp and stop accepting events before moving open issues. Carry-over must not look like scope removal. Completed reports must never depend on today's issue status or keep advancing with the current date.
+4. **Calculate:** One pure Go function returns `totals`, `days[]` and `events[]`. Weight is points (missing = 0) or one issue. Absent items have zero weight. Open weight is zero when done. Starting scope is baseline weight; scope change is the sum of weight deltas; remaining is initial open weight plus open-weight deltas; completed is final scope minus remaining.
+5. **Draw:** Plot daily closing remaining as a step line. The guideline starts at initial remaining and declines on working days after day one, staying flat on weekends. If no working days exist, use calendar days. Handle a single-day sprint explicitly. Show the planned end and extend for overruns; stop actuals at today or completion, whichever applies.
+6. **Explain:** Show linked changes with running remaining. Use saved keys and titles when issues are deleted. Prefer the active sprint, then the most recently completed one. Distinguish no issues, not started and missing imported history.
+
+### Golden fixture — Sprint 24
+
+Synthetic dates: 14–25 December 2026, evaluated on 22 December. The story-point guideline on 22 December is **12**.
+
+| Unit | Starting scope | Scope change | Completed | Remaining | Daily remaining, 14–22 Dec |
+|---|---:|---:|---:|---:|---|
+| Story points | 36 | +1 | 6 | 31 | 36, 31, 34, 33, 28, 28, 28, 29, 31 |
+| Issues | 9 | +2 | 2 | 9 | 9, 8, 9, 8, 7, 7, 7, 8, 9 |
+
+Test both fixtures and generate random event sequences. After each mutation, the computed remaining work must equal a direct recount at the same point in time.
+
+## Review checklist
+
+Close these findings with implementation and test evidence, not just a design decision. IDs correspond to the independent review.
+
+- [ ] **P0-1 · M1:** Workspace-bound access, private projects, one lead authority and permissions tested across users and workspaces.
+- [ ] **P0-2 · M0–M4:** Fixtures and migrations ordered correctly; no early UI depends on later tables; every eligible write emits the required events.
+- [ ] **P0-3 · M1 onward:** Scoped retry handling and stale anchors tested. Extend replay coverage to completion, comments and worklogs as they land.
+- [ ] **P1-1 · M2–M4:** Delete, column reassignment, sprint close and restore preserve references and frozen reports.
+- [ ] **P1-2 · M4–M7:** Compound events, scheduled-date changes and untracked imports have explicit tests.
+- [ ] **P1-3 · M6:** Viewer comments cannot change document content or other anchors. Concurrent editor saves remain valid.
+- [ ] **P1-4 · M1–M7:** Scoped issue lookup, completion timestamps, constraints, cache isolation, outage fallback and private media handling verified.
+- [ ] **P2-1 · M2/M4:** My work and its badge follow D1 across scoped boards, backlog items, epics, sub-tasks and multiple projects.
+- [ ] **P2-2 · M2–M7:** Tree pagination, unfiltered WIP counts, preset filters, last project, document-link authorization and CSV collisions tested.
+
+## Source notes
+
+- [Plan Still from the approved interactive mockup](t3-thread://v2/564c89be-c729-4bf8-bd82-df7e5d53a45a/thread:delegated-task:command%3Amcp%3A06e318ee-c94d-41b0-ae3f-055f021b32e8%3Adelegate-task%3A90d467f6-685b-4046-b301-8d8d70cb0354) — Claude Opus 5.6.
+- [Review the Still implementation plan](t3-thread://v2/564c89be-c729-4bf8-bd82-df7e5d53a45a/thread:delegated-task:command%3Amcp%3A06e318ee-c94d-41b0-ae3f-055f021b32e8%3Adelegate-task%3A2e9d800d-1737-4c18-bbd8-70464234ee15) — Gemini Neon High.
+- [Mockup](mockups/list-view.html) — navigation: `TABS`, `route`, `ACT.mine`; work views: `board`, `backlog`, `timeline`; sprint reporting: `burnScope`, `burnReport`, `burnPlot`, `burndown`; administration: `ADM`, `PRJ`.
