@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 
 # Shell variables take precedence over Compose's --env-file.
-unset STILL_POSTGRES_PASSWORD STILL_DB_PASSWORD STILL_S3_ACCESS_KEY STILL_S3_SECRET_KEY STILL_FILES_ACCESS_KEY STILL_FILES_SECRET_KEY
+unset STILL_POSTGRES_PASSWORD STILL_DB_PASSWORD STILL_S3_ACCESS_KEY STILL_S3_SECRET_KEY STILL_FILES_ACCESS_KEY STILL_FILES_SECRET_KEY STILL_TOTP_KEY
 compose() {
     docker compose -p still -f compose.yaml --env-file .env "$@"
 }
