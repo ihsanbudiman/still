@@ -8,13 +8,13 @@ case "$STILL_TEST_PORT" in
 esac
 export STILL_TEST_URL="http://127.0.0.1:$STILL_TEST_PORT"
 export STILL_TEST_ORIGIN="$STILL_TEST_URL"
-if [ "${STILL_DOCKER_BROWSER:-0}" = 1 ] && [ "${1:-}" != --cache ]; then
+if [ "${STILL_DOCKER_BROWSER:-0}" = 1 ] && [ "${1:-}" != --cache ] && [ "${1:-}" != --dependencies ]; then
     export STILL_TEST_ORIGIN=http://127.0.0.1:8080
 fi
 # A targeted UI rerun still gets a clean project, migration and private bucket.
 # Keep dependency interruption and restart tests in the default release path.
 focused=0
-if [ "${1:-}" = --cache ]; then
+if [ "${1:-}" = --cache ] || [ "${1:-}" = --dependencies ]; then
     focused=1
 elif [ "${1:-}" = --focused ]; then
     focused=1
@@ -48,8 +48,9 @@ compose up -d --no-deps --no-build --wait --wait-timeout 120 app
 status healthz 200
 status readyz 200
 
-if [ "${1:-}" = --cache ]; then
+if [ "${1:-}" = --cache ] || [ "${1:-}" = --dependencies ]; then
     . ci/cache-check.sh
+    if [ "$1" = --dependencies ]; then . ci/storage-check.sh; fi
     exit 0
 fi
 

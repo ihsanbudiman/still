@@ -1,4 +1,4 @@
-.PHONY: up down logs generate check test browsers e2e bootstrap test-scale test-cache
+.PHONY: up down logs generate check test browsers e2e bootstrap test-scale test-cache test-dependencies
 
 # Only the isolated integration runner can supply a database for tests.
 unexport STILL_TEST_DATABASE_URL
@@ -26,6 +26,9 @@ browsers:
 
 e2e:
 	sh ci/verify-stack.sh
+
+test-dependencies:
+	sh ci/verify-stack.sh --dependencies
 
 test-cache:
 	sh ci/verify-stack.sh --cache

@@ -10,4 +10,5 @@ make check
 (cd server && go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...)
 make test
 sh ci/test-go.sh
+make test-dependencies
 sh ci/verify-stack.sh
