@@ -588,3 +588,375 @@ export function getBurndown(id: string, query: URLSearchParams, signal?: AbortSi
 export function getTimeline(key: string, signal?: AbortSignal) {
   return request<Timeline>('/api/v1/projects/{key}/timeline', { path: { key }, signal });
 }
+
+export type Reaction = Schemas['Reaction'];
+export type ReactionInput = Schemas['ReactionInput'];
+export type CommentAnchor = Schemas['CommentAnchor'];
+export type InlineCommentInput = Schemas['InlineCommentInput'];
+export type ResolutionInput = Schemas['ResolutionInput'];
+export type WatchInput = Schemas['WatchInput'];
+export type IssueWatchers = Schemas['IssueWatchers'];
+export type Worklog = Schemas['Worklog'];
+export type CreateWorklogInput = Schemas['CreateWorklogInput'];
+export type EditWorklogInput = Schemas['EditWorklogInput'];
+export type ExpectedVersion = Schemas['ExpectedVersion'];
+export type EstimateInput = Schemas['EstimateInput'];
+export type WorklogPage = Schemas['WorklogPage'];
+export type IssueLink = Schemas['IssueLink'];
+export type LinkIssueInput = Schemas['LinkIssueInput'];
+export type DocLink = Schemas['DocLink'];
+export type IssueLinks = Schemas['IssueLinks'];
+export type LinkDocInput = Schemas['LinkDocInput'];
+export type DocSummary = Schemas['DocSummary'];
+export type DocPage = Schemas['DocPage'];
+export type DocIssue = Schemas['DocIssue'];
+export type DocDetail = Schemas['DocDetail'];
+export type CreateDocInput = Schemas['CreateDocInput'];
+export type SaveDocInput = Schemas['SaveDocInput'];
+export type MoveDocInput = Schemas['MoveDocInput'];
+export type RestoreDocInput = Schemas['RestoreDocInput'];
+export type DocVersion = Schemas['DocVersion'];
+export type DocVersionPage = Schemas['DocVersionPage'];
+export type DocRevision = Schemas['DocRevision'];
+export type Attachment = Schemas['Attachment'];
+export type AttachmentPage = Schemas['AttachmentPage'];
+export type InboxItem = Schemas['InboxItem'];
+export type InboxPage = Schemas['InboxPage'];
+export type InboxCount = Schemas['InboxCount'];
+export type InboxAction = Schemas['InboxAction'];
+export type InboxReadAll = Schemas['InboxReadAll'];
+
+export function getDocs(key: string, query: URLSearchParams, signal?: AbortSignal) {
+  return request<DocPage>('/api/v1/projects/{key}/docs', { path: { key }, query, signal });
+}
+
+export function createDoc(
+  key: string,
+  input: CreateDocInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<DocSummary>('/api/v1/projects/{key}/docs', {
+    method: 'POST',
+    path: { key },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function getDoc(id: string, signal?: AbortSignal) {
+  return request<DocDetail>('/api/v1/docs/{id}', { path: { id }, signal });
+}
+
+export function saveDoc(id: string, input: SaveDocInput, retryKey: string, signal?: AbortSignal) {
+  return request<DocSummary>('/api/v1/docs/{id}', {
+    method: 'PUT',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function deleteDoc(
+  id: string,
+  input: ExpectedVersion,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<BatchResult>('/api/v1/docs/{id}', {
+    method: 'DELETE',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function moveDoc(id: string, input: MoveDocInput, retryKey: string, signal?: AbortSignal) {
+  return request<DocSummary>('/api/v1/docs/{id}/parent', {
+    method: 'PATCH',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function duplicateDoc(
+  id: string,
+  input: ExpectedVersion,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<DocSummary>('/api/v1/docs/{id}/duplicate', {
+    method: 'POST',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function getDocVersions(id: string, query: URLSearchParams, signal?: AbortSignal) {
+  return request<DocVersionPage>('/api/v1/docs/{id}/versions', { path: { id }, query, signal });
+}
+
+export function getDocVersion(id: string, query: URLSearchParams, signal?: AbortSignal) {
+  return request<DocRevision>('/api/v1/docs/{id}/version', { path: { id }, query, signal });
+}
+
+export function restoreDoc(
+  id: string,
+  input: RestoreDocInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<DocSummary>('/api/v1/docs/{id}/restore', {
+    method: 'POST',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function getDocComments(id: string, query: URLSearchParams, signal?: AbortSignal) {
+  return request<CommentPage>('/api/v1/docs/{id}/comments', { path: { id }, query, signal });
+}
+
+export function createDocComment(
+  id: string,
+  input: CreateCommentInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<IssueComment>('/api/v1/docs/{id}/comments', {
+    method: 'POST',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function createInlineComment(
+  id: string,
+  input: InlineCommentInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<IssueComment>('/api/v1/docs/{id}/inline-comments', {
+    method: 'POST',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function getReplies(id: string, query: URLSearchParams, signal?: AbortSignal) {
+  return request<CommentPage>('/api/v1/comments/{id}/replies', { path: { id }, query, signal });
+}
+
+export function setResolution(
+  id: string,
+  input: ResolutionInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<BatchResult>('/api/v1/comments/{id}/resolution', {
+    method: 'PUT',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function setReaction(
+  id: string,
+  input: ReactionInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<BatchResult>('/api/v1/comments/{id}/reactions', {
+    method: 'PUT',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function getWatchers(id: string, signal?: AbortSignal) {
+  return request<IssueWatchers>('/api/v1/issues/{id}/watchers', { path: { id }, signal });
+}
+
+export function setWatching(id: string, input: WatchInput, retryKey: string, signal?: AbortSignal) {
+  return request<IssueWatchers>('/api/v1/issues/{id}/watchers', {
+    method: 'PUT',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function getWorklogs(id: string, query: URLSearchParams, signal?: AbortSignal) {
+  return request<WorklogPage>('/api/v1/issues/{id}/worklogs', { path: { id }, query, signal });
+}
+
+export function createWorklog(
+  id: string,
+  input: CreateWorklogInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<Worklog>('/api/v1/issues/{id}/worklogs', {
+    method: 'POST',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function setEstimate(
+  id: string,
+  input: EstimateInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<BatchResult>('/api/v1/issues/{id}/estimate', {
+    method: 'PUT',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function editWorklog(
+  id: string,
+  input: EditWorklogInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<Worklog>('/api/v1/worklogs/{id}', {
+    method: 'PATCH',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function deleteWorklog(
+  id: string,
+  input: ExpectedVersion,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<BatchResult>('/api/v1/worklogs/{id}', {
+    method: 'DELETE',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function getLinks(id: string, signal?: AbortSignal) {
+  return request<IssueLinks>('/api/v1/issues/{id}/links', { path: { id }, signal });
+}
+
+export function linkIssue(
+  id: string,
+  input: LinkIssueInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<IssueLink>('/api/v1/issues/{id}/links', {
+    method: 'POST',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function unlinkIssue(id: string, retryKey: string, signal?: AbortSignal) {
+  return request<BatchResult>('/api/v1/issue-links/{id}', {
+    method: 'DELETE',
+    path: { id },
+    data: {},
+    retryKey,
+    signal
+  });
+}
+
+export function linkDoc(id: string, input: LinkDocInput, retryKey: string, signal?: AbortSignal) {
+  return request<BatchResult>('/api/v1/issues/{id}/docs', {
+    method: 'PUT',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function getIssueAttachments(id: string, query: URLSearchParams, signal?: AbortSignal) {
+  return request<AttachmentPage>('/api/v1/issues/{id}/attachments', {
+    path: { id },
+    query,
+    signal
+  });
+}
+
+export function getDocAttachments(id: string, query: URLSearchParams, signal?: AbortSignal) {
+  return request<AttachmentPage>('/api/v1/docs/{id}/attachments', { path: { id }, query, signal });
+}
+
+export function removeAttachment(id: string, retryKey: string, signal?: AbortSignal) {
+  return request<BatchResult>('/api/v1/attachments/{id}', {
+    method: 'DELETE',
+    path: { id },
+    data: {},
+    retryKey,
+    signal
+  });
+}
+
+export function getInbox(query: URLSearchParams, signal?: AbortSignal) {
+  return request<InboxPage>('/api/v1/inbox', { query, signal });
+}
+
+export function getInboxCount(signal?: AbortSignal) {
+  return request<InboxCount>('/api/v1/inbox/unread-count', { signal });
+}
+
+export function updateInbox(
+  id: string,
+  input: InboxAction,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<BatchResult>('/api/v1/inbox/{id}', {
+    method: 'PUT',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function readAll(input: InboxReadAll, retryKey: string, signal?: AbortSignal) {
+  return request<BatchResult>('/api/v1/inbox/read-all', {
+    method: 'POST',
+    data: input,
+    retryKey,
+    signal
+  });
+}

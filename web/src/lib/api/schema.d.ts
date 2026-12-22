@@ -647,6 +647,438 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{key}/docs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getDocs"];
+        put?: never;
+        post: operations["createDoc"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/docs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getDoc"];
+        put: operations["saveDoc"];
+        post?: never;
+        delete: operations["deleteDoc"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/docs/{id}/parent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["moveDoc"];
+        trace?: never;
+    };
+    "/api/v1/docs/{id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["duplicateDoc"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/docs/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getDocVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/docs/{id}/version": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getDocVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/docs/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["restoreDoc"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/docs/{id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getDocComments"];
+        put?: never;
+        post: operations["createDocComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/docs/{id}/inline-comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createInlineComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/comments/{id}/replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getReplies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/comments/{id}/resolution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setResolution"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/comments/{id}/reactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setReaction"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/issues/{id}/watchers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getWatchers"];
+        put: operations["setWatching"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/issues/{id}/worklogs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getWorklogs"];
+        put?: never;
+        post: operations["createWorklog"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/issues/{id}/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setEstimate"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/worklogs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["deleteWorklog"];
+        options?: never;
+        head?: never;
+        patch: operations["editWorklog"];
+        trace?: never;
+    };
+    "/api/v1/issues/{id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getLinks"];
+        put?: never;
+        post: operations["linkIssue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/issue-links/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["unlinkIssue"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/issues/{id}/docs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["linkDoc"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/issues/{id}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getIssueAttachments"];
+        put?: never;
+        post: operations["uploadIssueAttachment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/docs/{id}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getDocAttachments"];
+        put?: never;
+        post: operations["uploadDocAttachment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attachments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["removeAttachment"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getInbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inbox/unread-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getInboxCount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inbox/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateInbox"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inbox/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["readAll"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attachments/{id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["downloadAttachment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -906,6 +1338,12 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             editedAt: string | null;
+            docId?: string;
+            parentId?: string;
+            replyCount?: number;
+            deleted?: boolean;
+            reactions?: components["schemas"]["Reaction"][];
+            anchor?: components["schemas"]["CommentAnchor"];
         };
         CommentPage: {
             items: components["schemas"]["IssueComment"][];
@@ -915,6 +1353,7 @@ export interface components {
         };
         CreateCommentInput: {
             body: components["schemas"]["RichText"];
+            parentId?: string;
         };
         EditCommentInput: {
             /** Format: int64 */
@@ -1214,6 +1653,240 @@ export interface components {
             revision: number;
             issues: components["schemas"]["TimelineIssue"][];
             sprints: components["schemas"]["TimelineSprint"][];
+        };
+        Reaction: {
+            emoji: string;
+            count: number;
+            mine: boolean;
+        };
+        ReactionInput: {
+            emoji: string;
+            active: boolean;
+        };
+        CommentAnchor: {
+            /** Format: int64 */
+            sourceVersion: number;
+            start: number;
+            end: number;
+            quote: string;
+            prefix: string;
+            suffix: string;
+            currentStart?: number;
+            currentEnd?: number;
+            resolved: boolean;
+            resolvedBy?: components["schemas"]["Person"];
+        };
+        InlineCommentInput: {
+            /** Format: int64 */
+            sourceVersion: number;
+            start: number;
+            end: number;
+            quote: string;
+            prefix: string;
+            suffix: string;
+            body: components["schemas"]["RichText"];
+        };
+        ResolutionInput: {
+            expected: boolean;
+            resolved: boolean;
+        };
+        WatchInput: {
+            watching: boolean;
+        };
+        IssueWatchers: {
+            watching: boolean;
+            count: number;
+            people: components["schemas"]["Person"][];
+        };
+        Worklog: {
+            id: string;
+            issueId: string;
+            author: components["schemas"]["Person"];
+            /** Format: int64 */
+            version: number;
+            minutes: number;
+            workedOn: string;
+            note: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        CreateWorklogInput: {
+            minutes: number;
+            workedOn: string;
+            note: string;
+        };
+        EditWorklogInput: {
+            minutes: number;
+            workedOn: string;
+            note: string;
+            /** Format: int64 */
+            expectedVersion: number;
+        };
+        ExpectedVersion: {
+            /** Format: int64 */
+            expectedVersion: number;
+        };
+        EstimateInput: {
+            expected: number | null;
+            minutes: number | null;
+        };
+        WorklogPage: {
+            items: components["schemas"]["Worklog"][];
+            /** Format: int64 */
+            totalMinutes: number;
+            estimateMinutes: number | null;
+            page: number;
+            pageCount: number;
+            total: number;
+        };
+        IssueLink: {
+            id: string;
+            kind: string;
+            issue: components["schemas"]["IssueRef"];
+        };
+        LinkIssueInput: {
+            targetId: string;
+            kind: string;
+        };
+        DocLink: {
+            id: string;
+            title: string;
+            manual: boolean;
+            embedded: boolean;
+        };
+        IssueLinks: {
+            issues: components["schemas"]["IssueLink"][];
+            docs: components["schemas"]["DocLink"][];
+        };
+        LinkDocInput: {
+            docId: string;
+            linked: boolean;
+        };
+        DocSummary: {
+            id: string;
+            projectId: string;
+            projectKey: string;
+            title: string;
+            parentId: string | null;
+            /** Format: int64 */
+            version: number;
+            creator: components["schemas"]["Person"];
+            editor: components["schemas"]["Person"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        DocPage: {
+            items: components["schemas"]["DocSummary"][];
+            page: number;
+            pageCount: number;
+            total: number;
+        };
+        DocIssue: {
+            issue: components["schemas"]["IssueRef"];
+            manual: boolean;
+            embedded: boolean;
+            done: boolean;
+        };
+        DocDetail: {
+            page: components["schemas"]["DocSummary"];
+            body: components["schemas"]["RichText"];
+            plainText: string;
+            issues: components["schemas"]["DocIssue"][];
+        };
+        CreateDocInput: {
+            title: string;
+            body: components["schemas"]["RichText"];
+            parentId: string | null;
+        };
+        SaveDocInput: {
+            title: string;
+            body: components["schemas"]["RichText"];
+            /** Format: int64 */
+            expectedVersion: number;
+        };
+        MoveDocInput: {
+            expectedParentId: string | null;
+            parentId: string | null;
+        };
+        RestoreDocInput: {
+            /** Format: int64 */
+            expectedVersion: number;
+            /** Format: int64 */
+            sourceVersion: number;
+        };
+        DocVersion: {
+            /** Format: int64 */
+            version: number;
+            title: string;
+            author: components["schemas"]["Person"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: int64 */
+            restoredFrom: number | null;
+        };
+        DocVersionPage: {
+            items: components["schemas"]["DocVersion"][];
+            page: number;
+            pageCount: number;
+            total: number;
+        };
+        DocRevision: {
+            entry: components["schemas"]["DocVersion"];
+            body: components["schemas"]["RichText"];
+            plainText: string;
+        };
+        Attachment: {
+            id: string;
+            name: string;
+            /** Format: int64 */
+            size: number;
+            mediaType: string;
+            image: boolean;
+            author: components["schemas"]["Person"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        AttachmentPage: {
+            items: components["schemas"]["Attachment"][];
+            page: number;
+            pageCount: number;
+            total: number;
+        };
+        InboxItem: {
+            id: string;
+            projectKey: string;
+            actor: components["schemas"]["Person"];
+            kind: string;
+            title: string;
+            issueKey?: string;
+            docId?: string;
+            commentId?: string;
+            /** Format: date-time */
+            createdAt: string;
+            read: boolean;
+            rootId?: string;
+        };
+        InboxPage: {
+            items: components["schemas"]["InboxItem"][];
+            /** Format: int64 */
+            unread: number;
+            /** Format: int64 */
+            nextBefore?: number;
+            /** Format: int64 */
+            through: number;
+        };
+        InboxCount: {
+            /** Format: int64 */
+            unread: number;
+        };
+        InboxAction: {
+            action: string;
+        };
+        InboxReadAll: {
+            /** Format: int64 */
+            through: number;
         };
     };
     responses: {
@@ -1917,6 +2590,7 @@ export interface operations {
                 page?: number;
                 limit?: number;
                 direction?: "asc" | "desc";
+                around?: string;
             };
             header?: never;
             path: {
@@ -2520,6 +3194,1052 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Timeline"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getDocs: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: number;
+                q?: string;
+            };
+            header?: never;
+            path: {
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createDoc: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDocInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocSummary"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getDoc: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocDetail"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    saveDoc: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveDocInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocSummary"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteDoc: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpectedVersion"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    moveDoc: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveDocInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocSummary"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    duplicateDoc: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpectedVersion"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocSummary"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getDocVersions: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocVersionPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getDocVersion: {
+        parameters: {
+            query?: {
+                version?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocRevision"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    restoreDoc: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreDocInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocSummary"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getDocComments: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: number;
+                around?: string;
+                kind?: string;
+                direction?: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createDocComment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCommentInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueComment"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createInlineComment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InlineCommentInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueComment"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getReplies: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: number;
+                around?: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setResolution: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolutionInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setReaction: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReactionInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getWatchers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueWatchers"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setWatching: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueWatchers"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getWorklogs: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorklogPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createWorklog: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWorklogInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Worklog"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setEstimate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EstimateInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteWorklog: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpectedVersion"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    editWorklog: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditWorklogInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Worklog"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getLinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueLinks"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    linkIssue: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkIssueInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueLink"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    unlinkIssue: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyAction"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    linkDoc: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkDocInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getIssueAttachments: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttachmentPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    uploadIssueAttachment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description File stored */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Attachment"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getDocAttachments: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttachmentPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    uploadDocAttachment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description File stored */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Attachment"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    removeAttachment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyAction"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getInbox: {
+        parameters: {
+            query?: {
+                before?: number;
+                limit?: number;
+                unread?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getInboxCount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxCount"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateInbox: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InboxAction"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    readAll: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InboxReadAll"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    downloadAttachment: {
+        parameters: {
+            query?: {
+                inline?: boolean;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized private file or validated raster preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
                 };
             };
             default: components["responses"]["Error"];

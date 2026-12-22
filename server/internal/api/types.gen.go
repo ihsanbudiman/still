@@ -6,6 +6,8 @@ package api
 import (
 	"encoding/json"
 	"time"
+
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 // Defines values for BoardKind.
@@ -514,6 +516,25 @@ type APIError struct {
 	Message string             `json:"message"`
 }
 
+// Attachment defines model for Attachment.
+type Attachment struct {
+	Author    Person    `json:"author"`
+	CreatedAt time.Time `json:"createdAt"`
+	Id        string    `json:"id"`
+	Image     bool      `json:"image"`
+	MediaType string    `json:"mediaType"`
+	Name      string    `json:"name"`
+	Size      int64     `json:"size"`
+}
+
+// AttachmentPage defines model for AttachmentPage.
+type AttachmentPage struct {
+	Items     []Attachment `json:"items"`
+	Page      int          `json:"page"`
+	PageCount int          `json:"pageCount"`
+	Total     int          `json:"total"`
+}
+
 // BatchResult defines model for BatchResult.
 type BatchResult struct {
 	AffectedCount int     `json:"affectedCount"`
@@ -674,6 +695,20 @@ type ColumnImpact struct {
 	WorkflowVersion int64  `json:"workflowVersion"`
 }
 
+// CommentAnchor defines model for CommentAnchor.
+type CommentAnchor struct {
+	CurrentEnd    *int    `json:"currentEnd,omitempty"`
+	CurrentStart  *int    `json:"currentStart,omitempty"`
+	End           int     `json:"end"`
+	Prefix        string  `json:"prefix"`
+	Quote         string  `json:"quote"`
+	Resolved      bool    `json:"resolved"`
+	ResolvedBy    *Person `json:"resolvedBy,omitempty"`
+	SourceVersion int64   `json:"sourceVersion"`
+	Start         int     `json:"start"`
+	Suffix        string  `json:"suffix"`
+}
+
 // CommentPage defines model for CommentPage.
 type CommentPage struct {
 	Items     []IssueComment `json:"items"`
@@ -701,7 +736,16 @@ type CreateColumnInput struct {
 // CreateCommentInput defines model for CreateCommentInput.
 type CreateCommentInput struct {
 	// Body Validated Tiptap document JSON.
-	Body RichText `json:"body"`
+	Body     RichText `json:"body"`
+	ParentId *string  `json:"parentId,omitempty"`
+}
+
+// CreateDocInput defines model for CreateDocInput.
+type CreateDocInput struct {
+	// Body Validated Tiptap document JSON.
+	Body     RichText `json:"body"`
+	ParentId *string  `json:"parentId"`
+	Title    string   `json:"title"`
 }
 
 // CreateIssueInput defines model for CreateIssueInput.
@@ -745,6 +789,13 @@ type CreateReleaseInput struct {
 	Name string `json:"name"`
 }
 
+// CreateWorklogInput defines model for CreateWorklogInput.
+type CreateWorklogInput struct {
+	Minutes  int    `json:"minutes"`
+	Note     string `json:"note"`
+	WorkedOn string `json:"workedOn"`
+}
+
 // DeleteBoardInput defines model for DeleteBoardInput.
 type DeleteBoardInput struct {
 	ExpectedVersion int64 `json:"expectedVersion"`
@@ -773,6 +824,78 @@ type DeletedColumn struct {
 	Id            string `json:"id"`
 }
 
+// DocDetail defines model for DocDetail.
+type DocDetail struct {
+	// Body Validated Tiptap document JSON.
+	Body      RichText   `json:"body"`
+	Issues    []DocIssue `json:"issues"`
+	Page      DocSummary `json:"page"`
+	PlainText string     `json:"plainText"`
+}
+
+// DocIssue defines model for DocIssue.
+type DocIssue struct {
+	Done     bool     `json:"done"`
+	Embedded bool     `json:"embedded"`
+	Issue    IssueRef `json:"issue"`
+	Manual   bool     `json:"manual"`
+}
+
+// DocLink defines model for DocLink.
+type DocLink struct {
+	Embedded bool   `json:"embedded"`
+	Id       string `json:"id"`
+	Manual   bool   `json:"manual"`
+	Title    string `json:"title"`
+}
+
+// DocPage defines model for DocPage.
+type DocPage struct {
+	Items     []DocSummary `json:"items"`
+	Page      int          `json:"page"`
+	PageCount int          `json:"pageCount"`
+	Total     int          `json:"total"`
+}
+
+// DocRevision defines model for DocRevision.
+type DocRevision struct {
+	// Body Validated Tiptap document JSON.
+	Body      RichText   `json:"body"`
+	Entry     DocVersion `json:"entry"`
+	PlainText string     `json:"plainText"`
+}
+
+// DocSummary defines model for DocSummary.
+type DocSummary struct {
+	CreatedAt  time.Time `json:"createdAt"`
+	Creator    Person    `json:"creator"`
+	Editor     Person    `json:"editor"`
+	Id         string    `json:"id"`
+	ParentId   *string   `json:"parentId"`
+	ProjectId  string    `json:"projectId"`
+	ProjectKey string    `json:"projectKey"`
+	Title      string    `json:"title"`
+	UpdatedAt  time.Time `json:"updatedAt"`
+	Version    int64     `json:"version"`
+}
+
+// DocVersion defines model for DocVersion.
+type DocVersion struct {
+	Author       Person    `json:"author"`
+	CreatedAt    time.Time `json:"createdAt"`
+	RestoredFrom *int64    `json:"restoredFrom"`
+	Title        string    `json:"title"`
+	Version      int64     `json:"version"`
+}
+
+// DocVersionPage defines model for DocVersionPage.
+type DocVersionPage struct {
+	Items     []DocVersion `json:"items"`
+	Page      int          `json:"page"`
+	PageCount int          `json:"pageCount"`
+	Total     int          `json:"total"`
+}
+
 // EditCommentInput defines model for EditCommentInput.
 type EditCommentInput struct {
 	// Body Validated Tiptap document JSON.
@@ -787,8 +910,27 @@ type EditIssueInput struct {
 	RemoveLabelIds *[]string      `json:"removeLabelIds,omitempty"`
 }
 
+// EditWorklogInput defines model for EditWorklogInput.
+type EditWorklogInput struct {
+	ExpectedVersion int64  `json:"expectedVersion"`
+	Minutes         int    `json:"minutes"`
+	Note            string `json:"note"`
+	WorkedOn        string `json:"workedOn"`
+}
+
 // EmptyAction defines model for EmptyAction.
 type EmptyAction = map[string]any
+
+// EstimateInput defines model for EstimateInput.
+type EstimateInput struct {
+	Expected *int `json:"expected"`
+	Minutes  *int `json:"minutes"`
+}
+
+// ExpectedVersion defines model for ExpectedVersion.
+type ExpectedVersion struct {
+	ExpectedVersion int64 `json:"expectedVersion"`
+}
 
 // FieldChange defines model for FieldChange.
 type FieldChange struct {
@@ -831,6 +973,56 @@ type HistoryPage struct {
 	Total     int            `json:"total"`
 }
 
+// InboxAction defines model for InboxAction.
+type InboxAction struct {
+	Action string `json:"action"`
+}
+
+// InboxCount defines model for InboxCount.
+type InboxCount struct {
+	Unread int64 `json:"unread"`
+}
+
+// InboxItem defines model for InboxItem.
+type InboxItem struct {
+	Actor      Person    `json:"actor"`
+	CommentId  *string   `json:"commentId,omitempty"`
+	CreatedAt  time.Time `json:"createdAt"`
+	DocId      *string   `json:"docId,omitempty"`
+	Id         string    `json:"id"`
+	IssueKey   *string   `json:"issueKey,omitempty"`
+	Kind       string    `json:"kind"`
+	ProjectKey string    `json:"projectKey"`
+	Read       bool      `json:"read"`
+	RootId     *string   `json:"rootId,omitempty"`
+	Title      string    `json:"title"`
+}
+
+// InboxPage defines model for InboxPage.
+type InboxPage struct {
+	Items      []InboxItem `json:"items"`
+	NextBefore *int64      `json:"nextBefore,omitempty"`
+	Through    int64       `json:"through"`
+	Unread     int64       `json:"unread"`
+}
+
+// InboxReadAll defines model for InboxReadAll.
+type InboxReadAll struct {
+	Through int64 `json:"through"`
+}
+
+// InlineCommentInput defines model for InlineCommentInput.
+type InlineCommentInput struct {
+	// Body Validated Tiptap document JSON.
+	Body          RichText `json:"body"`
+	End           int      `json:"end"`
+	Prefix        string   `json:"prefix"`
+	Quote         string   `json:"quote"`
+	SourceVersion int64    `json:"sourceVersion"`
+	Start         int      `json:"start"`
+	Suffix        string   `json:"suffix"`
+}
+
 // Issue defines model for Issue.
 type Issue struct {
 	Assignee *Person `json:"assignee"`
@@ -867,15 +1059,34 @@ type Issue struct {
 
 // IssueComment defines model for IssueComment.
 type IssueComment struct {
-	Author Person `json:"author"`
+	Anchor *CommentAnchor `json:"anchor,omitempty"`
+	Author Person         `json:"author"`
 
 	// Body Validated Tiptap document JSON.
-	Body      RichText   `json:"body"`
-	CreatedAt time.Time  `json:"createdAt"`
-	EditedAt  *time.Time `json:"editedAt"`
-	Id        string     `json:"id"`
-	IssueId   string     `json:"issueId"`
-	Version   int64      `json:"version"`
+	Body       RichText    `json:"body"`
+	CreatedAt  time.Time   `json:"createdAt"`
+	Deleted    *bool       `json:"deleted,omitempty"`
+	DocId      *string     `json:"docId,omitempty"`
+	EditedAt   *time.Time  `json:"editedAt"`
+	Id         string      `json:"id"`
+	IssueId    string      `json:"issueId"`
+	ParentId   *string     `json:"parentId,omitempty"`
+	Reactions  *[]Reaction `json:"reactions,omitempty"`
+	ReplyCount *int        `json:"replyCount,omitempty"`
+	Version    int64       `json:"version"`
+}
+
+// IssueLink defines model for IssueLink.
+type IssueLink struct {
+	Id    string   `json:"id"`
+	Issue IssueRef `json:"issue"`
+	Kind  string   `json:"kind"`
+}
+
+// IssueLinks defines model for IssueLinks.
+type IssueLinks struct {
+	Docs   []DocLink   `json:"docs"`
+	Issues []IssueLink `json:"issues"`
 }
 
 // IssueOptions defines model for IssueOptions.
@@ -923,11 +1134,30 @@ type IssueView struct {
 	Total        int        `json:"total"`
 }
 
+// IssueWatchers defines model for IssueWatchers.
+type IssueWatchers struct {
+	Count    int      `json:"count"`
+	People   []Person `json:"people"`
+	Watching bool     `json:"watching"`
+}
+
 // Label defines model for Label.
 type Label struct {
 	Color string `json:"color"`
 	Id    string `json:"id"`
 	Name  string `json:"name"`
+}
+
+// LinkDocInput defines model for LinkDocInput.
+type LinkDocInput struct {
+	DocId  string `json:"docId"`
+	Linked bool   `json:"linked"`
+}
+
+// LinkIssueInput defines model for LinkIssueInput.
+type LinkIssueInput struct {
+	Kind     string `json:"kind"`
+	TargetId string `json:"targetId"`
 }
 
 // LoginInput defines model for LoginInput.
@@ -946,6 +1176,12 @@ type Me struct {
 
 // MeRole defines model for Me.Role.
 type MeRole string
+
+// MoveDocInput defines model for MoveDocInput.
+type MoveDocInput struct {
+	ExpectedParentId *string `json:"expectedParentId"`
+	ParentId         *string `json:"parentId"`
+}
 
 // MoveIssueInput Omit both anchor fields to append. Provide both to place immediately before a versioned card in the target column.
 type MoveIssueInput struct {
@@ -1004,10 +1240,35 @@ type Project struct {
 	Visibility     Visibility `json:"visibility"`
 }
 
+// Reaction defines model for Reaction.
+type Reaction struct {
+	Count int    `json:"count"`
+	Emoji string `json:"emoji"`
+	Mine  bool   `json:"mine"`
+}
+
+// ReactionInput defines model for ReactionInput.
+type ReactionInput struct {
+	Active bool   `json:"active"`
+	Emoji  string `json:"emoji"`
+}
+
 // Release defines model for Release.
 type Release struct {
 	Id   string `json:"id"`
 	Name string `json:"name"`
+}
+
+// ResolutionInput defines model for ResolutionInput.
+type ResolutionInput struct {
+	Expected bool `json:"expected"`
+	Resolved bool `json:"resolved"`
+}
+
+// RestoreDocInput defines model for RestoreDocInput.
+type RestoreDocInput struct {
+	ExpectedVersion int64 `json:"expectedVersion"`
+	SourceVersion   int64 `json:"sourceVersion"`
 }
 
 // RichText Validated Tiptap document JSON.
@@ -1018,6 +1279,14 @@ type SaveBodyInput struct {
 	// Body Validated Tiptap document JSON.
 	Body                RichText `json:"body"`
 	ExpectedBodyVersion int64    `json:"expectedBodyVersion"`
+}
+
+// SaveDocInput defines model for SaveDocInput.
+type SaveDocInput struct {
+	// Body Validated Tiptap document JSON.
+	Body            RichText `json:"body"`
+	ExpectedVersion int64    `json:"expectedVersion"`
+	Title           string   `json:"title"`
 }
 
 // ScalarValue defines model for ScalarValue.
@@ -1160,6 +1429,33 @@ type Version struct {
 // Visibility defines model for Visibility.
 type Visibility string
 
+// WatchInput defines model for WatchInput.
+type WatchInput struct {
+	Watching bool `json:"watching"`
+}
+
+// Worklog defines model for Worklog.
+type Worklog struct {
+	Author    Person    `json:"author"`
+	CreatedAt time.Time `json:"createdAt"`
+	Id        string    `json:"id"`
+	IssueId   string    `json:"issueId"`
+	Minutes   int       `json:"minutes"`
+	Note      string    `json:"note"`
+	Version   int64     `json:"version"`
+	WorkedOn  string    `json:"workedOn"`
+}
+
+// WorklogPage defines model for WorklogPage.
+type WorklogPage struct {
+	EstimateMinutes *int      `json:"estimateMinutes"`
+	Items           []Worklog `json:"items"`
+	Page            int       `json:"page"`
+	PageCount       int       `json:"pageCount"`
+	Total           int       `json:"total"`
+	TotalMinutes    int64     `json:"totalMinutes"`
+}
+
 // ID defines model for ID.
 type ID = string
 
@@ -1178,6 +1474,17 @@ type Error = APIError
 // Healthy defines model for Healthy.
 type Healthy = Health
 
+// RemoveAttachmentParams defines parameters for RemoveAttachment.
+type RemoveAttachmentParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// DownloadAttachmentParams defines parameters for DownloadAttachment.
+type DownloadAttachmentParams struct {
+	Inline *bool `form:"inline,omitempty" json:"inline,omitempty"`
+}
+
 // DeleteCommentParams defines parameters for DeleteComment.
 type DeleteCommentParams struct {
 	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
@@ -1190,8 +1497,131 @@ type EditCommentParams struct {
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
 
+// SetReactionParams defines parameters for SetReaction.
+type SetReactionParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// GetRepliesParams defines parameters for GetReplies.
+type GetRepliesParams struct {
+	Page   *int    `form:"page,omitempty" json:"page,omitempty"`
+	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
+	Around *string `form:"around,omitempty" json:"around,omitempty"`
+}
+
+// SetResolutionParams defines parameters for SetResolution.
+type SetResolutionParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
 // RestoreBatchParams defines parameters for RestoreBatch.
 type RestoreBatchParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// DeleteDocParams defines parameters for DeleteDoc.
+type DeleteDocParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// SaveDocParams defines parameters for SaveDoc.
+type SaveDocParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// GetDocAttachmentsParams defines parameters for GetDocAttachments.
+type GetDocAttachmentsParams struct {
+	Page  *int `form:"page,omitempty" json:"page,omitempty"`
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// UploadDocAttachmentMultipartBody defines body for UploadDocAttachment for multipart/form-data ContentType.
+type UploadDocAttachmentMultipartBody struct {
+	File openapi_types.File `json:"file"`
+}
+
+// UploadDocAttachmentParams defines parameters for UploadDocAttachment.
+type UploadDocAttachmentParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// GetDocCommentsParams defines parameters for GetDocComments.
+type GetDocCommentsParams struct {
+	Page      *int    `form:"page,omitempty" json:"page,omitempty"`
+	Limit     *int    `form:"limit,omitempty" json:"limit,omitempty"`
+	Around    *string `form:"around,omitempty" json:"around,omitempty"`
+	Kind      *string `form:"kind,omitempty" json:"kind,omitempty"`
+	Direction *string `form:"direction,omitempty" json:"direction,omitempty"`
+}
+
+// CreateDocCommentParams defines parameters for CreateDocComment.
+type CreateDocCommentParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// DuplicateDocParams defines parameters for DuplicateDoc.
+type DuplicateDocParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// CreateInlineCommentParams defines parameters for CreateInlineComment.
+type CreateInlineCommentParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// MoveDocParams defines parameters for MoveDoc.
+type MoveDocParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// RestoreDocParams defines parameters for RestoreDoc.
+type RestoreDocParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// GetDocVersionParams defines parameters for GetDocVersion.
+type GetDocVersionParams struct {
+	Version *int64 `form:"version,omitempty" json:"version,omitempty"`
+}
+
+// GetDocVersionsParams defines parameters for GetDocVersions.
+type GetDocVersionsParams struct {
+	Page  *int `form:"page,omitempty" json:"page,omitempty"`
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// GetInboxParams defines parameters for GetInbox.
+type GetInboxParams struct {
+	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
+	Limit  *int   `form:"limit,omitempty" json:"limit,omitempty"`
+	Unread *bool  `form:"unread,omitempty" json:"unread,omitempty"`
+}
+
+// ReadAllParams defines parameters for ReadAll.
+type ReadAllParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// UpdateInboxParams defines parameters for UpdateInbox.
+type UpdateInboxParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// UnlinkIssueParams defines parameters for UnlinkIssue.
+type UnlinkIssueParams struct {
 	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
@@ -1208,6 +1638,23 @@ type EditIssueParams struct {
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
 
+// GetIssueAttachmentsParams defines parameters for GetIssueAttachments.
+type GetIssueAttachmentsParams struct {
+	Page  *int `form:"page,omitempty" json:"page,omitempty"`
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// UploadIssueAttachmentMultipartBody defines body for UploadIssueAttachment for multipart/form-data ContentType.
+type UploadIssueAttachmentMultipartBody struct {
+	File openapi_types.File `json:"file"`
+}
+
+// UploadIssueAttachmentParams defines parameters for UploadIssueAttachment.
+type UploadIssueAttachmentParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
 // SaveBodyParams defines parameters for SaveBody.
 type SaveBodyParams struct {
 	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
@@ -1219,6 +1666,7 @@ type GetCommentsParams struct {
 	Page      *int                        `form:"page,omitempty" json:"page,omitempty"`
 	Limit     *int                        `form:"limit,omitempty" json:"limit,omitempty"`
 	Direction *GetCommentsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
+	Around    *string                     `form:"around,omitempty" json:"around,omitempty"`
 }
 
 // GetCommentsParamsDirection defines parameters for GetComments.
@@ -1230,8 +1678,20 @@ type CreateCommentParams struct {
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
 
+// LinkDocParams defines parameters for LinkDoc.
+type LinkDocParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
 // DuplicateIssueParams defines parameters for DuplicateIssue.
 type DuplicateIssueParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// SetEstimateParams defines parameters for SetEstimate.
+type SetEstimateParams struct {
 	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
@@ -1246,6 +1706,12 @@ type GetHistoryParams struct {
 // GetHistoryParamsDirection defines parameters for GetHistory.
 type GetHistoryParamsDirection string
 
+// LinkIssueParams defines parameters for LinkIssue.
+type LinkIssueParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
 // MoveIssueParams defines parameters for MoveIssue.
 type MoveIssueParams struct {
 	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
@@ -1254,6 +1720,24 @@ type MoveIssueParams struct {
 
 // PlanIssueParams defines parameters for PlanIssue.
 type PlanIssueParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// SetWatchingParams defines parameters for SetWatching.
+type SetWatchingParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// GetWorklogsParams defines parameters for GetWorklogs.
+type GetWorklogsParams struct {
+	Page  *int `form:"page,omitempty" json:"page,omitempty"`
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// CreateWorklogParams defines parameters for CreateWorklog.
+type CreateWorklogParams struct {
 	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
@@ -1302,6 +1786,19 @@ type UpdateColumnParams struct {
 
 // DeleteColumnParams defines parameters for DeleteColumn.
 type DeleteColumnParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// GetDocsParams defines parameters for GetDocs.
+type GetDocsParams struct {
+	Page  *int    `form:"page,omitempty" json:"page,omitempty"`
+	Limit *int    `form:"limit,omitempty" json:"limit,omitempty"`
+	Q     *string `form:"q,omitempty" json:"q,omitempty"`
+}
+
+// CreateDocParams defines parameters for CreateDoc.
+type CreateDocParams struct {
 	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
@@ -1403,6 +1900,21 @@ type StartSprintParams struct {
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
 
+// DeleteWorklogParams defines parameters for DeleteWorklog.
+type DeleteWorklogParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// EditWorklogParams defines parameters for EditWorklog.
+type EditWorklogParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// RemoveAttachmentJSONRequestBody defines body for RemoveAttachment for application/json ContentType.
+type RemoveAttachmentJSONRequestBody = EmptyAction
+
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginInput
 
@@ -1412,8 +1924,47 @@ type DeleteCommentJSONRequestBody = DeleteCommentInput
 // EditCommentJSONRequestBody defines body for EditComment for application/json ContentType.
 type EditCommentJSONRequestBody = EditCommentInput
 
+// SetReactionJSONRequestBody defines body for SetReaction for application/json ContentType.
+type SetReactionJSONRequestBody = ReactionInput
+
+// SetResolutionJSONRequestBody defines body for SetResolution for application/json ContentType.
+type SetResolutionJSONRequestBody = ResolutionInput
+
 // RestoreBatchJSONRequestBody defines body for RestoreBatch for application/json ContentType.
 type RestoreBatchJSONRequestBody = EmptyAction
+
+// DeleteDocJSONRequestBody defines body for DeleteDoc for application/json ContentType.
+type DeleteDocJSONRequestBody = ExpectedVersion
+
+// SaveDocJSONRequestBody defines body for SaveDoc for application/json ContentType.
+type SaveDocJSONRequestBody = SaveDocInput
+
+// UploadDocAttachmentMultipartRequestBody defines body for UploadDocAttachment for multipart/form-data ContentType.
+type UploadDocAttachmentMultipartRequestBody UploadDocAttachmentMultipartBody
+
+// CreateDocCommentJSONRequestBody defines body for CreateDocComment for application/json ContentType.
+type CreateDocCommentJSONRequestBody = CreateCommentInput
+
+// DuplicateDocJSONRequestBody defines body for DuplicateDoc for application/json ContentType.
+type DuplicateDocJSONRequestBody = ExpectedVersion
+
+// CreateInlineCommentJSONRequestBody defines body for CreateInlineComment for application/json ContentType.
+type CreateInlineCommentJSONRequestBody = InlineCommentInput
+
+// MoveDocJSONRequestBody defines body for MoveDoc for application/json ContentType.
+type MoveDocJSONRequestBody = MoveDocInput
+
+// RestoreDocJSONRequestBody defines body for RestoreDoc for application/json ContentType.
+type RestoreDocJSONRequestBody = RestoreDocInput
+
+// ReadAllJSONRequestBody defines body for ReadAll for application/json ContentType.
+type ReadAllJSONRequestBody = InboxReadAll
+
+// UpdateInboxJSONRequestBody defines body for UpdateInbox for application/json ContentType.
+type UpdateInboxJSONRequestBody = InboxAction
+
+// UnlinkIssueJSONRequestBody defines body for UnlinkIssue for application/json ContentType.
+type UnlinkIssueJSONRequestBody = EmptyAction
 
 // DeleteIssueJSONRequestBody defines body for DeleteIssue for application/json ContentType.
 type DeleteIssueJSONRequestBody = EmptyAction
@@ -1421,20 +1972,38 @@ type DeleteIssueJSONRequestBody = EmptyAction
 // EditIssueJSONRequestBody defines body for EditIssue for application/json ContentType.
 type EditIssueJSONRequestBody = EditIssueInput
 
+// UploadIssueAttachmentMultipartRequestBody defines body for UploadIssueAttachment for multipart/form-data ContentType.
+type UploadIssueAttachmentMultipartRequestBody UploadIssueAttachmentMultipartBody
+
 // SaveBodyJSONRequestBody defines body for SaveBody for application/json ContentType.
 type SaveBodyJSONRequestBody = SaveBodyInput
 
 // CreateCommentJSONRequestBody defines body for CreateComment for application/json ContentType.
 type CreateCommentJSONRequestBody = CreateCommentInput
 
+// LinkDocJSONRequestBody defines body for LinkDoc for application/json ContentType.
+type LinkDocJSONRequestBody = LinkDocInput
+
 // DuplicateIssueJSONRequestBody defines body for DuplicateIssue for application/json ContentType.
 type DuplicateIssueJSONRequestBody = EmptyAction
+
+// SetEstimateJSONRequestBody defines body for SetEstimate for application/json ContentType.
+type SetEstimateJSONRequestBody = EstimateInput
+
+// LinkIssueJSONRequestBody defines body for LinkIssue for application/json ContentType.
+type LinkIssueJSONRequestBody = LinkIssueInput
 
 // MoveIssueJSONRequestBody defines body for MoveIssue for application/json ContentType.
 type MoveIssueJSONRequestBody = MoveIssueInput
 
 // PlanIssueJSONRequestBody defines body for PlanIssue for application/json ContentType.
 type PlanIssueJSONRequestBody = PlanIssueInput
+
+// SetWatchingJSONRequestBody defines body for SetWatching for application/json ContentType.
+type SetWatchingJSONRequestBody = WatchInput
+
+// CreateWorklogJSONRequestBody defines body for CreateWorklog for application/json ContentType.
+type CreateWorklogJSONRequestBody = CreateWorklogInput
 
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = CreateProjectInput
@@ -1459,6 +2028,9 @@ type UpdateColumnJSONRequestBody = UpdateColumnInput
 
 // DeleteColumnJSONRequestBody defines body for DeleteColumn for application/json ContentType.
 type DeleteColumnJSONRequestBody = DeleteColumnInput
+
+// CreateDocJSONRequestBody defines body for CreateDoc for application/json ContentType.
+type CreateDocJSONRequestBody = CreateDocInput
 
 // CreateIssueJSONRequestBody defines body for CreateIssue for application/json ContentType.
 type CreateIssueJSONRequestBody = CreateIssueInput
@@ -1486,3 +2058,9 @@ type CompleteSprintJSONRequestBody = SprintComplete
 
 // StartSprintJSONRequestBody defines body for StartSprint for application/json ContentType.
 type StartSprintJSONRequestBody = SprintStart
+
+// DeleteWorklogJSONRequestBody defines body for DeleteWorklog for application/json ContentType.
+type DeleteWorklogJSONRequestBody = ExpectedVersion
+
+// EditWorklogJSONRequestBody defines body for EditWorklog for application/json ContentType.
+type EditWorklogJSONRequestBody = EditWorklogInput
