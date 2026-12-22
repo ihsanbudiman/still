@@ -30,8 +30,17 @@ describe('project administration', () => {
       'Kai · abcdefgh-1',
       'KAI · abcdefgh-2',
       'Kai · 12345678',
-      'Dana'
+      'Dana · 12345679'
     ]);
+  });
+  it('marks names that collapse to the same visible whitespace', () => {
+    const people = [
+      { name: 'Alex Kim', id: '12345678-1' },
+      { name: 'Alex   Kim', id: '23456789-2' },
+      { name: 'ALEX\tKim', id: '34567890-3' }
+    ];
+    const labels = personLabels(people);
+    for (const person of people) expect(labels(person)).toContain(' · ' + person.id.slice(0, 8));
   });
   it('requires current private project access for a new lead, independent of workspace role', () => {
     expect(eligibleLead(project, { ...grant, role: 'admin' })).toBe(false);

@@ -29,8 +29,6 @@
   let key = $state('');
   let visibility = $state<Project['visibility']>('workspace');
   let leadId = $state(session.me.user.id);
-  const lead = $derived(members.data?.find((member) => member.id === leadId));
-  const namesake = $derived(lead && label(lead) !== lead.name);
   const body = $derived({ name: name.trim(), key: key.trim().toUpperCase(), leadId, visibility });
   const retry = $derived(
     create.isError &&
@@ -72,23 +70,15 @@
       </p>
       <label class="field">
         Lead
-        <select
-          required
-          bind:value={leadId}
-          disabled={!members.data}
-          aria-describedby={namesake ? 'lead-hint' : undefined}
-        >
+        <select required bind:value={leadId} disabled={!members.data} aria-describedby="lead-hint">
           {#each members.data ?? [] as member (member.id)}<option value={member.id}>
               {label(member)}
             </option>{/each}
         </select>
       </label>
-      {#if namesake}
-        <p class="-mt-1 text-xs text-muted-foreground" id="lead-hint">
-          Several accounts use this name. Match the account ID with the email in People before
-          granting access.
-        </p>
-      {/if}
+      <p class="-mt-1 text-xs text-muted-foreground" id="lead-hint">
+        Match the lead’s account ID with their email in People before granting access.
+      </p>
       {#if members.isPending}<p role="status">Loading members…</p>
       {:else if members.isError}
         <p role="alert">

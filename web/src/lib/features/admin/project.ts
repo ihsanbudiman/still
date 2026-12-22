@@ -13,16 +13,12 @@ export function requiredGrant(project: Project, personId: string, actorId: strin
 // Use the same reference beside the email in People and in permission
 // controls. A short prefix collision requires the full account ID.
 export function personLabels(people: Person[]) {
-  const counts = new Map<string, number>();
   const prefixes = new Map<string, number>();
-  const key = (name: string) => name.trim().normalize('NFC').toLowerCase();
-  for (const { name, id } of people) {
-    counts.set(key(name), (counts.get(key(name)) ?? 0) + 1);
+  for (const { id } of people) {
     const prefix = id.slice(0, 8);
     prefixes.set(prefix, (prefixes.get(prefix) ?? 0) + 1);
   }
   return ({ name, id }: Person) => {
-    if (counts.get(key(name)) === 1) return name;
     const prefix = id.slice(0, 8);
     return name + ' · ' + (prefixes.get(prefix) === 1 ? prefix : id);
   };
