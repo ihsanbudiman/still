@@ -70,7 +70,7 @@ func (h *handlers) challenge(w http.ResponseWriter, r *http.Request) {
 		throttled(w)
 		return
 	}
-	var token string
+	var session issuedSession
 	var result api.ChallengeResult
 	code := strings.TrimSpace(*in.Code)
 	err = h.identityTx(ctx, a.WorkspaceID, func(tx pgx.Tx) error {
@@ -90,8 +90,9 @@ func (h *handlers) challenge(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		var recovered bool
 		if sealed != nil {
-			codes, err := h.enroll(ctx, tx, a, sealed, seedScope(a, "challenge", hash), code)
+			codes, err := h.enroll(ctx, tx, a, sealed, seedScope(a, "challenge", hash), code, false)
 			if err != nil || codes == nil {
 				return err
 			}
@@ -100,25 +101,26 @@ func (h *handlers) challenge(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		} else {
-			ok, err := h.verifyFactor(ctx, tx, a, code)
-			if err != nil || !ok {
+			verified, err := h.verifyFactor(ctx, tx, a, code)
+			if err != nil || verified == invalidFactor {
 				return err
 			}
+			recovered = verified == recoveryFactor
 			if _, err = tx.Exec(ctx, `DELETE FROM login_challenges WHERE token_hash=$1`, hash); err != nil {
 				return err
 			}
 		}
-		token, err = issueSession(ctx, tx, a, true)
+		session, err = issueSession(ctx, tx, a, true, recovered)
 		if err != nil {
 			return err
 		}
-		result.Me, err = readProfile(tx.QueryRow(ctx, profile+profileWhere, a.WorkspaceID, a.UserID))
+		result.Me, err = readProfile(tx.QueryRow(ctx, profile+profileWhere, a.WorkspaceID, a.UserID), session.tag)
 		if err != nil {
 			return err
 		}
 		return audit(ctx, tx, a, "login.mfa")
 	})
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && token == "") {
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && session.token == "") {
 		identityError(w, errProof)
 		return
 	}
@@ -126,7 +128,7 @@ func (h *handlers) challenge(w http.ResponseWriter, r *http.Request) {
 		identityError(w, err)
 		return
 	}
-	http.SetCookie(w, h.sessionCookie(token, int(lifetime.Seconds())))
+	http.SetCookie(w, h.sessionCookie(session.token, int(lifetime.Seconds())))
 	httpx.JSON(w, http.StatusOK, result)
 }
 

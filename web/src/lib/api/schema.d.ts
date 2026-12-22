@@ -1568,6 +1568,8 @@ export interface components {
             permissions: string[];
             timezone?: string;
             weekStart?: string;
+            /** @description Public per-session identifier for invalidating one-time displays. */
+            sessionTag?: string;
         };
         LoginInput: {
             email: string;
@@ -2481,6 +2483,7 @@ export interface components {
             uri: string;
             /** Format: date-time */
             expiresAt: string;
+            sessionTag?: string;
         };
         AccountSecurity: {
             email: string;
@@ -2488,15 +2491,20 @@ export interface components {
             required: boolean;
             recoveryCount: number;
             available: boolean;
+            sessionTag: string;
+            /** Format: date-time */
+            replacementUntil?: string;
         };
         PasswordProof: {
             password: string;
+            code?: string;
         };
         FactorProof: {
             password: string;
             code: string;
         };
         RecoveryKit: {
+            sessionTag: string;
             recoveryCodes: string[];
         };
         AccountRequestInput: {

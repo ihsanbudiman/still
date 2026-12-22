@@ -22,12 +22,13 @@ type sessionKey struct{}
 
 type sessionSnapshot struct {
 	hash    []byte
+	tag     string // Public, immutable UI marker; never used for authentication.
 	version int64
 	second  bool
 }
 
-func sessionHash(ctx context.Context) []byte {
-	return ctx.Value(sessionKey{}).(sessionSnapshot).hash
+func capturedSession(ctx context.Context) sessionSnapshot {
+	return ctx.Value(sessionKey{}).(sessionSnapshot)
 }
 
 // A stale password-only session must not survive a policy or factor change,
@@ -76,9 +77,9 @@ func Require(pool *pgxpool.Pool, handler http.HandlerFunc) http.HandlerFunc {
 		var actor access.Actor
 		session := sessionSnapshot{hash: tokenHash(cookie.Value)}
 		var due bool
-		err = pool.QueryRow(r.Context(), `SELECT s.workspace_id, s.user_id, m.role, s.auth_version, s.second_factor,
+		err = pool.QueryRow(r.Context(), `SELECT s.workspace_id, s.user_id, m.role, s.auth_version, s.second_factor, s.session_tag,
 			m.last_active_at IS NULL OR m.last_active_at < statement_timestamp()-interval '5 minutes'`+validSession, session.hash).
-			Scan(&actor.WorkspaceID, &actor.UserID, &actor.Role, &session.version, &session.second, &due)
+			Scan(&actor.WorkspaceID, &actor.UserID, &actor.Role, &session.version, &session.second, &session.tag, &due)
 		if errors.Is(err, pgx.ErrNoRows) {
 			unauthorized(w)
 			return

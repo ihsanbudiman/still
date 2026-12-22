@@ -26,8 +26,9 @@ func TestOptionalEnrollmentAndFactorManagement(t *testing.T) {
 	s.post(confirmPath, factorProof("wrong"), first, 400)
 	s.check(`SELECT attempts=1 AND NOT EXISTS(SELECT FROM totp_factors) FROM totp_setups`)
 	confirmed := s.post(confirmPath, factorProof(testCode(t, setup.Secret, time.Now())), first, 200)
-	codes := decodeBody[api.RecoveryKit](t, confirmed).RecoveryCodes
-	if len(codes) != 10 {
+	kit := decodeBody[api.RecoveryKit](t, confirmed)
+	codes := kit.RecoveryCodes
+	if len(codes) != 10 || setup.SessionTag == nil || kit.SessionTag == *setup.SessionTag {
 		t.Fatal("missing recovery codes")
 	}
 	s.check(`SELECT count(*)=1 AND bool_and(second_factor) AND NOT EXISTS(SELECT FROM totp_setups)
@@ -38,6 +39,9 @@ func TestOptionalEnrollmentAndFactorManagement(t *testing.T) {
 	current := sessionCookie(t, confirmed)
 	security := call(t, s.mux, "GET", "me/security", "", current, 200)
 	state := decodeBody[api.AccountSecurity](t, security)
+	if state.SessionTag == "" || kit.SessionTag != state.SessionTag || state.ReplacementUntil != nil {
+		t.Fatal("invalid session marker or recovery window after enrollment")
+	}
 	if !state.Enabled || !state.Available || state.Required || state.RecoveryCount != 10 || strings.Contains(security.Body.String(), setup.Secret) || strings.Contains(security.Body.String(), codes[0]) {
 		t.Fatal("inaccurate or unsafe security summary")
 	}
@@ -45,12 +49,16 @@ func TestOptionalEnrollmentAndFactorManagement(t *testing.T) {
 	s.post("me/security/disable", factorProof(codes[0]), current, 409)
 	s.exec(`UPDATE workspaces SET require_totp=false`)
 	rotated := s.post("me/security/recovery-codes", factorProof(codes[0]), current, 200)
-	fresh := decodeBody[api.RecoveryKit](t, rotated).RecoveryCodes
-	if len(fresh) != 10 {
+	next := decodeBody[api.RecoveryKit](t, rotated)
+	fresh := next.RecoveryCodes
+	if len(fresh) != 10 || next.SessionTag == kit.SessionTag {
 		t.Fatal("missing rotated recovery kit")
 	}
 	call(t, s.mux, "GET", "me", "", current, 401)
 	current = sessionCookie(t, rotated)
+	if state := s.securityState(current); state.SessionTag != next.SessionTag || state.ReplacementUntil != nil {
+		t.Fatal("rotated kit does not match session or granted a replacement window")
+	}
 	s.post("me/security/disable", factorProof(codes[1]), current, 400)
 	disabled := s.post("me/security/disable", factorProof(fresh[0]), current, 204)
 	s.check(`SELECT NOT EXISTS(SELECT FROM totp_factors) AND NOT EXISTS(SELECT FROM recovery_codes)
@@ -58,6 +66,128 @@ func TestOptionalEnrollmentAndFactorManagement(t *testing.T) {
 	call(t, s.mux, "GET", "me", "", sessionCookie(t, disabled), 200)
 	s.post("auth/login", loginJSON, nil, 200)
 	s.noLeaks(setup.Secret, codes[0], fresh[0], current.Value)
+}
+
+func (s *identitySite) securityState(cookie *http.Cookie) api.AccountSecurity {
+	s.t.Helper()
+	me := decodeBody[api.Me](s.t, call(s.t, s.mux, "GET", "me", "", cookie, 200))
+	state := decodeBody[api.AccountSecurity](s.t, call(s.t, s.mux, "GET", "me/security", "", cookie, 200))
+	if me.SessionTag == nil || *me.SessionTag == "" || *me.SessionTag != state.SessionTag {
+		s.t.Fatal("missing or inconsistent session marker")
+	}
+	s.check(`SELECT session_tag=$2 FROM sessions WHERE token_hash=$1`, tokenHash(cookie.Value), state.SessionTag)
+	return state
+}
+
+func TestReplaceRequiredFactorAfterLastRecoveryLogin(t *testing.T) {
+	s := newIdentitySite(t)
+	first, codes, original := s.required()
+	s.exec(`DELETE FROM recovery_codes WHERE code_hash<>$1`, tokenHash(codes[0]))
+	login := s.post("auth/challenge", answer(s.pending(), codes[0]), nil, 200)
+	result := decodeBody[api.ChallengeResult](t, login)
+	current := sessionCookie(t, login)
+	state := s.securityState(current)
+	if !state.Required || !state.Enabled || state.RecoveryCount != 0 || state.ReplacementUntil == nil ||
+		result.Me.SessionTag == nil || *result.Me.SessionTag != state.SessionTag {
+		t.Fatal("missing session-bound recovery window")
+	}
+	s.check(`SELECT recovery_verified_at+interval '5 minutes'=$2 FROM sessions WHERE token_hash=$1`,
+		tokenHash(current.Value), *state.ReplacementUntil)
+	if s.securityState(original).ReplacementUntil != nil {
+		t.Fatal("recovery verification leaked to another session")
+	}
+	const start, confirm = "me/security/setup", "me/security/confirm"
+	s.post(start, setupProof, original, 400)
+	s.post(start, `{"password":"wrong"}`, current, 400)
+	s.post("me/security/disable", factorProof(codes[0]), current, 409)
+	setup := decodeBody[api.TotpSetup](t, s.post(start, setupProof, current, 200))
+	if setup.SessionTag == nil || *setup.SessionTag != state.SessionTag || setup.Secret == first.Enrollment.Secret {
+		t.Fatal("replacement not bound to the recovered session or seed not fresh")
+	}
+	proof := factorProof(testCode(t, setup.Secret, time.Now()))
+	s.post(confirm, proof, original, 400)
+	s.post(confirm, strings.Replace(proof, testPassword, "wrong", 1), current, 400)
+	s.post(confirm, factorProof(codes[0]), current, 400)
+	s.check(`SELECT replacing AND attempts=1 FROM totp_setups WHERE session_hash=$1`, tokenHash(current.Value))
+	s.exec(`UPDATE totp_setups SET replacing=false`)
+	s.post(confirm, proof, current, 400)
+	s.exec(`UPDATE totp_setups SET replacing=true`)
+
+	// The old authenticator still works until a valid confirmation commits.
+	oldCode := testCode(t, first.Enrollment.Secret, time.Now().Add(30*time.Second))
+	oldLogin := s.post("auth/challenge", answer(s.pending(), oldCode), nil, 200)
+	other := sessionCookie(t, oldLogin)
+	if s.securityState(other).ReplacementUntil != nil {
+		t.Fatal("app login granted a recovery window")
+	}
+	pending := s.pending()
+	w := s.post(confirm, factorProof(testCode(t, setup.Secret, time.Now())), current, 200)
+	kit := decodeBody[api.RecoveryKit](t, w)
+	next := s.securityState(sessionCookie(t, w))
+	if !next.Enabled || !next.Required || next.ReplacementUntil != nil || next.RecoveryCount != 10 ||
+		len(kit.RecoveryCodes) != 10 || next.SessionTag != kit.SessionTag || next.SessionTag == state.SessionTag {
+		t.Fatal("replacement did not rotate the kit and session")
+	}
+	for _, stale := range []*http.Cookie{original, current, other} {
+		call(t, s.mux, "GET", "me", "", stale, 401)
+	}
+	s.check(`SELECT (SELECT count(*)=1 FROM audit_log WHERE action='totp.replace')
+		AND NOT EXISTS(SELECT FROM totp_setups) AND NOT EXISTS(SELECT FROM login_challenges)
+		AND (SELECT count(*)=1 AND bool_and(second_factor) FROM sessions)`)
+	s.post("auth/challenge", answer(pending, kit.RecoveryCodes[0]), nil, 400)
+	fresh := testCode(t, setup.Secret, time.Now().Add(30*time.Second))
+	s.post("auth/challenge", answer(s.pending(), fresh), nil, 200)
+	s.noLeaks(first.Enrollment.Secret, setup.Secret, codes[0], kit.RecoveryCodes[0], current.Value)
+}
+
+func TestReplacementRecoveryRetryAndExpiry(t *testing.T) {
+	s := newIdentitySite(t)
+	_, codes, cookie := s.required()
+	const start = "me/security/setup"
+	s.post(start, `{"password":"`+testPassword+`","replacing":true}`, cookie, 400)
+	s.post(start, factorProof("invalid"), cookie, 400)
+	s.check(`SELECT NOT EXISTS(SELECT FROM totp_setups) AND (SELECT count(*)=10 FROM recovery_codes)`)
+	s.post(start, factorProof(codes[0]), cookie, 200)
+	before := s.securityState(cookie)
+	if before.ReplacementUntil == nil || before.RecoveryCount != 9 {
+		t.Fatal("successful recovery proof must allow retry")
+	}
+	s.post(start, setupProof, cookie, 200)
+	after := s.securityState(cookie)
+	if after.ReplacementUntil == nil || !after.ReplacementUntil.Equal(*before.ReplacementUntil) {
+		t.Fatal("retry extended or removed the recovery window")
+	}
+	s.exec(`UPDATE sessions SET recovery_verified_at=statement_timestamp()-interval '5 minutes'`)
+	if s.securityState(cookie).ReplacementUntil != nil {
+		t.Fatal("expired verification still advertised")
+	}
+	s.post(start, setupProof, cookie, 400)
+	s.post(start, factorProof(codes[0]), cookie, 400)
+	setup := decodeBody[api.TotpSetup](t, s.post(start, factorProof(codes[1]), cookie, 200))
+	w := s.post("me/security/confirm", factorProof(testCode(t, setup.Secret, time.Now())), cookie, 200)
+	kit := decodeBody[api.RecoveryKit](t, w)
+	c := s.pending()
+	s.post("auth/challenge", answer(c, codes[2]), nil, 400)
+	s.post("auth/challenge", answer(c, kit.RecoveryCodes[0]), nil, 200)
+}
+
+func TestReplacementAppProofAndAttemptLimit(t *testing.T) {
+	s := newIdentitySite(t)
+	first, _, cookie := s.required()
+	const start, confirm = "me/security/setup", "me/security/confirm"
+	code := testCode(t, first.Enrollment.Secret, time.Now().Add(30*time.Second))
+	setup := decodeBody[api.TotpSetup](t, s.post(start, factorProof(code), cookie, 200))
+	s.post(start, factorProof(code), cookie, 400)
+	s.post(start, setupProof, cookie, 400)
+	for range 5 {
+		s.post(confirm, factorProof("incorrect"), cookie, 400)
+	}
+	s.post(confirm, factorProof(testCode(t, setup.Secret, time.Now())), cookie, 400)
+	s.check(`SELECT replacing AND attempts=5 AND (SELECT count(*)=10 FROM recovery_codes)
+		AND NOT EXISTS(SELECT FROM audit_log WHERE action='totp.replace') FROM totp_setups`)
+	if s.securityState(cookie).ReplacementUntil != nil {
+		t.Fatal("app proof granted a recovery window")
+	}
 }
 
 func TestRequiredChallengeFreshnessAndThrottle(t *testing.T) {

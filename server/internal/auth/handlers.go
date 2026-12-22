@@ -75,7 +75,7 @@ func (h *handlers) login(w http.ResponseWriter, r *http.Request) {
 
 	// Do not turn a password verified before a reset or deactivation into
 	// authority afterwards. Only the short issuance phase takes the lock.
-	var token string
+	var session issuedSession
 	var me api.Me
 	var challenge api.LoginChallenge
 	err = h.identityTx(ctx, a.WorkspaceID, func(tx pgx.Tx) error {
@@ -93,11 +93,11 @@ func (h *handlers) login(w http.ResponseWriter, r *http.Request) {
 			challenge, err = h.startChallenge(ctx, tx, a, email, version, !enrolled)
 			return err
 		}
-		token, err = issueSession(ctx, tx, a, false)
+		session, err = issueSession(ctx, tx, a, false, false)
 		if err != nil {
 			return err
 		}
-		me, err = readProfile(tx.QueryRow(ctx, profile+profileWhere, a.WorkspaceID, a.UserID))
+		me, err = readProfile(tx.QueryRow(ctx, profile+profileWhere, a.WorkspaceID, a.UserID), session.tag)
 		if err != nil {
 			return err
 		}
@@ -115,7 +115,7 @@ func (h *handlers) login(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, http.StatusAccepted, challenge)
 		return
 	}
-	http.SetCookie(w, h.sessionCookie(token, int(lifetime.Seconds())))
+	http.SetCookie(w, h.sessionCookie(session.token, int(lifetime.Seconds())))
 	httpx.JSON(w, http.StatusOK, me)
 }
 
@@ -131,7 +131,7 @@ func throttled(w http.ResponseWriter) {
 func (h *handlers) logout(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	err := h.sessionTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE token_hash=$1`, sessionHash(ctx)); err != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE token_hash=$1`, capturedSession(ctx).hash); err != nil {
 			return err
 		}
 		return audit(ctx, tx, Actor(ctx), "logout")
@@ -149,21 +149,23 @@ const profile = ` SELECT u.id, u.name, w.id, w.name, m.role,w.timezone,w.week_st
 	ARRAY(SELECT permission FROM role_permissions WHERE role = m.role ORDER BY permission)
 	FROM memberships m JOIN users u ON u.id = m.user_id JOIN workspaces w ON w.id = m.workspace_id`
 
-func readProfile(row pgx.Row) (api.Me, error) {
-	var me api.Me
+func readProfile(row pgx.Row, tag string) (api.Me, error) {
+	me := api.Me{SessionTag: &tag}
 	err := row.Scan(&me.User.Id, &me.User.Name, &me.Workspace.Id, &me.Workspace.Name, &me.Role, &me.Timezone, &me.WeekStart, &me.Permissions)
 	return me, err
 }
 
 func (h *handlers) me(w http.ResponseWriter, r *http.Request) {
-	a := Actor(r.Context())
-	me, err := readProfile(h.pool.QueryRow(r.Context(), profile+profileWhere, a.WorkspaceID, a.UserID))
-	if errors.Is(err, pgx.ErrNoRows) {
-		unauthorized(w)
-		return
-	}
+	ctx := r.Context()
+	a := Actor(ctx)
+	var me api.Me
+	err := h.sessionRead(ctx, func(tx pgx.Tx) error {
+		var err error
+		me, err = readProfile(tx.QueryRow(ctx, profile+profileWhere, a.WorkspaceID, a.UserID), capturedSession(ctx).tag)
+		return err
+	})
 	if err != nil {
-		failed(w)
+		identityError(w, err)
 		return
 	}
 	httpx.JSON(w, http.StatusOK, me)
@@ -174,8 +176,7 @@ func (h *handlers) members(w http.ResponseWriter, r *http.Request) {
 	a := Actor(ctx)
 	var status int
 	var people []api.Person
-	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
-	err := pgx.BeginTxFunc(ctx, h.pool, opts, func(tx pgx.Tx) error {
+	err := h.sessionRead(ctx, func(tx pgx.Tx) error {
 		var err error
 		status, err = access.Check(ctx, tx, a, "", "workspace.admin")
 		if err != nil || status != 0 {
@@ -190,7 +191,7 @@ func (h *handlers) members(w http.ResponseWriter, r *http.Request) {
 		return err
 	})
 	if err != nil {
-		failed(w)
+		identityError(w, err)
 		return
 	}
 	if status != 0 {

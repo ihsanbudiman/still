@@ -77,6 +77,10 @@ func TestSessionLifecycle(t *testing.T) {
 		return c, me
 	}
 	c, original := login()
+	if original.SessionTag == nil || *original.SessionTag == "" {
+		t.Fatal("missing session marker")
+	}
+	call(t, mux, "GET", "me", "", &http.Cookie{Name: CookieName, Value: *original.SessionTag}, 401)
 	if original.Role != "admin" || !slices.Contains(original.Permissions, "project.create") {
 		t.Fatal("missing admin capabilities")
 	}
@@ -113,7 +117,7 @@ func TestSessionLifecycle(t *testing.T) {
 		t.Fatal("session retained stale role")
 	}
 	second, current := login()
-	if current.Role != "viewer" || c.Value == second.Value {
+	if current.Role != "viewer" || c.Value == second.Value || current.SessionTag == nil || *current.SessionTag == *original.SessionTag {
 		t.Fatal("login did not bind fresh session to current role")
 	}
 	w = call(t, mux, "POST", "auth/logout", "", c, 204)

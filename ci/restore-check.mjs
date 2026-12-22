@@ -77,7 +77,10 @@ if (phase === 'freeze') {
     await api('/me', 401);
     cookie = undefined;
     await api('/auth/login', 200, admin);
-    assert.deepEqual(await api('/me'), proof.me);
+    const { sessionTag, ...restoredIdentity } = await api('/me');
+    const { sessionTag: originalTag, ...originalIdentity } = proof.me;
+    assert.ok(sessionTag && originalTag && sessionTag !== originalTag);
+    assert.deepEqual(restoredIdentity, originalIdentity);
     assert.equal((await api('/projects/FS/issues/1')).title, frozen);
     assert.deepEqual(await api(historyPath), proof.history);
     assert.deepEqual((await api(path)).items, [original]);

@@ -131,7 +131,7 @@ func replaceCodes(ctx context.Context, tx pgx.Tx, a access.Actor) ([]string, err
 
 // A nil kit means a failed proof. No credential rows are changed then; the
 // caller commits just the attempt counter, not a session or a factor.
-func (h *handlers) enroll(ctx context.Context, tx pgx.Tx, a access.Actor, ciphertext, scope []byte, code string) ([]string, error) {
+func (h *handlers) enroll(ctx context.Context, tx pgx.Tx, a access.Actor, ciphertext, scope []byte, code string, replacing bool) ([]string, error) {
 	secret, err := h.openSeed(ciphertext, scope)
 	if err != nil {
 		return nil, err
@@ -141,38 +141,59 @@ func (h *handlers) enroll(ctx context.Context, tx pgx.Tx, a access.Actor, cipher
 		return nil, nil
 	}
 	sealed := h.key.Seal(nil, nil, []byte(secret), seedScope(a, "factor", nil))
-	_, err = tx.Exec(ctx, `INSERT INTO totp_factors(workspace_id,user_id,secret_ciphertext,last_step) VALUES($1,$2,$3,$4)`, a.WorkspaceID, a.UserID, sealed, step)
+	action := "totp.enable"
+	query := `INSERT INTO totp_factors(workspace_id,user_id,secret_ciphertext,last_step) VALUES($1,$2,$3,$4)`
+	if replacing {
+		action = "totp.replace"
+		query = `UPDATE totp_factors SET secret_ciphertext=$3,last_step=$4,key_version=1,enabled_at=statement_timestamp()
+			WHERE workspace_id=$1 AND user_id=$2`
+	}
+	tag, err := tx.Exec(ctx, query, a.WorkspaceID, a.UserID, sealed, step)
 	if err != nil {
 		return nil, err
 	}
-	if err = audit(ctx, tx, a, "totp.enable"); err != nil {
+	if tag.RowsAffected() != 1 {
+		return nil, errSession
+	}
+	if err = audit(ctx, tx, a, action); err != nil {
 		return nil, err
 	}
 	return replaceCodes(ctx, tx, a)
 }
 
-func (h *handlers) verifyFactor(ctx context.Context, tx pgx.Tx, a access.Actor, code string) (bool, error) {
+type factorKind int
+
+const (
+	invalidFactor factorKind = iota
+	appFactor
+	recoveryFactor
+)
+
+func (h *handlers) verifyFactor(ctx context.Context, tx pgx.Tx, a access.Actor, code string) (factorKind, error) {
 	var ciphertext []byte
 	var last int64
 	err := tx.QueryRow(ctx, `SELECT secret_ciphertext,last_step FROM totp_factors WHERE workspace_id=$1 AND user_id=$2 AND key_version=1`, a.WorkspaceID, a.UserID).Scan(&ciphertext, &last)
 	if err != nil {
-		return false, err
+		return invalidFactor, err
 	}
 	secret, err := h.openSeed(ciphertext, seedScope(a, "factor", nil))
 	if err != nil {
-		return false, err
+		return invalidFactor, err
 	}
 	if len(code) == 6 {
 		step, ok := acceptedStep(secret, code, time.Now(), last)
 		if !ok {
-			return false, nil
+			return invalidFactor, nil
 		}
 		tag, err := tx.Exec(ctx, `UPDATE totp_factors SET last_step=$3 WHERE workspace_id=$1 AND user_id=$2 AND last_step<$3`, a.WorkspaceID, a.UserID, step)
-		return tag.RowsAffected() == 1, err
+		if err != nil || tag.RowsAffected() != 1 {
+			return invalidFactor, err
+		}
+		return appFactor, nil
 	}
 	tag, err := tx.Exec(ctx, `DELETE FROM recovery_codes WHERE workspace_id=$1 AND user_id=$2 AND code_hash=$3`, a.WorkspaceID, a.UserID, tokenHash(strings.ToUpper(code)))
 	if err != nil || tag.RowsAffected() != 1 {
-		return false, err
+		return invalidFactor, err
 	}
-	return true, audit(ctx, tx, a, "recovery.use")
+	return recoveryFactor, audit(ctx, tx, a, "recovery.use")
 }

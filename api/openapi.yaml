@@ -1993,6 +1993,7 @@ components:
         permissions: { type: array, items: { type: string } }
         timezone: { type: string }
         weekStart: { type: string }
+        sessionTag: { type: string, description: Public per-session identifier for invalidating one-time displays. }
     LoginInput:
       type: object
       additionalProperties: false
@@ -3140,22 +3141,26 @@ components:
         secret: { type: string }
         uri: { type: string }
         expiresAt: { type: string, format: date-time }
+        sessionTag: { type: string }
     AccountSecurity:
       type: object
       additionalProperties: false
-      required: [email, enabled, required, recoveryCount, available]
+      required: [email, enabled, required, recoveryCount, available, sessionTag]
       properties:
         email: { type: string }
         enabled: { type: boolean }
         required: { type: boolean }
         recoveryCount: { type: integer }
         available: { type: boolean }
+        sessionTag: { type: string }
+        replacementUntil: { type: string, format: date-time }
     PasswordProof:
       type: object
       additionalProperties: false
       required: [password]
       properties:
         password: { type: string, writeOnly: true }
+        code: { type: string, writeOnly: true }
     FactorProof:
       type: object
       additionalProperties: false
@@ -3166,8 +3171,9 @@ components:
     RecoveryKit:
       type: object
       additionalProperties: false
-      required: [recoveryCodes]
+      required: [recoveryCodes, sessionTag]
       properties:
+        sessionTag: { type: string }
         recoveryCodes: { type: array, items: { type: string } }
     AccountRequestInput:
       type: object

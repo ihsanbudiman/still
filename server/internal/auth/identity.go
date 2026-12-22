@@ -12,6 +12,7 @@ import (
 
 	"still/internal/access"
 	"still/internal/httpx"
+	"still/internal/metrics"
 )
 
 var (
@@ -89,7 +90,10 @@ func validToken(token *string) bool {
 func (h *handlers) identityTx(ctx context.Context, workspace string, apply func(pgx.Tx) error) error {
 	return pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
 		var id string
-		if err := tx.QueryRow(ctx, `SELECT id FROM workspaces WHERE id=$1 FOR NO KEY UPDATE`, workspace).Scan(&id); err != nil {
+		start := time.Now()
+		err := tx.QueryRow(ctx, `SELECT id FROM workspaces WHERE id=$1 FOR NO KEY UPDATE`, workspace).Scan(&id)
+		metrics.WorkspaceLock(ctx, start, err)
+		if err != nil {
 			return err
 		}
 		return apply(tx)
@@ -97,7 +101,18 @@ func (h *handlers) identityTx(ctx context.Context, workspace string, apply func(
 }
 
 func (h *handlers) sessionTx(ctx context.Context, apply func(pgx.Tx) error) error {
-	return h.identityTx(ctx, Actor(ctx).WorkspaceID, func(tx pgx.Tx) error {
+	return h.identityTx(ctx, Actor(ctx).WorkspaceID, withCurrent(ctx, apply))
+}
+
+// Require runs before the handler. Check that same session and role again
+// in the snapshot used for both permission checks and response data.
+func (h *handlers) sessionRead(ctx context.Context, read func(pgx.Tx) error) error {
+	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+	return pgx.BeginTxFunc(ctx, h.pool, opts, withCurrent(ctx, read))
+}
+
+func withCurrent(ctx context.Context, apply func(pgx.Tx) error) func(pgx.Tx) error {
+	return func(tx pgx.Tx) error {
 		current, err := Current(ctx, tx)
 		if err != nil {
 			return err
@@ -106,19 +121,25 @@ func (h *handlers) sessionTx(ctx context.Context, apply func(pgx.Tx) error) erro
 			return errSession
 		}
 		return apply(tx)
-	})
+	}
 }
 
-func issueSession(ctx context.Context, tx pgx.Tx, a access.Actor, second bool) (string, error) {
-	token := randomToken()
-	tag, err := tx.Exec(ctx, `INSERT INTO sessions(workspace_id,user_id,auth_version,second_factor,token_hash,expires_at)
-		SELECT workspace_id,user_id,auth_version,$3,$4,statement_timestamp()+$5::interval
-		FROM memberships WHERE workspace_id=$1 AND user_id=$2 AND active`,
-		a.WorkspaceID, a.UserID, second, tokenHash(token), lifetime)
-	if err == nil && tag.RowsAffected() != 1 {
-		return "", errSession
+type issuedSession struct {
+	token string
+	tag   string
+}
+
+func issueSession(ctx context.Context, tx pgx.Tx, a access.Actor, second, recovered bool) (issuedSession, error) {
+	s := issuedSession{token: randomToken()}
+	err := tx.QueryRow(ctx, `INSERT INTO sessions(workspace_id,user_id,auth_version,second_factor,token_hash,expires_at,recovery_verified_at)
+		SELECT workspace_id,user_id,auth_version,$3,$4,statement_timestamp()+$5::interval,
+			CASE WHEN $6 THEN statement_timestamp() END
+		FROM memberships WHERE workspace_id=$1 AND user_id=$2 AND active RETURNING session_tag`,
+		a.WorkspaceID, a.UserID, second, tokenHash(s.token), lifetime, recovered).Scan(&s.tag)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return issuedSession{}, errSession
 	}
-	return token, err
+	return s, err
 }
 
 // A credential change invalidates incomplete logins, optional setups (by

@@ -15,6 +15,7 @@ import (
 
 	"still/internal/access"
 	"still/internal/api"
+	"still/internal/metrics"
 	"still/internal/testdb"
 )
 
@@ -164,14 +165,14 @@ func (s *identitySite) required() (api.LoginChallenge, []string, *http.Cookie) {
 	s.t.Helper()
 	s.exec(`UPDATE workspaces SET require_totp=true`)
 	c := s.pending()
-	if c.Enrollment == nil || c.Enrollment.Secret == "" {
+	if c.Enrollment == nil || c.Enrollment.Secret == "" || c.Enrollment.SessionTag != nil {
 		s.t.Fatal("missing required enrollment")
 	}
 	s.check(`SELECT NOT EXISTS(SELECT FROM sessions) AND NOT EXISTS(SELECT FROM totp_factors)
 		AND EXISTS(SELECT FROM login_challenges WHERE token_hash=$1 AND enrollment_ciphertext IS NOT NULL)`, tokenHash(c.Challenge))
 	w := s.post("auth/challenge", answer(c, testCode(s.t, c.Enrollment.Secret, time.Now())), nil, 200)
 	result := decodeBody[api.ChallengeResult](s.t, w)
-	if result.Me.Role != "admin" || result.RecoveryCodes == nil || len(*result.RecoveryCodes) != 10 {
+	if result.Me.Role != "admin" || result.Me.SessionTag == nil || result.RecoveryCodes == nil || len(*result.RecoveryCodes) != 10 {
 		s.t.Fatal("required enrollment did not return a recovery kit")
 	}
 	return c, *result.RecoveryCodes, sessionCookie(s.t, w)
@@ -215,6 +216,40 @@ func (s *identitySite) once(path, left, right string, status int) {
 	}
 	if first.Code != status || second.Code != 400 || len(second.Result().Cookies()) != 0 || second.Header().Get("Cache-Control") != "no-store" {
 		s.t.Fatalf("%s: concurrent statuses %d and %d", path, first.Code, second.Code)
+	}
+}
+
+func TestIdentityReadsRejectPromotionAfterRequire(t *testing.T) {
+	s := newIdentitySite(t)
+	s.exec(`UPDATE memberships SET role='member'`)
+	monitor := metrics.New()
+	login := call(t, monitor.Wrap(s.mux), "POST", "auth/login", loginJSON, nil, 200)
+	if locks := monitor.Snapshot().Locks; len(locks) == 0 || locks[0].Name != "Workspace" || locks[0].Count != 1 {
+		t.Fatal("identity transaction did not record workspace lock")
+	}
+	cookie := sessionCookie(t, login)
+	call(t, s.mux, "GET", "members", "", cookie, 403)
+
+	// Pause exactly between Require and each read. All three handlers
+	// resume with the same captured, now revoked, member session.
+	var captured *http.Request
+	pause := Require(s.pool, func(w http.ResponseWriter, r *http.Request) {
+		captured = r
+		noContent(w)
+	})
+	call(t, pause, "GET", "members", "", cookie, 204)
+	if Actor(captured.Context()).Role != "member" {
+		t.Fatal("wrong pre-promotion role")
+	}
+	s.exec(`WITH promoted AS (
+		UPDATE memberships SET role='admin',auth_version=auth_version+1 RETURNING workspace_id,user_id)
+		DELETE FROM sessions s USING promoted p WHERE s.workspace_id=p.workspace_id AND s.user_id=p.user_id`)
+	h := handlers{pool: s.pool}
+	for path, read := range map[string]http.HandlerFunc{"me": h.me, "members": h.members, "me/security": h.security} {
+		resume := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			read(w, r.WithContext(captured.Context()))
+		})
+		call(t, resume, "GET", path, "", cookie, 401)
 	}
 }
 

@@ -531,11 +531,13 @@ type AccountRequestInput struct {
 
 // AccountSecurity defines model for AccountSecurity.
 type AccountSecurity struct {
-	Available     bool   `json:"available"`
-	Email         string `json:"email"`
-	Enabled       bool   `json:"enabled"`
-	RecoveryCount int    `json:"recoveryCount"`
-	Required      bool   `json:"required"`
+	Available        bool       `json:"available"`
+	Email            string     `json:"email"`
+	Enabled          bool       `json:"enabled"`
+	RecoveryCount    int        `json:"recoveryCount"`
+	ReplacementUntil *time.Time `json:"replacementUntil,omitempty"`
+	Required         bool       `json:"required"`
+	SessionTag       string     `json:"sessionTag"`
 }
 
 // AdminProject defines model for AdminProject.
@@ -1429,10 +1431,13 @@ type LoginInput struct {
 type Me struct {
 	Permissions []string `json:"permissions"`
 	Role        MeRole   `json:"role"`
-	Timezone    *string  `json:"timezone,omitempty"`
-	User        Person   `json:"user"`
-	WeekStart   *string  `json:"weekStart,omitempty"`
-	Workspace   Person   `json:"workspace"`
+
+	// SessionTag Public per-session identifier for invalidating one-time displays.
+	SessionTag *string `json:"sessionTag,omitempty"`
+	Timezone   *string `json:"timezone,omitempty"`
+	User       Person  `json:"user"`
+	WeekStart  *string `json:"weekStart,omitempty"`
+	Workspace  Person  `json:"workspace"`
 }
 
 // MeRole defines model for Me.Role.
@@ -1485,6 +1490,7 @@ type OrderColumnsInput struct {
 
 // PasswordProof defines model for PasswordProof.
 type PasswordProof struct {
+	Code     *string `json:"code,omitempty"`
 	Password *string `json:"password,omitempty"`
 }
 
@@ -1571,6 +1577,7 @@ type ReactionInput struct {
 // RecoveryKit defines model for RecoveryKit.
 type RecoveryKit struct {
 	RecoveryCodes []string `json:"recoveryCodes"`
+	SessionTag    string   `json:"sessionTag"`
 }
 
 // Release defines model for Release.
@@ -1752,9 +1759,10 @@ type TimingSummary struct {
 
 // TotpSetup defines model for TotpSetup.
 type TotpSetup struct {
-	ExpiresAt time.Time `json:"expiresAt"`
-	Secret    string    `json:"secret"`
-	Uri       string    `json:"uri"`
+	ExpiresAt  time.Time `json:"expiresAt"`
+	Secret     string    `json:"secret"`
+	SessionTag *string   `json:"sessionTag,omitempty"`
+	Uri        string    `json:"uri"`
 }
 
 // UpdateBoardInput defines model for UpdateBoardInput.
