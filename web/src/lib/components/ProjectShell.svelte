@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goto, pushState } from '$app/navigation';
   import { page } from '$app/state';
+  import { onDestroy } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import * as Dialog from './ui/dialog';
   import { Button } from './ui/button';
@@ -13,11 +14,46 @@
   import BoardFilters from '$lib/features/board/BoardFilters.svelte';
   import CreateIssue from '$lib/features/board/CreateIssue.svelte';
   import IssuePanel from '$lib/features/board/IssuePanel.svelte';
-  import { filterQuery, parseFilters, type Filters } from '$lib/features/board/filters';
-  import { issues, columns, type Column } from '$lib/features/board/fixtures';
+  import {
+    filterIssues,
+    mine,
+    filterQuery,
+    parseFilters,
+    type Filters
+  } from '$lib/features/board/filters';
+  import { createMutation } from '@tanstack/svelte-query';
+  import {
+    ApiError,
+    moveIssue,
+    type Board as BoardData,
+    type Project,
+    type Column,
+    type Issue
+  } from '$lib/api/client';
+  import { useSession } from '$lib/state/session';
+  import { failure, retryable, retryKeys } from '$lib/state/requests';
+  import { projectMove, type Move } from '$lib/features/board/move';
   import { previousPageMatches, viewPath, views, type View } from '$lib/state/navigation';
 
-  let { view }: { view: View } = $props();
+  let {
+    view,
+    board,
+    projects,
+    directIssue,
+    newProject,
+    refresh
+  }: {
+    view: View;
+    board: BoardData;
+    projects: Project[];
+    directIssue?: string;
+    newProject?: () => void;
+    refresh: () => Promise<void>;
+  } = $props();
+  const session = useSession();
+  const userId = $derived(session.me.user.id);
+  const projectKey = $derived(board.project.key);
+  const canWrite = $derived(session.me.permissions.includes('issue.write'));
   const current = $derived(views.find((tab) => tab.id === view)!);
   const mobile = new MediaQuery('(max-width: 860px)');
   let collapsed = $state(false);
@@ -27,19 +63,66 @@
   $effect(() => {
     if (!mobile.current) drawer = false;
   });
-  let showEpic = $state(true);
+
+  let showAssignee = $state(true);
   let input = $state<HTMLInputElement>();
   let overlay = $state<'search' | 'create' | 'shortcuts'>();
-  let initial = $state<Column>(columns[0]);
+  let initial = $state<Column>();
+  let createdKey = $state<string>();
+  let active = true;
+  onDestroy(() => {
+    active = false;
+  });
   const filters = $derived(parseFilters(page.url.searchParams));
   const isMine = $derived(
     view === 'board' &&
       filters.assignee === 'me' &&
       filters.status === 'open' &&
-      filters.sprint === 'all'
+      filters.sprint === 'all' &&
+      !filters.q &&
+      !filters.type
   );
-  const issueKey = $derived(page.state.issuePanelKey ?? page.url.searchParams.get('issue'));
-  const issue = $derived(issues.find((item) => item.key === issueKey));
+  const issueKey = $derived(
+    directIssue ?? page.state.issuePanelKey ?? page.url.searchParams.get('issue')
+  );
+
+  let optimistic = $state.raw<Move>();
+  const display = $derived(optimistic ? projectMove(board, optimistic) : board);
+  const count = $derived(filterIssues(display, mine, userId).length);
+  const keyFor = retryKeys();
+  const moving = createMutation(() => ({
+    mutationFn: ({ id, input }: Move) => moveIssue(id, input, keyFor(id, input)),
+    onError: () => {
+      optimistic = undefined;
+    },
+    onSettled: async () => {
+      await refresh();
+      optimistic = undefined;
+    }
+  }));
+  const moveError = $derived(
+    moving.error
+      ? moving.error instanceof ApiError && moving.error.status === 409
+        ? 'The issue or its destination changed. Check the latest order and move it again.'
+        : 'Could not move issue. ' + failure(moving.error)
+      : ''
+  );
+  const retryMove = $derived(
+    moving.isError && retryable(moving.error)
+      ? () => {
+          if (moving.variables) move(moving.variables);
+        }
+      : undefined
+  );
+  function dismiss() {
+    moving.reset();
+  }
+  function move(request: Move) {
+    if (moving.isPending || !canWrite) return;
+    createdKey = undefined;
+    optimistic = request;
+    moving.mutate(request);
+  }
 
   function update(filters: Filters) {
     const url = new URL(page.url);
@@ -49,9 +132,17 @@
 
   function openIssue(key?: string) {
     const url = new URL(page.url);
+    createdKey = undefined;
     if (key) {
+      if (!moving.isPending) dismiss();
       url.searchParams.set('issue', key);
       pushState(url, { ...page.state, issuePanelKey: key });
+      return;
+    }
+    if (directIssue) {
+      url.pathname = viewPath(projectKey, 'board');
+      url.searchParams.delete('issue');
+      void goto(url, { replaceState: true });
       return;
     }
     url.searchParams.delete('issue');
@@ -62,18 +153,32 @@
     void goto(url, { keepFocus: true, noScroll: true, replaceState: true });
   }
 
-  function create(column: Column = columns[0]) {
+  function create(column: Column = board.columns[0]) {
+    if (!canWrite) return;
     initial = column;
     overlay = 'create';
   }
 
+  async function created(issue: Issue) {
+    await refresh();
+    if (!active) return;
+    overlay = undefined;
+    if (
+      view !== 'board' ||
+      !filterIssues(board, filters, userId).some((card) => card.id === issue.id)
+    ) {
+      if (view === 'board') createdKey = issue.key;
+      else openIssue(issue.key);
+    }
+  }
   function keyboard(event: KeyboardEvent) {
     if (
       event.defaultPrevented ||
       event.isComposing ||
       event.repeat ||
       overlay ||
-      issue ||
+      issueKey ||
+      document.querySelector('[role="dialog"]') ||
       document.querySelector('[role="menu"]')
     )
       return;
@@ -91,7 +196,7 @@
     )
       return;
 
-    if (key === 'c') create();
+    if (key === 'c' && canWrite) create();
     else if (key === '?') overlay = 'shortcuts';
     else if (key === '/' && input) input.focus();
     else if (view === 'board' && (key === 'j' || key === 'k')) {
@@ -108,12 +213,16 @@
   }
 </script>
 
-<svelte:head><title>{current.name} · Warung POS · Still</title></svelte:head>
+<svelte:head><title>{current.name} · {board.project.name} · Still</title></svelte:head>
 <svelte:window onkeydown={keyboard} />
 
 {#snippet sidebar()}
   <Sidebar
     {isMine}
+    {projects}
+    {projectKey}
+    {newProject}
+    {count}
     search={() => {
       drawer = false;
       overlay = 'search';
@@ -143,18 +252,26 @@
 
   <main class={{ collapsed }}>
     <ProjectHeader
-      title={view === 'board' ? 'Team board' : current.name}
+      project={board.project}
+      title={view === 'board' ? board.name : current.name}
       {expanded}
       toggle={() => {
         if (mobile.current) drawer = !drawer;
         else collapsed = !collapsed;
       }}
-      create={() => create()}
+      create={canWrite ? () => create() : undefined}
     />
     <div class="toolbar">
-      <ProjectTabs {view} />
+      <ProjectTabs {view} {projectKey} />
       {#if view === 'board'}
-        <BoardFilters {filters} {update} bind:showEpic bind:input />
+        <BoardFilters
+          people={board.people}
+          {userId}
+          {filters}
+          {update}
+          bind:showAssignee
+          bind:input
+        />
       {/if}
     </div>
     <div
@@ -164,7 +281,35 @@
       class="flex flex-1 min-h-0 flex-col overflow-hidden"
     >
       {#if view === 'board'}
-        <Board {filters} {update} {showEpic} {create} open={openIssue} />
+        {#if !issueKey}
+          {#if moveError}
+            <div role="alert" class="flex flex-wrap items-center gap-2 px-3 py-2 border-b">
+              {moveError}
+              {#if retryMove}<Button variant="outline" onclick={retryMove}>Retry</Button>{/if}
+              <Button variant="ghost" onclick={dismiss}>Dismiss</Button>
+            </div>
+          {:else if moving.isPending}
+            <p role="status" class="sr-only">Moving issue…</p>
+          {:else if createdKey}
+            <div role="status" class="flex items-center gap-2 px-3 py-2 border-b">
+              Created {createdKey}. <Button variant="outline" onclick={() => openIssue(createdKey)}>
+                Open issue
+              </Button>
+              <Button variant="ghost" onclick={() => (createdKey = undefined)}>Dismiss</Button>
+            </div>
+          {/if}
+        {/if}
+        <Board
+          board={display}
+          {userId}
+          {filters}
+          {update}
+          {showAssignee}
+          create={canWrite ? create : undefined}
+          open={openIssue}
+          move={canWrite ? move : undefined}
+          pending={moving.isPending}
+        />
       {:else}
         <section class="grid justify-items-center gap-1 px-5 py-[72px] text-center overflow-auto">
           <span
@@ -173,8 +318,10 @@
             <current.icon />
           </span>
           <h2 class="text-sm font-semibold">{current.name}</h2>
-          <p class="text-muted-foreground">This view isn’t available in the board preview.</p>
-          <Button class="mt-3.5" variant="outline" href={viewPath('board')}>Back to Board</Button>
+          <p class="text-muted-foreground">This view isn’t available yet.</p>
+          <Button class="mt-3.5" variant="outline" href={viewPath(projectKey, 'board')}>
+            Back to Board
+          </Button>
         </section>
       {/if}
     </div>
@@ -191,16 +338,33 @@
     <CommandPalette
       close={() => (overlay = undefined)}
       {openIssue}
+      issues={display.cards}
+      {projectKey}
+      {canWrite}
       create={() => create()}
       shortcuts={() => (overlay = 'shortcuts')}
     />
   {:else if overlay === 'create'}
-    <CreateIssue {initial} sprint={filters.sprint} />
+    {#if initial && canWrite}<CreateIssue {initial} {board} {created} />{/if}
   {:else if overlay === 'shortcuts'}
-    <Shortcuts />
+    <Shortcuts {canWrite} />
   {/if}
 </Dialog.Root>
-{#if issue}<IssuePanel {issue} close={() => openIssue()} />{/if}
+{#if issueKey}
+  {#key issueKey}
+    <IssuePanel
+      {issueKey}
+      board={display}
+      direct={!!directIssue}
+      close={() => openIssue()}
+      move={canWrite ? move : undefined}
+      pending={moving.isPending}
+      {moveError}
+      {retryMove}
+      {dismiss}
+    />
+  {/key}
+{/if}
 
 <style>
   .shell {

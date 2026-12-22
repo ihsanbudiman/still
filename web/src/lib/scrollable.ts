@@ -8,8 +8,19 @@ export function focusWhenScrollable(node: HTMLElement) {
     }
   };
   const observer = new ResizeObserver(update);
-  observer.observe(node);
-  for (const child of node.children) observer.observe(child);
-  update();
-  return () => observer.disconnect();
+  function observeContents() {
+    observer.disconnect();
+    observer.observe(node);
+    for (const child of node.children) observer.observe(child);
+    update();
+  }
+  // A filtered board or a late issue lookup can replace the entire contents
+  // without changing the viewport's own dimensions.
+  const children = new MutationObserver(observeContents);
+  children.observe(node, { childList: true });
+  observeContents();
+  return () => {
+    children.disconnect();
+    observer.disconnect();
+  };
 }

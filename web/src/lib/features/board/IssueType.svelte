@@ -1,9 +1,9 @@
 <script lang="ts">
   import { Bookmark, Bug, Check } from '@lucide/svelte';
-  import type { Issue } from './fixtures';
+  import type { Issue } from '$lib/api/client';
   let { type }: { type: Issue['type'] } = $props();
-  const icons = { Story: Bookmark, Bug, Task: Check };
-  const colors = { Story: 'green', Bug: 'destructive', Task: 'blue' };
+  const icons = { story: Bookmark, bug: Bug, task: Check };
+  const colors = { story: 'green', bug: 'destructive', task: 'blue' };
   const Icon = $derived(icons[type]);
 </script>
 

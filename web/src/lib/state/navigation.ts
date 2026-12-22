@@ -8,8 +8,29 @@ export const views = [
   { id: 'burndown', name: 'Burndown', icon: ChartLine }
 ] as const;
 export type View = (typeof views)[number]['id'];
-export const viewPath = (view: View) => '/p/WR/' + view;
-export const myWork = viewPath('board') + '?assignee=me&status=open&sprint=all';
+export const viewPath = (key: string, view: View) => '/p/' + key + '/' + view;
+export const myWork = (key: string) =>
+  viewPath(key, 'board') + '?assignee=me&status=open&sprint=all';
+
+export function parseIssueKey(value?: string | null) {
+  const key = value?.toUpperCase();
+  const parts = key?.match(/^([A-Z][A-Z0-9]{1,9})-([1-9]\d*)$/);
+  if (!key || !parts || !Number.isSafeInteger(Number(parts[2]))) return;
+  return { project: parts[1], number: Number(parts[2]), key };
+}
+
+// Allow only known application destinations, never an absolute/network URL.
+export function returnPath(value: string | null) {
+  if (!value) return '/';
+  const path = value.split('?', 1)[0];
+  if (
+    path === '/' ||
+    /^\/p\/[a-z][a-z0-9]{1,9}(?:\/(?:board|backlog|issues|timeline|burndown))?$/i.test(path) ||
+    /^\/issue\/[a-z][a-z0-9]{1,9}-[1-9]\d*$/i.test(path)
+  )
+    return value;
+  return '/';
+}
 
 // Shallow page state is cleared on reload. Only traverse back when the entry
 // immediately below the panel is the exact same filtered board.

@@ -1,29 +1,74 @@
 <script lang="ts">
   import { focusWhenScrollable } from '$lib/scrollable';
-  import {
-    Calendar,
-    CircleDot,
-    Flag,
-    Hash,
-    Layers,
-    Maximize2,
-    Minimize2,
-    RefreshCw,
-    Tag,
-    User,
-    X
-  } from '@lucide/svelte';
+  import { CircleDot, Flag, Layers, Maximize2, Minimize2, User, X } from '@lucide/svelte';
   import { Dialog } from 'bits-ui';
+  import { createQuery } from '@tanstack/svelte-query';
+  import { getIssue, type Board } from '$lib/api/client';
+  import { failure } from '$lib/state/requests';
+  import { useSession } from '$lib/state/session';
+  import { parseIssueKey } from '$lib/state/navigation';
   import { Button } from '$lib/components/ui/button';
   import Avatar from '$lib/components/Avatar.svelte';
   import PriorityMark from './PriorityMark.svelte';
   import IssueType from './IssueType.svelte';
   import StatusMark from './StatusMark.svelte';
-  import { columns, epics, people, sprints, type Issue } from './fixtures';
+  import MoveIssue from './MoveIssue.svelte';
+  import { label } from './options';
+  import type { Move } from './move';
 
-  let { issue, close }: { issue: Issue; close: () => void } = $props();
+  let {
+    issueKey,
+    board,
+    direct,
+    close,
+    move,
+    pending,
+    moveError,
+    retryMove,
+    dismiss
+  }: {
+    issueKey: string;
+    board: Board;
+    direct: boolean;
+    close: () => void;
+    move?: (request: Move) => void;
+    pending: boolean;
+    moveError: string;
+    retryMove?: () => void;
+    dismiss: () => void;
+  } = $props();
+
+  const session = useSession();
+  const parsed = $derived(parseIssueKey(issueKey));
+  const valid = $derived(!!parsed && parsed.project === board.project.key);
+  const card = $derived(board.cards.find((item) => item.key === parsed?.key));
+  const lookup = createQuery(() => ({
+    queryKey: [...session.scope, 'issue', board.project.id, parsed?.number],
+    queryFn: ({ signal }) => getIssue(board.project.key, parsed!.number, signal),
+    enabled: valid && (direct || !card)
+  }));
+  const issue = $derived(
+    !valid
+      ? undefined
+      : !card || (!pending && lookup.data && lookup.data.positionVersion > card.positionVersion)
+        ? lookup.data
+        : card
+  );
+  const column = $derived(board.columns.find((item) => item.id === issue?.columnId));
   let wide = $state(false);
-  const column = $derived(columns.find((column) => column.id === issue.status)!);
+
+  // Moving between columns replaces the button that opened the dialog.
+  function restoreCard(event: Event) {
+    if (!parsed || direct) return;
+    const button = document.querySelector<HTMLButtonElement>(
+      '[data-issue-key="' + parsed.key + '"]'
+    );
+    if (button) {
+      event.preventDefault();
+      button.focus({ preventScroll: true });
+      button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }
 </script>
 
 <Dialog.Root
@@ -34,14 +79,10 @@
 >
   <Dialog.Portal>
     <Dialog.Overlay class="fixed inset-0 z-40" />
-    <Dialog.Content class={'panel' + (wide ? ' wide' : '')}>
+    <Dialog.Content onCloseAutoFocus={restoreCard} class={'panel' + (wide ? ' wide' : '')}>
       <header class="header-row">
-        {#if issue.epic}
-          <span class="text-muted-foreground" title={epics[issue.epic].title}>
-            WR-{issue.epic} &nbsp;/
-          </span>
-        {/if}
-        <IssueType type={issue.type} /><span class="grow font-medium">{issue.key}</span>
+        {#if issue}<IssueType type={issue.type} />{/if}
+        <span class="grow font-medium">{parsed?.key ?? 'Issue'}</span>
         <Button
           size="icon"
           variant="ghost"
@@ -56,46 +97,53 @@
         {@attach focusWhenScrollable}
         role="region"
         aria-label="Issue details"
-        class="overflow-auto focus-visible:outline-offset-[-2px] px-5 pt-[18px] pb-6"
+        class="overflow-auto focus-visible:outline-offset-[-2px] px-5 pt-[18px] pb-6 wrap-anywhere"
       >
-        <Dialog.Title
-          class="mb-3.5 text-[18px] font-semibold leading-[1.35] tracking-[-.015em] text-pretty"
-        >
-          {issue.title}
-        </Dialog.Title>
-        <dl>
-          <dt><CircleDot /> Status</dt>
-          <dd><StatusMark {column} />{column.name}</dd>
-          <dt><User /> Assignee</dt>
-          <dd><Avatar person={issue.assignee} />{people[issue.assignee].name}</dd>
-          <dt><Flag /> Priority</dt>
-          <dd><PriorityMark priority={issue.priority} />{issue.priority}</dd>
-          <dt><RefreshCw /> Sprint</dt>
-          <dd>{issue.sprint === 'backlog' ? 'Backlog' : sprints[issue.sprint].name}</dd>
-          <dt><Calendar /> Due</dt>
-          <dd>
-            {issue.due
-              ? new Date(issue.due + 'T12:00').toLocaleDateString('en-GB', {
-                  day: 'numeric',
-                  month: 'short'
-                })
-              : 'No date'}
-          </dd>
-          <dt><Hash /> Points</dt>
-          <dd>{issue.points}</dd>
-          <dt><Tag /> Labels</dt>
-          <dd>
-            {#each issue.labels as label}<span class="rounded-md bg-muted px-1.5 text-xs leading-5">
-                {label}
-              </span>{/each}
-          </dd>
-          {#if issue.epic}<dt><Layers /> Parent</dt>
-            <dd>{epics[issue.epic].title}</dd>{/if}
-        </dl>
-        <h3 class="mt-[22px] mb-2 font-semibold">Description</h3>
-        <Dialog.Description class="text-[13.5px] leading-[1.6] text-secondary-foreground">
-          {issue.description ?? 'No description.'}
-        </Dialog.Description>
+        {#if !valid || (lookup.isError && (direct || !card))}
+          <Dialog.Title>Issue unavailable</Dialog.Title>
+          <p role="alert" class="my-4">
+            {lookup.error ? failure(lookup.error) : 'Issue not found in this project.'}
+          </p>
+          {#if valid}<Button variant="outline" onclick={() => lookup.refetch()}>Retry</Button>{/if}
+        {:else if !issue}
+          <Dialog.Title>Loading issue…</Dialog.Title>
+        {:else}
+          <Dialog.Title
+            class="mb-3.5 text-[18px] font-semibold leading-[1.35] tracking-[-.015em] text-pretty"
+          >
+            {issue.title}
+          </Dialog.Title>
+          <dl>
+            <dt><CircleDot /> Status</dt>
+            <dd>
+              {#if column}<StatusMark {column} />{column.name}{:else}Unknown{/if}
+            </dd>
+            <dt><Layers /> Type</dt>
+            <dd><IssueType type={issue.type} />{label(issue.type)}</dd>
+            <dt><User /> Assignee</dt>
+            <dd><Avatar person={issue.assignee} />{issue.assignee?.name ?? 'Unassigned'}</dd>
+            <dt><Flag /> Priority</dt>
+            <dd><PriorityMark priority={issue.priority} />{label(issue.priority)}</dd>
+          </dl>
+          {#if move && card}
+            {#key issue.positionVersion}
+              <MoveIssue {board} {issue} {pending} {move} {dismiss} />
+            {/key}
+          {/if}
+          {#if moveError}
+            <div role="alert" class="mt-3 flex flex-wrap items-center gap-2">
+              {moveError}
+              {#if retryMove}<Button variant="outline" onclick={retryMove}>Retry</Button>{/if}
+              <Button variant="ghost" onclick={dismiss}>Dismiss</Button>
+            </div>
+          {/if}
+          <h3 class="mt-[22px] mb-2 font-semibold">Description</h3>
+          <Dialog.Description
+            class="whitespace-pre-wrap text-[13.5px] leading-[1.6] text-secondary-foreground"
+          >
+            {issue.description || 'No description.'}
+          </Dialog.Description>
+        {/if}
       </div>
     </Dialog.Content>
   </Dialog.Portal>

@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { priorities, type Issue } from './fixtures';
+  import { priorities } from './options';
+  import type { Issue } from '$lib/api/client';
   let { priority }: { priority: Issue['priority'] } = $props();
 </script>
 
 <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
   <title>{priority} priority</title>
-  {#if priority === 'Highest'}
+  {#if priority === 'highest'}
     <rect
       x="1.9"
       y="1.9"

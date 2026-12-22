@@ -3,15 +3,16 @@
   import * as Dialog from './ui/dialog';
   import { Button } from './ui/button';
 
-  const keys = [
+  let { canWrite }: { canWrite: boolean } = $props();
+  const keys = $derived([
     ['Search issues and commands', '⌘ / Ctrl', 'K'],
-    ['Create issue', 'C'],
+    ...(canWrite ? [['Create issue', 'C']] : []),
     ['Filter board by text', '/'],
     ['Next or previous card', 'J', 'K'],
     ['Open focused card', 'Enter'],
     ['Show shortcuts', '?'],
     ['Close', 'Esc']
-  ];
+  ]);
 </script>
 
 <Dialog.Content class="max-w-[min(420px,100%_-_32px)]">

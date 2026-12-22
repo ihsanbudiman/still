@@ -5,33 +5,39 @@
   import * as Dialog from './ui/dialog';
   import { myWork, views, viewPath } from '$lib/state/navigation';
   import { applyTheme, toggleTheme } from '$lib/state/theme';
-  import { issues } from '$lib/features/board/fixtures';
+  import type { Issue } from '$lib/api/client';
   import IssueType from '$lib/features/board/IssueType.svelte';
 
   let {
+    issues,
+    projectKey,
+    canWrite,
     close,
     openIssue,
     create,
     shortcuts
   }: {
+    issues: Issue[];
+    projectKey: string;
+    canWrite: boolean;
     close: () => void;
     openIssue: (key: string) => void;
     create: () => void;
     shortcuts: () => void;
   } = $props();
 
-  const commands = [
-    { name: 'Create issue', icon: Plus, run: () => create() },
+  const commands = $derived([
+    ...(canWrite ? [{ name: 'Create issue', icon: Plus, run: () => create() }] : []),
     ...views.map((view) => ({
       name: 'Go to ' + view.name.toLowerCase(),
       icon: view.icon,
-      run: () => goto(viewPath(view.id))
+      run: () => goto(viewPath(projectKey, view.id))
     })),
-    { name: 'My work', icon: CircleUserRound, run: () => goto(myWork) },
+    { name: 'My work', icon: CircleUserRound, run: () => goto(myWork(projectKey)) },
     { name: 'Switch light or dark', icon: SunMoon, run: toggleTheme },
     { name: 'Use system theme', icon: Monitor, run: () => applyTheme('system') },
     { name: 'Shortcuts', icon: Keyboard, run: () => shortcuts() }
-  ];
+  ]);
   const option =
     'flex min-h-9 cursor-pointer items-center gap-[9px] rounded-md px-2.5 data-selected:bg-hover-strong';
   const heading = 'px-2 pt-[7px] pb-1 text-[11.5px] font-medium text-muted-foreground';

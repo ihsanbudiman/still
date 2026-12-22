@@ -1,5 +1,5 @@
 <script lang="ts">
-  import ProjectShell from '$lib/components/ProjectShell.svelte';
+  import Workspace from '$lib/components/Workspace.svelte';
 </script>
 
-<ProjectShell view="board" />
+<Workspace view="board" />

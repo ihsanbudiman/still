@@ -1,0 +1,31 @@
+import { createContext } from 'svelte';
+import type { Me, Project } from '$lib/api/client';
+
+export const [useSession, provideSession] = createContext<{
+  readonly me: Me;
+  readonly scope: readonly string[];
+  readonly signingOut: boolean;
+  signOut: () => Promise<void>;
+  signedIn: (me: Me) => void;
+}>();
+
+export function scopeFor(me: Me) {
+  return [me.workspace.id, me.user.id] as const;
+}
+
+export function lastProject(scope: readonly string[], projects: Project[]) {
+  try {
+    const id = localStorage.getItem('still.project.' + scope.join('.'));
+    return projects.find((project) => project.id === id) ?? projects[0];
+  } catch {
+    return projects[0];
+  }
+}
+
+export function remember(scope: readonly string[], project: Project) {
+  try {
+    localStorage.setItem('still.project.' + scope.join('.'), project.id);
+  } catch {
+    // Board navigation is still available without persistent storage.
+  }
+}

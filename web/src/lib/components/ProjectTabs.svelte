@@ -1,7 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { views, viewPath, type View } from '$lib/state/navigation';
-  let { view }: { view: View } = $props();
+  let { view, projectKey }: { view: View; projectKey: string } = $props();
 
   function move(event: KeyboardEvent, index: number) {
     const offset = { ArrowLeft: -1, ArrowRight: 1, Home: -index, End: views.length - 1 - index }[
@@ -18,7 +18,7 @@
   {#each views as tab, index (tab.id)}
     <a
       role="tab"
-      href={viewPath(tab.id)}
+      href={viewPath(projectKey, tab.id)}
       aria-label={tab.name}
       title={tab.name}
       aria-selected={tab.id === view}
@@ -29,7 +29,7 @@
         if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
         if (event.key === ' ' || event.key === 'Enter') {
           event.preventDefault();
-          void goto(viewPath(tab.id), { keepFocus: true }).then(() => {
+          void goto(viewPath(projectKey, tab.id), { keepFocus: true }).then(() => {
             document.getElementById('tab-' + tab.id)?.focus({ preventScroll: true });
           });
         } else move(event, index);

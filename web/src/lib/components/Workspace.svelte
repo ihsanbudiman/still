@@ -1,0 +1,97 @@
+<script lang="ts">
+  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import { onDestroy } from 'svelte';
+  import { goto } from '$app/navigation';
+  import { Plus } from '@lucide/svelte';
+  import { listProjects, type Project } from '$lib/api/client';
+  import { viewPath, type View } from '$lib/state/navigation';
+  import { failure, retryable } from '$lib/state/requests';
+  import RefreshWarning from './RefreshWarning.svelte';
+  import { lastProject, useSession } from '$lib/state/session';
+  import * as Dialog from './ui/dialog';
+  import { Button } from './ui/button';
+  import Notice from './Notice.svelte';
+  import ProjectBoard from './ProjectBoard.svelte';
+  import CreateProject from '$lib/features/projects/CreateProject.svelte';
+
+  let { view, projectKey, directIssue }: { view: View; projectKey?: string; directIssue?: string } =
+    $props();
+  const session = useSession();
+  const client = useQueryClient();
+  const projectsKey = [...session.scope, 'projects'];
+  const list = createQuery(() => ({
+    queryKey: projectsKey,
+    queryFn: ({ signal }) => listProjects(signal)
+  }));
+  const projects = $derived(list.data ?? []);
+  const project = $derived(
+    projectKey === undefined
+      ? lastProject(session.scope, projects)
+      : projects.find((p) => p.key === projectKey)
+  );
+  const admin = $derived(session.me.permissions.includes('project.create'));
+  let creating = $state(false);
+  let active = true;
+  onDestroy(() => {
+    active = false;
+  });
+
+  async function created(project: Project) {
+    await client.cancelQueries({ queryKey: projectsKey });
+    if (!active) return;
+    client.setQueryData(projectsKey, [...projects.filter((p) => p.id !== project.id), project]);
+    creating = false;
+    await goto(viewPath(project.key, 'board'));
+    void client.invalidateQueries({ queryKey: projectsKey });
+  }
+</script>
+
+{#if list.isError && (!list.data || !retryable(list.error))}
+  <Notice message={failure(list.error)} retry={() => list.refetch()} signOut={session.signOut} />
+{:else if list.isPending}
+  <Notice message="Loading projects…" />
+{:else if project}
+  {#key project.id}
+    <ProjectBoard
+      {project}
+      {projects}
+      {view}
+      {directIssue}
+      newProject={admin ? () => (creating = true) : undefined}
+    />
+  {/key}
+{:else if projectKey !== undefined}
+  <Notice message="Project not found or you don’t have access." home retry={() => list.refetch()} />
+{:else}
+  <main class="center-page">
+    <div class="page-box">
+      <span class="logo" aria-hidden="true"></span>
+      <h1 class="text-xl font-semibold tracking-tight">Welcome to {session.me.workspace.name}</h1>
+      {#if admin}
+        <p class="text-secondary-foreground">
+          Create your first project to start tracking issues on a board.
+        </p>
+        <Button onclick={() => (creating = true)}><Plus />Create project</Button>
+      {:else}
+        <p class="text-secondary-foreground">
+          You don’t have access to any projects yet. Ask a workspace admin for access.
+        </p>
+        <Button variant="outline" onclick={() => list.refetch()} disabled={list.isFetching}>
+          Refresh projects
+        </Button>
+      {/if}
+      <Button variant="ghost" onclick={session.signOut} disabled={session.signingOut}>
+        Sign out
+      </Button>
+    </div>
+  </main>
+{/if}
+
+{#if list.isError && list.data && retryable(list.error)}
+  <RefreshWarning resource="projects" busy={list.isFetching} retry={() => list.refetch()} />
+{/if}
+{#if admin}
+  <Dialog.Root bind:open={creating}>
+    {#if creating}<CreateProject {created} />{/if}
+  </Dialog.Root>
+{/if}

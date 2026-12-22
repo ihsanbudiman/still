@@ -14,17 +14,22 @@
   import Menu from '$lib/components/Menu.svelte';
   import { Button, buttonVariants } from '$lib/components/ui/button';
   import { mine, type Filters } from './filters';
-  import { people, personIds, types, type Person } from './fixtures';
+  import { types, label } from './options';
+  import type { Person } from '$lib/api/client';
 
   let {
+    people,
+    userId,
     filters,
     update,
-    showEpic = $bindable(),
+    showAssignee = $bindable(),
     input = $bindable()
   }: {
+    people: Person[];
+    userId: string;
     filters: Filters;
     update: (filters: Filters) => void;
-    showEpic: boolean;
+    showAssignee: boolean;
     input?: HTMLInputElement;
   } = $props();
 
@@ -33,12 +38,13 @@
     filters.assignee === 'me' && filters.status && !filters.type && !filters.q
   );
   const bugs = $derived(
-    filters.type === 'Bug' && filters.status && !filters.assignee && !filters.q
+    filters.type === 'bug' && filters.status && !filters.assignee && !filters.q
   );
   const action = buttonVariants({ variant: 'ghost', class: 'toolbar-action' });
-  const peopleShown = personIds.slice(0, 4);
+  const peopleShown = $derived(people.slice(0, 4));
+  const personKey = (person: Person) => (person.id === userId ? 'me' : person.id);
 
-  function choose(person: Person) {
+  function choose(person: string) {
     update({ ...filters, assignee: filters.assignee === person ? undefined : person });
   }
 </script>
@@ -57,7 +63,7 @@
       name: 'Open bugs',
       icon: Bug,
       selected: !!bugs,
-      run: () => update({ sprint: filters.sprint, status: 'open', type: 'Bug' })
+      run: () => update({ sprint: filters.sprint, status: 'open', type: 'bug' })
     }
   ]}
 >
@@ -69,27 +75,32 @@
 </Menu>
 <span class="space grow"></span>
 <div class="people" role="group" aria-label="Filter by person">
-  {#each peopleShown as person (person)}
+  {#each peopleShown as person (person.id)}
     <button
-      title={people[person].name}
-      aria-pressed={filters.assignee === person}
-      onclick={() => choose(person)}
+      title={person.name}
+      aria-pressed={filters.assignee === personKey(person)}
+      onclick={() => choose(personKey(person))}
     >
-      <Avatar {person} size={26} /><span class="sr-only">{people[person].name}</span>
+      <Avatar {person} size={26} /><span class="sr-only">{person.name}</span>
     </button>
   {/each}
   <Menu
     label="Filter by assignee"
     class="more-people"
     align="end"
-    items={personIds.map((person) => ({
-      name: people[person].name,
-      person,
-      selected: filters.assignee === person,
-      run: () => choose(person)
-    }))}
+    items={[
+      ...people.map((person) => ({
+        name: person.name,
+        person,
+        selected: filters.assignee === personKey(person),
+        run: () => choose(personKey(person))
+      })),
+      { name: 'Unassigned', selected: filters.assignee === 'none', run: () => choose('none') }
+    ]}
   >
-    <span>+{personIds.length - 1 - peopleShown.length}</span><Users class="size-3.5" />
+    {#if people.length > peopleShown.length}<span>
+        +{people.length - peopleShown.length}
+      </span>{/if}<Users class="size-3.5" />
   </Menu>
 </div>
 <div class="filter-text">
@@ -127,7 +138,7 @@
       run: () => update({ ...filters, status: filters.status ? undefined : 'open' })
     },
     ...types.map((type) => ({
-      name: type,
+      name: label(type),
       selected: filters.type === type,
       run: () => update({ ...filters, type: filters.type === type ? undefined : type })
     }))
@@ -138,7 +149,9 @@
 <Menu
   class={action}
   align="end"
-  items={[{ name: 'Show epic', selected: showEpic, run: () => (showEpic = !showEpic) }]}
+  items={[
+    { name: 'Show assignee', selected: showAssignee, run: () => (showAssignee = !showAssignee) }
+  ]}
 >
   <SlidersHorizontal /><span class="action-label">Display</span>
 </Menu>
@@ -186,7 +199,7 @@
   .people :global(.more-people:hover) {
     color: var(--foreground);
   }
-  .people :global(svg) {
+  .people :global(.more-people:has(span:not(.sr-only)) svg) {
     display: none;
   }
   .filter-text {
@@ -257,7 +270,7 @@
       outline: 2px solid var(--accent-foreground);
       outline-offset: 1px;
     }
-    .people :global(svg) {
+    .people :global(.more-people:has(span:not(.sr-only)) svg) {
       display: block;
     }
   }

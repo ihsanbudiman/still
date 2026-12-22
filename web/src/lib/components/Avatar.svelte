@@ -1,24 +1,27 @@
 <script lang="ts">
   import { UserRound } from '@lucide/svelte';
-  import { people, type Person } from '$lib/features/board/fixtures';
+  import type { Person } from '$lib/api/client';
 
-  let { person, size = 20 }: { person: Person; size?: number } = $props();
-  const profile = $derived(people[person]);
+  let { person, size = 20 }: { person: Person | null; size?: number } = $props();
+  const colors = ['blue', 'violet', 'green', 'orange', 'amber'];
+  const tint = $derived(person ? colors[person.id.charCodeAt(0) % colors.length] : 'gray');
 </script>
 
 <span
-  class={['avatar', { empty: person === 'none' }]}
-  title={profile.name}
+  class={['avatar', { empty: !person }]}
+  title={person?.name ?? 'Unassigned'}
   aria-hidden="true"
-  style:--tint={profile.color}
+  style:--tint={'var(--' + tint + ')'}
   style:width={size + 'px'}
   style:height={size + 'px'}
   style:font-size={size === 20 ? '9px' : size === 26 ? '10px' : '11px'}
 >
-  {#if person === 'none'}<UserRound class="size-[11px]" />
-  {:else}{profile.name
-      .split(' ')
-      .map((word) => word[0])
+  {#if !person}<UserRound class="size-[11px]" />
+  {:else}{person.name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((word) => Array.from(word)[0])
       .join('')}{/if}
 </span>
 
@@ -30,7 +33,7 @@
     border-radius: 50%;
     font-weight: 600;
     letter-spacing: 0.01em;
-    color: color-mix(in oklab, var(--tint) 40%, var(--foreground));
+    color: color-mix(in oklab, var(--tint) 25%, var(--foreground));
     background: color-mix(in oklab, var(--tint) 26%, var(--card));
   }
   .avatar.empty {

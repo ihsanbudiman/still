@@ -3,7 +3,7 @@
   import type { Snippet } from 'svelte';
   import { Check } from '@lucide/svelte';
   import Avatar from './Avatar.svelte';
-  import type { Person } from '$lib/features/board/fixtures';
+  import type { Person } from '$lib/api/client';
   import { buttonVariants } from './ui/button';
 
   type Choice = {
@@ -40,9 +40,9 @@
       loop
       sideOffset={5}
       collisionPadding={8}
-      class="z-[60] max-h-[min(400px,var(--bits-dropdown-menu-content-available-height))] min-w-[196px] overflow-y-auto rounded-[10px] bg-popover p-1 shadow-popup outline-none"
+      class="z-[60] max-h-[min(400px,var(--bits-dropdown-menu-content-available-height))] min-w-[196px] max-w-[calc(100vw_-_16px)] wrap-anywhere overflow-y-auto rounded-[10px] bg-popover p-1 shadow-popup outline-none"
     >
-      {#each items as item (item.name)}
+      {#each items as item}
         <DropdownMenu.Item
           onSelect={item.run}
           textValue={item.name}

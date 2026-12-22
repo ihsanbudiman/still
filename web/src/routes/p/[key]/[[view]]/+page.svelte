@@ -1,7 +1,7 @@
 <script lang="ts">
-  import ProjectShell from '$lib/components/ProjectShell.svelte';
+  import Workspace from '$lib/components/Workspace.svelte';
   import type { PageProps } from './$types';
   let { data }: PageProps = $props();
 </script>
 
-<ProjectShell view={data.view} />
+<Workspace view={data.view} projectKey={data.projectKey} />

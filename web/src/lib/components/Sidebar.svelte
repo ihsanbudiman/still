@@ -1,22 +1,19 @@
 <script lang="ts">
   import {
-    BookOpen,
-    ChevronRight,
     ChevronsUpDown,
     CircleUserRound,
-    FileText,
-    Inbox,
     Keyboard,
+    LockKeyhole,
+    LogOut,
     Monitor,
     Plus,
     Search,
-    Settings,
     SunMoon
   } from '@lucide/svelte';
   import { myWork, viewPath } from '$lib/state/navigation';
   import { toggleTheme, applyTheme } from '$lib/state/theme';
-  import { people, issues } from '$lib/features/board/fixtures';
-  import { filterIssues, mine } from '$lib/features/board/filters';
+  import { useSession } from '$lib/state/session';
+  import type { Project } from '$lib/api/client';
   import Avatar from './Avatar.svelte';
   import Menu from './Menu.svelte';
 
@@ -24,77 +21,99 @@
     search,
     shortcuts,
     navigate,
-    isMine
+    isMine,
+    count,
+    projects,
+    projectKey,
+    newProject
   }: {
     search: () => void;
     shortcuts: () => void;
     navigate: () => void;
     isMine: boolean;
+    count: number;
+    projects: Project[];
+    projectKey: string;
+    newProject?: () => void;
   } = $props();
-  let expanded = $state(true);
-  const count = filterIssues(issues, mine).length;
+  const session = useSession();
 </script>
 
 <aside aria-label="Sidebar">
   <div class="entry brand">
     <span class="logo"></span>
-    <span class="font-semibold text-foreground">Still</span>
+    <span class="truncate font-semibold text-foreground" title={session.me.workspace.name}>
+      {session.me.workspace.name}
+    </span>
   </div>
-
   <button class="entry search" aria-keyshortcuts="Meta+K Control+K" onclick={search}>
     <Search />Search<kbd aria-hidden="true" class="ml-auto">⌘K</kbd>
   </button>
-  <span class="entry" title="Inbox is not available in this preview">
-    <Inbox />Inbox<span class="badge">3</span>
-  </span>
-  <a class="entry" href={myWork} onclick={navigate} aria-current={isMine ? 'page' : undefined}>
+  <a
+    class="entry"
+    href={myWork(projectKey)}
+    onclick={navigate}
+    aria-current={isMine ? 'page' : undefined}
+  >
     <CircleUserRound />My work<span class="ml-auto text-[11.5px] text-muted-foreground">
       {count}
     </span>
   </a>
-  <h2>Projects<Plus /></h2>
-  <a
-    class="entry mb-0.5"
-    href={viewPath('board')}
-    onclick={navigate}
-    aria-current={!isMine ? 'page' : undefined}
-  >
-    <span class="project-mark" aria-hidden="true">W</span>Warung POS
-  </a>
-  <span class="entry" title="Sample project">
-    <span class="project-mark" style:--project="#a37e5b" aria-hidden="true">D</span>Delivery app
-  </span>
-  <span class="entry" title="Sample project">
-    <span class="project-mark" style:--project="#64809f" aria-hidden="true">I</span>Internal tools
-  </span>
-
-  <h2>Docs<Plus /></h2>
-  <button class="entry" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
-    <BookOpen /> Product handbook <ChevronRight
-      class={expanded ? 'ml-auto rotate-90' : 'ml-auto'}
-    />
-  </button>
-  {#if expanded}
-    <span class="entry child"><FileText />Offline sync design</span>
-    <span class="entry child"><FileText />Printer support list</span>
-  {/if}
-  <span class="entry"><FileText />Sprint 24 notes</span>
-
+  <div class="flex items-center justify-between pt-4 pb-1 pl-2 pr-1 text-muted-foreground">
+    <h2 class="text-[11.5px] font-medium">Projects</h2>
+    {#if newProject}
+      <button
+        class="grid place-items-center size-6 hover:bg-hover-strong rounded-md"
+        aria-label="Create project"
+        title="Create project"
+        onclick={() => {
+          navigate();
+          newProject?.();
+        }}
+      >
+        <Plus />
+      </button>
+    {/if}
+  </div>
+  {#each projects as project (project.id)}
+    <a
+      class="entry mb-0.5"
+      href={viewPath(project.key, 'board')}
+      onclick={navigate}
+      aria-current={!isMine && project.key === projectKey ? 'page' : undefined}
+      title={project.name}
+    >
+      <span class="project-mark" style:--project={project.color} aria-hidden="true">
+        {project.key[0]}
+      </span>
+      <span class="truncate">{project.name}</span>
+      {#if project.visibility === 'private'}<LockKeyhole class="ml-auto size-3" /><span
+          class="sr-only"
+        >
+          Private
+        </span>{/if}
+    </a>
+  {/each}
   <div class="min-h-5 grow"></div>
-  <span class="entry" title="Administration is not available in this preview">
-    <Settings />Admin
-  </span>
   <Menu
     class="entry profile"
     items={[
       { name: 'Switch light or dark', icon: SunMoon, run: toggleTheme },
       { name: 'Use system theme', icon: Monitor, run: () => applyTheme('system') },
-      { name: 'Shortcuts', icon: Keyboard, run: shortcuts }
+      { name: 'Shortcuts', icon: Keyboard, run: shortcuts },
+      {
+        name: session.signingOut ? 'Signing out…' : 'Sign out',
+        icon: LogOut,
+        run: () => {
+          navigate();
+          void session.signOut();
+        }
+      }
     ]}
   >
-    <Avatar person="me" size={28} />{people.me.name}<ChevronsUpDown
-      class="ml-auto text-muted-foreground"
-    />
+    <Avatar person={session.me.user} size={28} /><span class="truncate">
+      {session.me.user.name}
+    </span><ChevronsUpDown class="ml-auto text-muted-foreground" />
   </Menu>
 </aside>
 
@@ -140,52 +159,12 @@
   aside .brand {
     height: 40px;
   }
-  .logo {
-    display: grid;
-    place-items: center;
-    width: 26px;
-    height: 26px;
-    border-radius: 8px;
-    background: var(--primary);
-    box-shadow:
-      inset 0 1px 0 #ffffff40,
-      var(--soft);
-  }
-  .logo::before {
-    content: '';
-    width: 11px;
-    height: 11px;
-    border-radius: 50%;
-    box-shadow: inset 0 0 0 2.6px var(--primary-foreground);
-  }
   aside .search {
     margin: 6px 0 8px;
     background: light-dark(white, oklch(0.21 0.005 80));
     box-shadow: var(--raised);
     color: var(--muted-foreground);
     font-weight: 400;
-  }
-  .badge {
-    margin-left: auto;
-    font-size: 11.5px;
-    background: var(--hover-strong);
-    color: var(--foreground);
-    border-radius: 9px;
-    padding: 0 6px;
-    line-height: 17px;
-  }
-  h2 {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 16px 7px 4px 8px;
-    line-height: 20px;
-    color: var(--muted-foreground);
-    font-size: 11.5px;
-    font-weight: 500;
-  }
-  aside .child {
-    padding-left: 24px;
   }
   aside :global(.profile) {
     height: 40px;

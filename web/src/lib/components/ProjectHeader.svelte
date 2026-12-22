@@ -1,17 +1,20 @@
 <script lang="ts">
-  import { ChevronRight, PanelLeft, Plus, Settings } from '@lucide/svelte';
+  import { ChevronRight, PanelLeft, Plus } from '@lucide/svelte';
   import { Button } from './ui/button';
   import { viewPath } from '$lib/state/navigation';
+  import type { Project } from '$lib/api/client';
   let {
+    project,
     title,
     expanded,
     toggle,
     create
   }: {
+    project: Project;
     title: string;
     expanded: boolean;
     toggle: () => void;
-    create: () => void;
+    create?: () => void;
   } = $props();
 </script>
 
@@ -31,39 +34,28 @@
   </Button>
   <nav aria-label="Breadcrumb" class="flex items-center gap-[7px] font-medium">
     <a
-      href={viewPath('board')}
-      class="-mx-[5px] flex shrink-0 items-center gap-[7px] rounded-md px-[5px] py-[3px] hover:bg-hover"
+      href={viewPath(project.key, 'board')}
+      class="-mx-[5px] flex items-center gap-[7px] rounded-md px-[5px] py-[3px] hover:bg-hover"
+      title={project.name}
     >
-      <span class="project-mark" aria-hidden="true">W</span><span
-        class="context text-muted-foreground font-normal"
-      >
-        Warung POS
+      <span class="project-mark" style:--project={project.color} aria-hidden="true">
+        {project.key[0]}
       </span>
+      <span class="context truncate text-muted-foreground font-normal">{project.name}</span>
       <span class="sr-only">board</span>
     </a>
     <ChevronRight class="context size-[13px] text-muted-foreground" />
     <h1 class="truncate" aria-current="page">{title}</h1>
   </nav>
   <div class="grow"></div>
-  <span class="settings" title="Project settings are not available in this preview">
-    <Settings /><span>Settings</span>
-  </span>
-  <Button onclick={create} aria-keyshortcuts="C">
-    <Plus />Create<kbd aria-hidden="true">C</kbd>
-  </Button>
+  {#if create}
+    <Button onclick={create} aria-keyshortcuts="C">
+      <Plus />Create<kbd aria-hidden="true">C</kbd>
+    </Button>
+  {/if}
 </header>
 
 <style>
-  .settings {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    padding: 0 11px;
-    color: var(--secondary-foreground);
-    font-weight: 500;
-  }
   kbd {
     margin-right: -4px;
     color: inherit;
@@ -71,15 +63,6 @@
   }
   @media (max-width: 860px) {
     kbd {
-      display: none;
-    }
-  }
-  @container (max-width:760px) {
-    .settings {
-      width: 30px;
-      padding: 0;
-    }
-    .settings span {
       display: none;
     }
   }

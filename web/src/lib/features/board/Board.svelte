@@ -1,39 +1,93 @@
 <script lang="ts">
-  import { ChevronDown, CircleDot, Plus, SquareKanban, User, X } from '@lucide/svelte';
+  import { CircleDot, Plus, SquareKanban, User, X } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
-  import Menu from '$lib/components/Menu.svelte';
+  import type { Board, Column, Issue } from '$lib/api/client';
+  import { focusWhenScrollable } from '$lib/scrollable';
   import IssueCard from './IssueCard.svelte';
   import StatusMark from './StatusMark.svelte';
-  import { columns, issues, people, sprints, type Column } from './fixtures';
-  import { filterIssues, points, type Filters } from './filters';
+  import { filterIssues, type Filters } from './filters';
+  import { label } from './options';
+  import { type Move, placement, nextIssue } from './move';
 
   let {
+    board,
+    userId,
     filters,
     update,
     open,
-    showEpic,
-    create
+    showAssignee,
+    create,
+    move,
+    pending
   }: {
+    board: Board;
+    userId: string;
     filters: Filters;
     update: (filters: Filters) => void;
     open: (key: string) => void;
-    showEpic: boolean;
-    create: (column: Column) => void;
+    showAssignee: boolean;
+    create?: (column: Column) => void;
+    move?: (request: Move) => void;
+    pending: boolean;
   } = $props();
 
-  const visible = $derived(filterIssues(issues, filters));
+  const visible = $derived(filterIssues(board, filters, userId));
   const groups = $derived(
-    columns.map((column) => {
-      const cards = visible.filter((issue) => issue.status === column.id);
-      return { column, cards, points: points(cards) };
-    })
+    board.columns.map((column) => ({
+      column,
+      cards: visible.filter((issue) => issue.columnId === column.id)
+    }))
   );
-  const sprintChoices = Object.keys(sprints) as (keyof typeof sprints)[];
-  const sprint = $derived(sprints[filters.sprint]);
+  const done = $derived(
+    groups.reduce(
+      (sum, { column, cards }) => sum + (column.category === 'done' ? cards.length : 0),
+      0
+    )
+  );
+  const assigneeName = $derived(
+    filters.assignee === 'me'
+      ? 'Me'
+      : filters.assignee === 'none'
+        ? 'Unassigned'
+        : (board.people.find((p) => p.id === filters.assignee)?.name ?? 'Unknown')
+  );
+  let dragged = $state.raw<Issue>();
+  let target = $state.raw<Move>();
+  function end() {
+    dragged = undefined;
+    target = undefined;
+  }
+  function dragOver(event: DragEvent, column: Column, cards: Issue[]) {
+    if (!dragged || !move || pending) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    const buttons = (event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(
+      '[data-issue-key]'
+    );
+    const before = cards.find((item, index) => {
+      if (item.id === dragged?.id) return false;
+      const rect = buttons[index].getBoundingClientRect();
+      return event.clientY < rect.top + rect.height / 2;
+    });
+    target = placement(dragged, column.id, before);
+  }
+  function drop(event: DragEvent, column: Column) {
+    if (!dragged || !target || target.input.columnId !== column.id) return;
+    event.preventDefault();
+    if (
+      !pending &&
+      (dragged.columnId !== column.id ||
+        nextIssue(board.cards, dragged)?.id !== target.input.beforeId)
+    )
+      move?.(target);
+    end();
+  }
 </script>
 
 {#if filters.assignee || filters.status || filters.type}
-  <div class="flex shrink-0 flex-wrap items-center gap-1.5 border-b px-3 py-2">
+  <div
+    class="flex shrink-0 items-center gap-1.5 border-b px-3 py-2 overflow-x-auto whitespace-nowrap"
+  >
     {#if filters.status}
       <button class="chip" onclick={() => update({ ...filters, status: undefined })}>
         <span class="sr-only">Remove filter</span><CircleDot /><span>Status</span>Open<X />
@@ -41,91 +95,94 @@
     {/if}
     {#if filters.type}
       <button class="chip" onclick={() => update({ ...filters, type: undefined })}>
-        <span class="sr-only">Remove filter</span><span>Type</span>{filters.type}<X />
+        <span class="sr-only">Remove filter</span><span>Type</span>{label(filters.type)}<X />
       </button>
     {/if}
     {#if filters.assignee}
       <button class="chip" onclick={() => update({ ...filters, assignee: undefined })}>
-        <span class="sr-only">Remove filter</span><User /><span>Assignee</span>{people[
-          filters.assignee
-        ].name}<X />
+        <span class="sr-only">Remove filter</span><User /><span>Assignee</span>{assigneeName}<X />
       </button>
     {/if}
-    <Button size="sm" variant="ghost" onclick={() => update({ sprint: filters.sprint })}>
-      Clear
-    </Button>
+    <Button size="sm" variant="ghost" onclick={() => update({})}>Clear</Button>
   </div>
 {/if}
 
-<div class="board" role="region" aria-label="Team board">
+<div {@attach focusWhenScrollable} class="board" role="region" aria-label={board.name}>
   <div class="summary">
-    <span
-      class="flex items-center gap-1.5 h-[30px] rounded-[7px] bg-card shadow-control px-[11px] font-medium"
-    >
-      <SquareKanban />Team board
+    <span class="flex items-center gap-1.5 h-[30px] font-medium">
+      <SquareKanban /><span class="truncate">{board.name}</span>
     </span>
-    <Menu
-      items={sprintChoices.map((id) => ({
-        name: sprints[id].name,
-        selected: filters.sprint === id,
-        run: () => update({ ...filters, sprint: id })
-      }))}
-    >
-      {sprint.name}<ChevronDown />
-    </Menu>
-    <span class="text-muted-foreground">{sprint.summary}</span>
-    <span class="flex h-1.5 w-[170px] gap-0.5" title="Points by status">
-      {#each groups.toReversed() as group (group.column.id)}
-        {#if group.points}
-          <i
-            class="min-w-[3px] rounded-[3px]"
-            style:flex={group.points}
-            style:background={'var(--' + group.column.color + ')'}
-          ></i>
-        {/if}
-      {/each}
-    </span>
-    <span class="text-muted-foreground tabular-nums whitespace-nowrap" aria-live="polite">
-      {groups.find((group) => group.column.id === 'done')?.points} of {points(visible)} points done
-    </span>
-    <span class="grow"></span>
-    {#if filters.sprint === '24'}
-      <Button variant="outline" disabled title="Sprint changes aren’t available in this preview">
-        Complete sprint
-      </Button>
+    <span class="text-muted-foreground tabular-nums">{visible.length - done} open</span>
+    {#if visible.length}
+      <span class="flex h-1.5 w-[min(170px,25%)] gap-0.5" title="Issues by status">
+        {#each groups.toReversed() as group (group.column.id)}
+          {#if group.cards.length}
+            <i
+              class="min-w-[3px] rounded-[3px]"
+              style:flex={group.cards.length}
+              style:background={group.column.color}
+            ></i>
+          {/if}
+        {/each}
+      </span>
+      <span class="text-muted-foreground tabular-nums whitespace-nowrap" aria-live="polite">
+        {done} of {visible.length} done
+      </span>
     {/if}
   </div>
-  {#if !visible.length}
+  {#if !visible.length && (filters.q || filters.assignee || filters.status || filters.type)}
     <div class="grid justify-items-center gap-3 py-16">
       <h2 class="font-semibold">No matching issues</h2>
-      <Button variant="outline" onclick={() => update({ sprint: filters.sprint })}>
-        Clear filters
-      </Button>
+      <Button variant="outline" onclick={() => update({})}>Clear filters</Button>
     </div>
   {:else}
-    <div class="columns">
+    <div class="columns" style:--count={groups.length}>
       {#each groups as { column, cards } (column.id)}
-        <section aria-label={column.name}>
+        <section
+          aria-label={column.name}
+          class={{ target: target?.input.columnId === column.id }}
+          ondragover={(event) => dragOver(event, column, cards)}
+          ondrop={(event) => drop(event, column)}
+        >
           <div class="flex h-[30px] items-center gap-[7px] pl-1.5 pr-1">
             <StatusMark {column} />
             <h2 class="truncate font-medium">{column.name}</h2>
-            <span class="text-muted-foreground tabular-nums">
-              {cards.length}{column.limit ? ' / ' + column.limit : ''}
-            </span>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              class="ml-auto"
-              aria-label={'Add issue to ' + column.name}
-              onclick={() => create(column)}
-            >
-              <Plus />
-            </Button>
+            <span class="text-muted-foreground tabular-nums">{cards.length}</span>
+            {#if create}
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                class="ml-auto"
+                aria-label={'Add issue to ' + column.name}
+                onclick={() => create?.(column)}
+              >
+                <Plus />
+              </Button>
+            {/if}
           </div>
           <div class="grid grid-cols-1 gap-1.5">
             {#each cards as issue (issue.key)}
-              <IssueCard {issue} {showEpic} {open} />
+              <div class={['grid relative', { anchor: target?.input.beforeId === issue.id }]}>
+                <IssueCard
+                  {issue}
+                  {showAssignee}
+                  {open}
+                  draggable={!!move && !pending}
+                  start={(item) => (dragged = item)}
+                  {end}
+                />
+              </div>
             {/each}
+            {#if target?.input.columnId === column.id && !target.input.beforeId}
+              <div class="anchor relative"></div>
+            {/if}
+            {#if !cards.length}
+              <p
+                class="rounded-lg border border-dashed border-input py-5 text-center text-muted-foreground"
+              >
+                No issues
+              </p>
+            {/if}
           </div>
         </section>
       {/each}
@@ -135,7 +192,19 @@
 </div>
 
 <style>
+  .target {
+    box-shadow: inset 0 0 0 2px var(--accent-foreground);
+  }
+  .anchor::before {
+    content: '';
+    position: absolute;
+    inset: -4px 0 auto;
+    background: var(--accent-foreground);
+    height: 2px;
+    border-radius: 2px;
+  }
   .chip {
+    flex: none;
     display: inline-flex;
     align-items: center;
     height: 26px;
@@ -171,7 +240,7 @@
   }
   .columns {
     display: grid;
-    grid-template-columns: repeat(4, minmax(236px, 1fr)) 34px;
+    grid-template-columns: repeat(var(--count), minmax(236px, 1fr)) 34px;
     gap: 10px;
     padding: 10px 14px 20px;
     min-width: min-content;
@@ -187,7 +256,7 @@
       min-height: 300px;
     }
     .columns {
-      grid-template-columns: repeat(4, 264px) 34px;
+      grid-template-columns: repeat(var(--count), 264px) 34px;
     }
   }
 </style>
