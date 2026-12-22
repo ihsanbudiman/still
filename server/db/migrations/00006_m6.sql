@@ -178,13 +178,13 @@ CREATE TABLE attachments (
     image boolean NOT NULL,
     digest bytea NOT NULL CHECK (octet_length(digest)=32),
     object_key text NOT NULL UNIQUE,
-    state text NOT NULL DEFAULT 'staged' CHECK (state IN ('staged','ready','deleting')),
+    state text NOT NULL DEFAULT 'staged' CHECK (state IN ('staged','ready','deleting','deleted')),
     created_at timestamptz NOT NULL DEFAULT statement_timestamp(),
     cleanup_at timestamptz DEFAULT (statement_timestamp()+interval '1 hour'),
     attempts integer NOT NULL DEFAULT 0,
     UNIQUE (project_id,id),
     CHECK ((issue_id IS NULL) <> (doc_id IS NULL)),
-    CHECK ((state='ready') = (cleanup_at IS NULL)),
+    CHECK ((state IN ('ready','deleted')) = (cleanup_at IS NULL)),
     FOREIGN KEY (workspace_id,project_id) REFERENCES projects (workspace_id,id),
     FOREIGN KEY (workspace_id,author_id) REFERENCES memberships,
     FOREIGN KEY (project_id,issue_id) REFERENCES issues (project_id,id),
@@ -192,7 +192,7 @@ CREATE TABLE attachments (
 );
 CREATE INDEX attachments_issue ON attachments (project_id,issue_id,created_at DESC,id) WHERE state='ready';
 CREATE INDEX attachments_doc ON attachments (project_id,doc_id,created_at DESC,id) WHERE state='ready';
-CREATE INDEX attachments_cleanup ON attachments (cleanup_at) WHERE state<>'ready';
+CREATE INDEX attachments_cleanup ON attachments (cleanup_at) WHERE state IN ('staged','deleting');
 
 -- A reference retains an image for the current issue or comment, or one immutable page version.
 CREATE TABLE attachment_refs (

@@ -17,6 +17,7 @@ type Transition struct {
 	LabelsBefore, LabelsAfter []string
 	// Recategorization replaces the source column in place before Record.
 	PreviousColumn *store.Column
+	Mentions       []string
 }
 
 type snapshot struct {
@@ -57,7 +58,7 @@ func (t *Tx) Record(ctx context.Context, source, action string, changes ...Trans
 			return err
 		}
 	}
-	return nil
+	return t.issueNotifications(ctx, source, action, changes)
 }
 
 func (t *Tx) recordHistory(ctx context.Context, source, action string, changes []Transition) error {

@@ -9,6 +9,7 @@ import (
 
 	"still/internal/api"
 	"still/internal/change"
+	"still/internal/collab"
 	"still/internal/projects"
 	"still/internal/richtext"
 	"still/internal/store"
@@ -65,15 +66,6 @@ func (h handler) create(w http.ResponseWriter, r *http.Request) {
 
 const descriptionLimit = 20000
 
-func document(body api.RichText) ([]byte, string, error) {
-	text, err := richtext.Validate(body, descriptionLimit)
-	if err != nil {
-		return nil, "", change.Invalid("This " + err.Error() + ".")
-	}
-	data, err := json.Marshal(body)
-	return data, text, err
-}
-
 func create(ctx context.Context, tx *change.Tx, in api.CreateIssueInput) (any, error) {
 	i := store.Issue{
 		Title: strings.TrimSpace(in.Title), Type: string(valueOr(in.Type, api.Task)), Priority: string(valueOr(in.Priority, api.Medium)),
@@ -103,11 +95,16 @@ func create(ctx context.Context, tx *change.Tx, in api.CreateIssueInput) (any, e
 		plain := richtext.Plain(text)
 		body = &plain
 	}
-	i.Body, i.Description, err = document(*body)
+	content, err := collab.Validate(ctx, tx, *body, descriptionLimit, collab.Target{})
 	if err != nil {
 		return nil, err
 	}
-	return insert(ctx, tx, i, valueOr(in.LabelIds, nil), "create")
+	i.Body, err = json.Marshal(body)
+	i.Description = content.Text
+	if err != nil {
+		return nil, err
+	}
+	return insert(ctx, tx, i, valueOr(in.LabelIds, nil), "create", content)
 }
 
 func (h handler) duplicate(w http.ResponseWriter, r *http.Request) {
@@ -134,12 +131,22 @@ func (h handler) duplicate(w http.ResponseWriter, r *http.Request) {
 			title := []rune(i.Title)
 			i.Title = strings.TrimSpace(string(title[:min(len(title), 255-len(suffix))])) + suffix
 			i.ReporterID = tx.Actor.UserID
-			return insert(ctx, tx, i, ids, "duplicate")
+			var body api.RichText
+			if err := json.Unmarshal(i.Body, &body); err != nil {
+				return nil, err
+			}
+			content, err := collab.Validate(ctx, tx, body, descriptionLimit, collab.Target{IssueID: i.ID, Previous: body})
+			if err != nil {
+				return nil, err
+			}
+			// A copied mention is not a fresh request for someone's attention.
+			content.Mentions = nil
+			return insert(ctx, tx, i, ids, "duplicate", content)
 		},
 	})
 }
 
-func insert(ctx context.Context, tx *change.Tx, i store.Issue, labels []string, action string) (any, error) {
+func insert(ctx context.Context, tx *change.Tx, i store.Issue, labels []string, action string, content collab.Content) (any, error) {
 	refs := newReferences()
 	if err := refs.validateIssue(i, nil); err != nil {
 		return nil, err
@@ -188,7 +195,12 @@ func insert(ctx context.Context, tx *change.Tx, i store.Issue, labels []string, 
 			return nil, err
 		}
 	}
-	events := []change.Transition{{After: saved}}
+	if len(content.Images) > 0 {
+		if err := collab.BindImages(ctx, tx, content.Images, collab.Binding{IssueID: saved.ID}); err != nil {
+			return nil, err
+		}
+	}
+	events := []change.Transition{{After: saved, Mentions: content.Mentions}}
 	if len(labels) > 0 {
 		if err := updateLabels(ctx, tx, events, []labelEdit{{Issue: saved.ID, Add: labels}}); err != nil {
 			return nil, err
@@ -214,18 +226,29 @@ func (h handler) body(w http.ResponseWriter, r *http.Request) {
 			if input.ExpectedBodyVersion < 1 {
 				return nil, change.Invalid("Provide the current description version.")
 			}
-			body, text, err := document(input.Body)
+			var previous api.RichText
+			if err := json.Unmarshal(before.Body, &previous); err != nil {
+				return nil, err
+			}
+			content, err := collab.Validate(ctx, tx, input.Body, descriptionLimit, collab.Target{IssueID: id, Previous: previous})
+			if err != nil {
+				return nil, err
+			}
+			body, err := json.Marshal(input.Body)
 			if err != nil {
 				return nil, err
 			}
 			if before.BodyVersion != input.ExpectedBodyVersion {
 				return nil, change.Conflict("stale_body", "The description changed. Refresh the issue and try again.")
 			}
-			after, err := tx.Q.UpdateBody(ctx, store.UpdateBodyParams{ProjectID: tx.ProjectID, ID: id, Description: text, Body: body})
+			after, err := tx.Q.UpdateBody(ctx, store.UpdateBodyParams{ProjectID: tx.ProjectID, ID: id, Description: content.Text, Body: body})
 			if err != nil {
 				return nil, err
 			}
-			if err := tx.Record(ctx, "api", "body", change.Transition{Before: &before, After: after}); err != nil {
+			if err := collab.BindImages(ctx, tx, content.Images, collab.Binding{IssueID: id}); err != nil {
+				return nil, err
+			}
+			if err := tx.Record(ctx, "api", "body", change.Transition{Before: &before, After: after, Mentions: collab.NewMentions(previous, content.Mentions)}); err != nil {
 				return nil, err
 			}
 			return single(ctx, tx, tx.ProjectID, after.Number)
