@@ -86,6 +86,15 @@ func run(ctx context.Context, args []string) error {
 		return runBootstrap(ctx, pool, os.Stdin, os.Stderr, len(args) == 2)
 	}
 
+	// Operators may start an already migrated restore without running migrate.
+	// Refuse to issue or replace factors until every existing seed is readable.
+	preflight, cancel := context.WithTimeout(ctx, 30*time.Second)
+	err = auth.VerifyDeploymentKey(preflight, pool)
+	cancel()
+	if err != nil {
+		return err
+	}
+
 	web, err := os.OpenRoot(cmp.Or(os.Getenv("WEB_DIR"), "/app/web"))
 	if err != nil {
 		return fmt.Errorf("open WEB_DIR: %w", err)

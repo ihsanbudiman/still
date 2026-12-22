@@ -150,6 +150,15 @@ compose exec -T rustfs sh -ec '
     case "$code" in 401|403) ;; *) echo "Anonymous object request returned $code" >&2; exit 1 ;; esac
 ' sh "$key"
 [ "$(compose exec -T valkey valkey-cli DBSIZE)" = 0 ] || fail 'Expected a fresh cache.'
+# Starting an already migrated restore must reject the wrong key before
+# opening the web root. A missing directory also prevents a faulty build
+# from starting a long-running HTTP listener in this negative test.
+if STILL_TOTP_KEY="$(openssl rand -hex 32)" compose run --rm -T --no-deps \
+    -e WEB_DIR=/missing-test-web app serve >"$scratch/wrong-key.log" 2>&1; then
+    fail 'The restored server accepted the wrong authenticator key.'
+fi
+grep -q 'cannot decrypt enrolled two-step' "$scratch/wrong-key.log" ||
+    fail 'The restored server failed to verify its authenticator key before startup.'
 start_app
 node ci/cache-check.mjs recovery "$scratch/report.json"
 node ci/restore-check.mjs recovery "$scratch"
