@@ -10,10 +10,9 @@ ORDER BY i.rank;
 -- name: LiveIssue :one
 SELECT * FROM issues WHERE project_id = $1 AND id = $2 AND deleted_at IS NULL;
 
--- A displaced/deleted anchor is a retryable conflict, but a reference to
--- a different project is not. Never fetch another project's card data.
--- name: ForeignAnchor :one
-SELECT EXISTS (SELECT FROM issues WHERE id = $1 AND project_id <> $2);
+-- Distinguish a deleted in-project anchor from an unknown reference.
+-- name: MoveAnchor :one
+SELECT * FROM issues WHERE project_id = $1 AND id = $2;
 
 -- name: ColumnCategory :one
 SELECT category FROM columns WHERE project_id = $1 AND id = $2;

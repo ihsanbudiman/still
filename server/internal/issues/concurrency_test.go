@@ -130,7 +130,7 @@ func TestStaleAnchors(t *testing.T) {
 	try(bad, 409)
 	missing := "00000000-0000-0000-0000-000000000000"
 	bad.BeforeId = &missing
-	try(bad, 409)
+	try(bad, 404)
 
 	moved := decode[api.Issue](t, s.request(s.admin, movePath(a), "away", api.MoveIssueInput{
 		ColumnId: b.Columns[2].Id, ExpectedPositionVersion: 1,

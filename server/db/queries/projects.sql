@@ -13,16 +13,15 @@ ORDER BY p.name, p.key;
 -- name: ProjectID :one
 SELECT id FROM projects WHERE workspace_id = $1 AND key = $2;
 
--- name: LockProjectByKey :one
-SELECT id FROM projects WHERE workspace_id = $1 AND key = $2 FOR NO KEY UPDATE;
+-- name: LockProject :one
+SELECT id FROM projects WHERE workspace_id = $1 AND id = $2 FOR NO KEY UPDATE;
 
 -- Only resolve the immutable issue/project relationship here. Read the
 -- actual issue state in a fresh statement once the project lock is held.
--- name: LockIssueProject :one
+-- name: IssueProject :one
 SELECT p.id
 FROM projects p JOIN issues i ON i.project_id = p.id
-WHERE p.workspace_id = $1 AND i.id = $2
-FOR NO KEY UPDATE OF p;
+WHERE p.workspace_id = $1 AND i.id = $2;
 
 -- name: CreateProject :one
 INSERT INTO projects (workspace_id, key, name, lead_id, visibility)

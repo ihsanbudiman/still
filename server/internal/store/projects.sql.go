@@ -139,38 +139,37 @@ func (q *Queries) GrantProject(ctx context.Context, arg GrantProjectParams) erro
 	return err
 }
 
-const lockIssueProject = `-- name: LockIssueProject :one
+const issueProject = `-- name: IssueProject :one
 SELECT p.id
 FROM projects p JOIN issues i ON i.project_id = p.id
 WHERE p.workspace_id = $1 AND i.id = $2
-FOR NO KEY UPDATE OF p
 `
 
-type LockIssueProjectParams struct {
+type IssueProjectParams struct {
 	WorkspaceID string `json:"workspace_id"`
 	ID          string `json:"id"`
 }
 
 // Only resolve the immutable issue/project relationship here. Read the
 // actual issue state in a fresh statement once the project lock is held.
-func (q *Queries) LockIssueProject(ctx context.Context, arg LockIssueProjectParams) (string, error) {
-	row := q.db.QueryRow(ctx, lockIssueProject, arg.WorkspaceID, arg.ID)
+func (q *Queries) IssueProject(ctx context.Context, arg IssueProjectParams) (string, error) {
+	row := q.db.QueryRow(ctx, issueProject, arg.WorkspaceID, arg.ID)
 	var id string
 	err := row.Scan(&id)
 	return id, err
 }
 
-const lockProjectByKey = `-- name: LockProjectByKey :one
-SELECT id FROM projects WHERE workspace_id = $1 AND key = $2 FOR NO KEY UPDATE
+const lockProject = `-- name: LockProject :one
+SELECT id FROM projects WHERE workspace_id = $1 AND id = $2 FOR NO KEY UPDATE
 `
 
-type LockProjectByKeyParams struct {
+type LockProjectParams struct {
 	WorkspaceID string `json:"workspace_id"`
-	Key         string `json:"key"`
+	ID          string `json:"id"`
 }
 
-func (q *Queries) LockProjectByKey(ctx context.Context, arg LockProjectByKeyParams) (string, error) {
-	row := q.db.QueryRow(ctx, lockProjectByKey, arg.WorkspaceID, arg.Key)
+func (q *Queries) LockProject(ctx context.Context, arg LockProjectParams) (string, error) {
+	row := q.db.QueryRow(ctx, lockProject, arg.WorkspaceID, arg.ID)
 	var id string
 	err := row.Scan(&id)
 	return id, err

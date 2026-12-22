@@ -107,7 +107,8 @@ func parseOrigin(raw string) (*url.URL, error) {
 	}
 	if port := u.Port(); port != "" {
 		n, err := strconv.Atoi(port)
-		if err != nil || n < 1 || n > 65535 || strconv.Itoa(n) != port {
+		if err != nil || n < 1 || n > 65535 || strconv.Itoa(n) != port ||
+			(u.Scheme == "https" && n == 443) || (u.Scheme == "http" && n == 80) {
 			return nil, invalid
 		}
 	}

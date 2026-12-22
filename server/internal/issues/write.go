@@ -3,12 +3,9 @@ package issues
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/jackc/pgx/v5"
 
 	"still/internal/api"
 	"still/internal/change"
@@ -31,7 +28,8 @@ func (h handler) create(w http.ResponseWriter, r *http.Request) {
 	var input api.CreateIssueInput
 	change.Write(w, r, h.pool, change.Mutation{
 		Input: &input, Status: http.StatusCreated, Permission: "issue.write",
-		Lock:        projects.LockByKey(r.PathValue("key")),
+		Nullable:    []string{"assigneeId"},
+		Resolve:     projects.ResolveByKey(r.PathValue("key")),
 		CheckReplay: checkReplay,
 		Apply: func(ctx context.Context, tx *change.Tx) (any, error) {
 			return create(ctx, tx, input)
@@ -114,11 +112,11 @@ func (h handler) move(w http.ResponseWriter, r *http.Request) {
 	change.Write(w, r, h.pool, change.Mutation{
 		Input: &input, Status: http.StatusOK, Permission: "issue.write",
 		CheckReplay: checkReplay,
-		Lock: func(ctx context.Context, tx *change.Tx) (string, error) {
+		Resolve: func(ctx context.Context, tx *change.Tx) (string, error) {
 			if !change.ValidID(id) {
 				return "", change.NotFound
 			}
-			return tx.Q.LockIssueProject(ctx, store.LockIssueProjectParams{WorkspaceID: tx.Actor.WorkspaceID, ID: id})
+			return tx.Q.IssueProject(ctx, store.IssueProjectParams{WorkspaceID: tx.Actor.WorkspaceID, ID: id})
 		},
 		Apply: func(ctx context.Context, tx *change.Tx) (any, error) {
 			return move(ctx, tx, id, input)
@@ -167,21 +165,11 @@ func move(ctx context.Context, tx *change.Tx, id string, in api.MoveIssueInput) 
 
 func checkAnchor(ctx context.Context, tx *change.Tx, movingID string, in api.MoveIssueInput) (*store.Issue, error) {
 	stale := change.Conflict("stale_anchor", "The destination changed. Refresh the board and try again.")
-	a, err := tx.Q.LiveIssue(ctx, store.LiveIssueParams{ProjectID: tx.ProjectID, ID: *in.BeforeId})
-	if errors.Is(err, pgx.ErrNoRows) {
-		foreign, err := tx.Q.ForeignAnchor(ctx, store.ForeignAnchorParams{ID: *in.BeforeId, ProjectID: tx.ProjectID})
-		if err != nil {
-			return nil, err
-		}
-		if foreign {
-			return nil, change.NotFound
-		}
-		return nil, stale
-	}
+	a, err := tx.Q.MoveAnchor(ctx, store.MoveAnchorParams{ProjectID: tx.ProjectID, ID: *in.BeforeId})
 	if err != nil {
 		return nil, err
 	}
-	if a.ID == movingID || !strings.EqualFold(a.ColumnID, in.ColumnId) || a.PositionVersion != *in.BeforePositionVersion {
+	if a.DeletedAt.Valid || a.ID == movingID || !strings.EqualFold(a.ColumnID, in.ColumnId) || a.PositionVersion != *in.BeforePositionVersion {
 		return nil, stale
 	}
 	return &a, nil

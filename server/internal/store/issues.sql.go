@@ -39,24 +39,6 @@ func (q *Queries) ColumnCategory(ctx context.Context, arg ColumnCategoryParams) 
 	return category, err
 }
 
-const foreignAnchor = `-- name: ForeignAnchor :one
-SELECT EXISTS (SELECT FROM issues WHERE id = $1 AND project_id <> $2)
-`
-
-type ForeignAnchorParams struct {
-	ID        string `json:"id"`
-	ProjectID string `json:"project_id"`
-}
-
-// A displaced/deleted anchor is a retryable conflict, but a reference to
-// a different project is not. Never fetch another project's card data.
-func (q *Queries) ForeignAnchor(ctx context.Context, arg ForeignAnchorParams) (bool, error) {
-	row := q.db.QueryRow(ctx, foreignAnchor, arg.ID, arg.ProjectID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const insertIssue = `-- name: InsertIssue :one
 INSERT INTO issues (workspace_id, project_id, number, title, description, type, priority,
                     column_id, assignee_id, reporter_id, rank, done_at, created_at, updated_at)
@@ -204,6 +186,41 @@ type LiveIssueParams struct {
 
 func (q *Queries) LiveIssue(ctx context.Context, arg LiveIssueParams) (Issue, error) {
 	row := q.db.QueryRow(ctx, liveIssue, arg.ProjectID, arg.ID)
+	var i Issue
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.ProjectID,
+		&i.Number,
+		&i.Title,
+		&i.Description,
+		&i.Type,
+		&i.Priority,
+		&i.ColumnID,
+		&i.AssigneeID,
+		&i.ReporterID,
+		&i.Rank,
+		&i.PositionVersion,
+		&i.DoneAt,
+		&i.DeletedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const moveAnchor = `-- name: MoveAnchor :one
+SELECT id, workspace_id, project_id, number, title, description, type, priority, column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at, created_at, updated_at FROM issues WHERE project_id = $1 AND id = $2
+`
+
+type MoveAnchorParams struct {
+	ProjectID string `json:"project_id"`
+	ID        string `json:"id"`
+}
+
+// Distinguish a deleted in-project anchor from an unknown reference.
+func (q *Queries) MoveAnchor(ctx context.Context, arg MoveAnchorParams) (Issue, error) {
+	row := q.db.QueryRow(ctx, moveAnchor, arg.ProjectID, arg.ID)
 	var i Issue
 	err := row.Scan(
 		&i.ID,

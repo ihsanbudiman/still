@@ -137,24 +137,29 @@ func (h *handlers) me(w http.ResponseWriter, r *http.Request) {
 func (h *handlers) members(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	a := Actor(ctx)
-	status, err := access.Check(ctx, h.pool, a, "", "workspace.admin")
+	var status int
+	var people []api.Person
+	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+	err := pgx.BeginTxFunc(ctx, h.pool, opts, func(tx pgx.Tx) error {
+		var err error
+		status, err = access.Check(ctx, tx, a, "", "workspace.admin")
+		if err != nil || status != 0 {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT u.id, u.name FROM users u JOIN memberships m ON u.id = m.user_id
+			WHERE m.workspace_id = $1 AND m.active ORDER BY u.name, u.id`, a.WorkspaceID)
+		if err != nil {
+			return err
+		}
+		people, err = pgx.CollectRows(rows, pgx.RowToStructByPos[api.Person])
+		return err
+	})
 	if err != nil {
 		failed(w)
 		return
 	}
 	if status != 0 {
 		httpx.Error(w, status, "forbidden", "Cannot list workspace members.")
-		return
-	}
-	rows, err := h.pool.Query(ctx, `SELECT u.id, u.name FROM users u JOIN memberships m ON u.id = m.user_id
-		WHERE m.workspace_id = $1 AND m.active ORDER BY u.name, u.id`, a.WorkspaceID)
-	if err != nil {
-		failed(w)
-		return
-	}
-	people, err := pgx.CollectRows(rows, pgx.RowToStructByPos[api.Person])
-	if err != nil {
-		failed(w)
 		return
 	}
 	httpx.JSON(w, http.StatusOK, people)

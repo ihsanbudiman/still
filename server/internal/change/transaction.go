@@ -55,19 +55,20 @@ func Read(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, read func(
 
 type Mutation struct {
 	Input      any
+	Nullable   []string
 	Status     int
 	Permission string
-	// Lock resolves and locks the target project. Only project creation has
+	// Resolve looks up only the immutable project scope. Only project creation has
 	// no existing project; its Apply must set ProjectID on success.
-	Lock  func(context.Context, *Tx) (string, error)
-	Apply func(context.Context, *Tx) (any, error)
+	Resolve func(context.Context, *Tx) (string, error)
+	Apply   func(context.Context, *Tx) (any, error)
 	// CheckReplay authorizes resources below the project, without reapplying
 	// preconditions (e.g. a move itself has already changed the version).
 	CheckReplay func(context.Context, *Tx, json.RawMessage) error
 }
 
 func Write(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, m Mutation) {
-	if !httpx.Decode(w, r, m.Input) {
+	if !httpx.Decode(w, r, m.Input, m.Nullable...) {
 		return
 	}
 	retry, keyErr := idempotency.New(r, m.Input)
@@ -77,8 +78,8 @@ func Write(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, m Mutatio
 	var response json.RawMessage
 	err := pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		t := &Tx{Actor: auth.Actor(ctx), Q: store.New(tx), db: tx}
-		if m.Lock != nil {
-			id, err := m.Lock(ctx, t)
+		if m.Resolve != nil {
+			id, err := m.Resolve(ctx, t)
 			if err != nil {
 				return err
 			}
@@ -90,6 +91,16 @@ func Write(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, m Mutatio
 		if keyErr != nil {
 			return keyErr
 		}
+		if m.Resolve != nil {
+			// Never queue denied writes on the project's lock. Recheck on a
+			// fresh snapshot in case a permission changed while we waited.
+			if _, err := t.Q.LockProject(ctx, store.LockProjectParams{WorkspaceID: t.Actor.WorkspaceID, ID: t.ProjectID}); err != nil {
+				return err
+			}
+			if err := t.Check(ctx, t.ProjectID, m.Permission); err != nil {
+				return err
+			}
+		}
 		row, err := retry.Claim(ctx, t.Q, t.Actor)
 		if err != nil {
 			return err
@@ -97,7 +108,7 @@ func Write(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, m Mutatio
 		if row.Status.Valid {
 			// Reauthorize the saved project too: even a workspace admin
 			// can lose access to a private project they created.
-			if row.ProjectID == nil || (m.Lock != nil && *row.ProjectID != t.ProjectID) {
+			if row.ProjectID == nil || (m.Resolve != nil && *row.ProjectID != t.ProjectID) {
 				return NotFound
 			}
 			if err := t.Check(ctx, *row.ProjectID, "project.read"); err != nil {
@@ -114,7 +125,7 @@ func Write(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, m Mutatio
 		if err != nil {
 			return err
 		}
-		if m.Lock != nil {
+		if m.Resolve != nil {
 			if err := t.Q.AdvanceRevision(ctx, t.ProjectID); err != nil {
 				return err
 			}

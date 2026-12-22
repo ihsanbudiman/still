@@ -51,22 +51,19 @@ func Register(mux *http.ServeMux, pool *pgxpool.Pool) {
 
 // ByKey resolves and authorizes a project for a read.
 func ByKey(ctx context.Context, tx *change.Tx, key string) (string, error) {
-	if !keyPattern.MatchString(key) {
-		return "", change.NotFound
-	}
-	id, err := tx.Q.ProjectID(ctx, store.ProjectIDParams{WorkspaceID: tx.Actor.WorkspaceID, Key: strings.ToUpper(key)})
+	id, err := ResolveByKey(key)(ctx, tx)
 	if err != nil {
 		return "", err
 	}
 	return id, tx.Check(ctx, id, "project.read")
 }
 
-func LockByKey(key string) func(context.Context, *change.Tx) (string, error) {
+func ResolveByKey(key string) func(context.Context, *change.Tx) (string, error) {
 	return func(ctx context.Context, tx *change.Tx) (string, error) {
 		if !keyPattern.MatchString(key) {
 			return "", change.NotFound
 		}
-		return tx.Q.LockProjectByKey(ctx, store.LockProjectByKeyParams{WorkspaceID: tx.Actor.WorkspaceID, Key: strings.ToUpper(key)})
+		return tx.Q.ProjectID(ctx, store.ProjectIDParams{WorkspaceID: tx.Actor.WorkspaceID, Key: strings.ToUpper(key)})
 	}
 }
 
