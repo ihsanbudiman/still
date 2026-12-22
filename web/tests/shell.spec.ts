@@ -446,3 +446,20 @@ test('J reveals the final focused card after the board becomes narrow', async ({
   await expect(last).toBeFocused();
   await expect(last).toBeInViewport({ ratio: 0.99 });
 });
+
+test('the active Board preset exposes its selected state to assistive technology', async ({
+  page
+}) => {
+  await openBoard(page);
+  const choice = (name: string) => page.getByRole('menuitemcheckbox', { name, exact: true });
+  await page.getByRole('button', { name: 'Default view', exact: true }).click();
+  await expect(choice('Default view')).toBeChecked();
+  await expect(choice('Open bugs')).not.toBeChecked();
+  await choice('Open bugs').click();
+  await expect(page).toHaveURL((url) => url.searchParams.get('type') === 'bug');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Open bugs', exact: true }).click();
+  await expect(choice('Open bugs')).toBeChecked();
+  await expect(choice('Default view')).not.toBeChecked();
+  await page.keyboard.press('Escape');
+});

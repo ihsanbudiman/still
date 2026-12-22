@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Board, Issue } from '$lib/api/client';
 import { filterIssues, filterQuery, mine, parseFilters } from './filters';
-import { nextIssue, placement, projectMove } from './move';
+import { confirmMove, nextIssue, placement, projectMove } from './move';
 
 const me = { id: '00000000-0000-0000-0000-000000000001', name: 'Test Owner' };
 const other = { id: '00000000-0000-0000-0000-000000000002', name: 'Test Member' };
@@ -99,7 +99,40 @@ describe('moves', () => {
     expect(nextIssue(board.cards, item)).toBe(second);
     expect(nextIssue(projectMove(board, append).cards, second)?.id).toBe(item.id);
   });
+  it('keeps the saved position, completion time and next version without a board refresh', () => {
+    const move = placement(item, 'closed', third);
+    expect(move.key).toBe(item.key);
+    const result = {
+      ...item,
+      columnId: 'closed',
+      positionVersion: 3,
+      doneAt: '2026-05-01T00:00:00Z'
+    };
+    const saved = confirmMove(board, move, result);
+    expect(saved.cards).toEqual([second, result, third]);
+    expect(filterIssues(saved, mine, me.id)).toEqual([]);
+    expect(placement(saved.cards[1], 'queue').input.expectedPositionVersion).toBe(3);
+    expect(projectMove(saved, move)).toBe(saved);
+    expect(board.cards).toEqual([item, second, third]);
+
+    const reopened = { ...item, positionVersion: 4 };
+    const next = confirmMove(saved, placement(result, 'queue'), reopened);
+    expect(next.cards).toEqual([second, third, reopened]);
+  });
+
+  it('does not reorder a refetched board on replay or overwrite a later move', () => {
+    const move = placement(item, 'closed', third);
+    const saved = { ...item, columnId: 'closed', positionVersion: 3 };
+    const refetched = { ...board, cards: [second, third, saved] };
+    expect(confirmMove(refetched, move, saved)).toBe(refetched);
+    const newer = { ...board, cards: [second, { ...item, positionVersion: 4 }, third] };
+    expect(confirmMove(newer, move, saved)).toBe(newer);
+    const removed = { ...board, cards: [second, third] };
+    expect(confirmMove(removed, move, saved)).toBe(removed);
+  });
+
   it('does not overwrite a refetch or silently append for a stale anchor', () => {
+    expect(projectMove(board, placement(item, 'queue', item))).toBe(board);
     expect(projectMove(board, placement(item, 'queue', third))).toBe(board);
     expect(projectMove(board, placement(item, 'closed', { ...third, positionVersion: 3 }))).toBe(
       board

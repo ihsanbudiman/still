@@ -27,7 +27,17 @@
     class?: string;
     align?: 'start' | 'end';
   } = $props();
+
+  const itemClass =
+    'flex min-h-[30px] cursor-pointer items-center gap-[9px] rounded-md px-2 py-1 outline-none data-highlighted:bg-hover-strong';
 </script>
+
+{#snippet choice(item: Choice)}
+  {#if item.icon}<item.icon class="text-muted-foreground" />{/if}
+  {#if item.person}<Avatar person={item.person} />{/if}
+  {item.name}
+  {#if item.selected}<Check class="ml-auto" />{/if}
+{/snippet}
 
 <DropdownMenu.Root>
   <DropdownMenu.Trigger title={label} class={className}>
@@ -43,16 +53,20 @@
       class="z-[60] max-h-[min(400px,var(--bits-dropdown-menu-content-available-height))] min-w-[196px] max-w-[calc(100vw_-_16px)] wrap-anywhere overflow-y-auto rounded-[10px] bg-popover p-1 shadow-popup outline-none"
     >
       {#each items as item}
-        <DropdownMenu.Item
-          onSelect={item.run}
-          textValue={item.name}
-          class="flex min-h-[30px] cursor-pointer items-center gap-[9px] rounded-md px-2 py-1 outline-none data-highlighted:bg-hover-strong"
-        >
-          {#if item.icon}<item.icon class="text-muted-foreground" />{/if}
-          {#if item.person}<Avatar person={item.person} />{/if}
-          {item.name}
-          {#if item.selected}<Check class="ml-auto" />{/if}
-        </DropdownMenu.Item>
+        {#if item.selected === undefined}
+          <DropdownMenu.Item onSelect={item.run} textValue={item.name} class={itemClass}>
+            {@render choice(item)}
+          </DropdownMenu.Item>
+        {:else}
+          <DropdownMenu.CheckboxItem
+            checked={item.selected}
+            onSelect={item.run}
+            textValue={item.name}
+            class={itemClass}
+          >
+            {@render choice(item)}
+          </DropdownMenu.CheckboxItem>
+        {/if}
       {/each}
     </DropdownMenu.Content>
   </DropdownMenu.Portal>

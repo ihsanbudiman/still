@@ -1,10 +1,12 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { focusWhenScrollable } from '$lib/scrollable';
   import { CircleDot, Flag, Layers, Maximize2, Minimize2, User, X } from '@lucide/svelte';
   import { Dialog } from 'bits-ui';
   import { createQuery } from '@tanstack/svelte-query';
   import { getIssue, type Board } from '$lib/api/client';
-  import { failure } from '$lib/state/requests';
+  import { failure, retryable } from '$lib/state/requests';
+  import RefreshWarning from '$lib/components/RefreshWarning.svelte';
   import { useSession } from '$lib/state/session';
   import { parseIssueKey } from '$lib/state/navigation';
   import { Button } from '$lib/components/ui/button';
@@ -23,8 +25,8 @@
     close,
     move,
     pending,
-    moveError,
-    retryMove,
+    refreshWarning,
+    moveAlert,
     dismiss
   }: {
     issueKey: string;
@@ -33,8 +35,8 @@
     close: () => void;
     move?: (request: Move) => void;
     pending: boolean;
-    moveError: string;
-    retryMove?: () => void;
+    refreshWarning?: Snippet;
+    moveAlert?: Snippet;
     dismiss: () => void;
   } = $props();
 
@@ -50,19 +52,23 @@
   const issue = $derived(
     !valid
       ? undefined
-      : !card || (!pending && lookup.data && lookup.data.positionVersion > card.positionVersion)
+      : !card || (lookup.data && lookup.data.positionVersion > card.positionVersion)
         ? lookup.data
         : card
   );
+  const lookupFailed = $derived(lookup.isError && (direct || !card));
+  const staleIssue = $derived(lookupFailed && issue && retryable(lookup.error));
   const column = $derived(board.columns.find((item) => item.id === issue?.columnId));
   let wide = $state(false);
 
   // Moving between columns replaces the button that opened the dialog.
   function restoreCard(event: Event) {
     if (!parsed || direct) return;
-    const button = document.querySelector<HTMLButtonElement>(
-      '[data-issue-key="' + parsed.key + '"]'
-    );
+    // A completed card may no longer match My work.
+    const button =
+      document.querySelector<HTMLElement>('[data-issue-key="' + parsed.key + '"]') ??
+      document.querySelector<HTMLElement>('[data-issue-key]') ??
+      document.getElementById('tab-board');
     if (button) {
       event.preventDefault();
       button.focus({ preventScroll: true });
@@ -93,13 +99,23 @@
         </Button>
         <Button size="icon" variant="ghost" aria-label="Close" onclick={close}><X /></Button>
       </header>
+      {#if refreshWarning}
+        {@render refreshWarning()}
+      {:else if staleIssue}
+        <RefreshWarning
+          inline
+          resource="this issue"
+          busy={lookup.isFetching}
+          retry={() => lookup.refetch()}
+        />
+      {/if}
       <div
         {@attach focusWhenScrollable}
         role="region"
         aria-label="Issue details"
         class="overflow-auto focus-visible:outline-offset-[-2px] px-5 pt-[18px] pb-6 wrap-anywhere"
       >
-        {#if !valid || (lookup.isError && (direct || !card))}
+        {#if !valid || (lookupFailed && !staleIssue)}
           <Dialog.Title>Issue unavailable</Dialog.Title>
           <p role="alert" class="my-4">
             {lookup.error ? failure(lookup.error) : 'Issue not found in this project.'}
@@ -130,12 +146,8 @@
               <MoveIssue {board} {issue} {pending} {move} {dismiss} />
             {/key}
           {/if}
-          {#if moveError}
-            <div role="alert" class="mt-3 flex flex-wrap items-center gap-2">
-              {moveError}
-              {#if retryMove}<Button variant="outline" onclick={retryMove}>Retry</Button>{/if}
-              <Button variant="ghost" onclick={dismiss}>Dismiss</Button>
-            </div>
+          {#if moveAlert}
+            <div class="mt-3">{@render moveAlert()}</div>
           {/if}
           <h3 class="mt-[22px] mb-2 font-semibold">Description</h3>
           <Dialog.Description

@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { goto, pushState } from '$app/navigation';
+  import { goto, pushState, replaceState } from '$app/navigation';
   import { page } from '$app/state';
-  import { onDestroy } from 'svelte';
+  import { onDestroy, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import * as Dialog from './ui/dialog';
   import { Button } from './ui/button';
@@ -41,6 +41,8 @@
     projects,
     directIssue,
     newProject,
+    confirmed,
+    refreshWarning,
     refresh
   }: {
     view: View;
@@ -48,6 +50,8 @@
     projects: Project[];
     directIssue?: string;
     newProject?: () => void;
+    confirmed: (result: Issue, request: Move) => Promise<void>;
+    refreshWarning?: Snippet;
     refresh: () => Promise<void>;
   } = $props();
   const session = useSession();
@@ -92,6 +96,7 @@
   const keyFor = retryKeys();
   const moving = createMutation(() => ({
     mutationFn: ({ id, input }: Move) => moveIssue(id, input, keyFor(id, input)),
+    onSuccess: confirmed,
     onError: () => {
       optimistic = undefined;
     },
@@ -107,16 +112,8 @@
         : 'Could not move issue. ' + failure(moving.error)
       : ''
   );
-  const retryMove = $derived(
-    moving.isError && retryable(moving.error)
-      ? () => {
-          if (moving.variables) move(moving.variables);
-        }
-      : undefined
-  );
-  function dismiss() {
-    moving.reset();
-  }
+  const failed = $derived(moving.isError ? moving.variables : undefined);
+  const panelFailed = $derived(failed && failed.key === issueKey?.toUpperCase());
   function move(request: Move) {
     if (moving.isPending || !canWrite) return;
     createdKey = undefined;
@@ -134,7 +131,12 @@
     const url = new URL(page.url);
     createdKey = undefined;
     if (key) {
-      if (!moving.isPending) dismiss();
+      if (url.pathname === '/') {
+        // Pin both history entries to this project. After a reload we can
+        // still match the filtered board below the panel and close via Back.
+        url.pathname = viewPath(projectKey, 'board');
+        replaceState(url, page.state);
+      }
       url.searchParams.set('issue', key);
       pushState(url, { ...page.state, issuePanelKey: key });
       return;
@@ -216,6 +218,18 @@
 <svelte:head><title>{current.name} · {board.project.name} · Still</title></svelte:head>
 <svelte:window onkeydown={keyboard} />
 
+{#snippet moveAlert()}
+  {#if failed}
+    <div role="alert" class="flex flex-wrap items-center gap-2">
+      {failed.key}: {moveError}
+      {#if retryable(moving.error)}
+        <Button variant="outline" onclick={() => failed && move(failed)}>Retry</Button>
+      {/if}
+      <Button variant="ghost" onclick={() => moving.reset()}>Dismiss</Button>
+    </div>
+  {/if}
+{/snippet}
+
 {#snippet sidebar()}
   <Sidebar
     {isMine}
@@ -274,6 +288,7 @@
         />
       {/if}
     </div>
+    {#if !issueKey}{@render refreshWarning?.()}{/if}
     <div
       role="tabpanel"
       aria-labelledby={'tab-' + view}
@@ -282,12 +297,8 @@
     >
       {#if view === 'board'}
         {#if !issueKey}
-          {#if moveError}
-            <div role="alert" class="flex flex-wrap items-center gap-2 px-3 py-2 border-b">
-              {moveError}
-              {#if retryMove}<Button variant="outline" onclick={retryMove}>Retry</Button>{/if}
-              <Button variant="ghost" onclick={dismiss}>Dismiss</Button>
-            </div>
+          {#if failed}
+            <div class="px-3 py-2 border-b">{@render moveAlert()}</div>
           {:else if moving.isPending}
             <p role="status" class="sr-only">Moving issue…</p>
           {:else if createdKey}
@@ -359,9 +370,11 @@
       close={() => openIssue()}
       move={canWrite ? move : undefined}
       pending={moving.isPending}
-      {moveError}
-      {retryMove}
-      {dismiss}
+      {refreshWarning}
+      moveAlert={panelFailed ? moveAlert : undefined}
+      dismiss={() => {
+        if (panelFailed) moving.reset();
+      }}
     />
   {/key}
 {/if}
