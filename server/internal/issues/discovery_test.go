@@ -3,6 +3,7 @@ package issues_test
 import (
 	"fmt"
 	"net/url"
+	"strings"
 	"testing"
 
 	"still/internal/api"
@@ -91,8 +92,8 @@ func TestDiscoveryScope(t *testing.T) {
 	hidden := s.project(t, "HD", s.admin, api.Private)
 	visible := s.project(t, "VS", member, api.Private)
 	cross := foreign.project(t, "VS", outsider, api.Workspace)
-	s.card(t, hidden, "Delivery private", 0)
-	foreign.card(t, cross, "Delivery foreign", 0)
+	private := s.card(t, hidden, "Delivery private", 0)
+	foreignIssue := foreign.card(t, cross, "Delivery foreign", 0)
 	one := s.card(t, visible, "Delivery available", 0)
 	removed := s.card(t, visible, "Delivery archived", 0)
 	s.exec(t, "UPDATE issues SET deleted_at=now() WHERE id=$1", removed.Id)
@@ -108,6 +109,17 @@ func TestDiscoveryScope(t *testing.T) {
 	for _, suffix := range []string{"issue-view", "issue-options"} {
 		path := fmt.Sprintf("/projects/%s/%s", visible.Project.Key, suffix)
 		expect(t, s.request(account{}, path, "", nil), 401)
+	}
+	query := "/search?project=VS&id=" + one.Id + "&id=" + removed.Id + "&id=" + private.Id + "&id=" + foreignIssue.Id
+	refs := decode[[]api.IssueRef](t, s.request(member, query, "", nil), 200)
+	if len(refs) != 1 || refs[0].Id != one.Id {
+		t.Fatal("draft reference escaped the selected project")
+	}
+	for _, bad := range []string{"id=" + one.Id, "project=VS&id=bad", "project=VS" + strings.Repeat("&id="+one.Id, 51)} {
+		expect(t, s.request(member, "/search?"+bad, "", nil), 400)
+	}
+	if remaining := decode[[]api.IssueRef](t, s.request(member, "/search?project=VS&id="+removed.Id, "", nil), 200); len(remaining) != 0 {
+		t.Fatal("unavailable references fell back to unfiltered search")
 	}
 	got := decode[[]api.IssueRef](t, s.request(member, "/search?q=unknown", "", nil), 200)
 	if got == nil || len(got) != 0 {

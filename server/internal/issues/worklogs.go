@@ -223,7 +223,7 @@ func (h handler) setEstimate(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return nil, err
 			}
-			return api.BatchResult{AffectedCount: 1}, notifyWatchers(ctx, tx, id, "estimate.set", "worklog")
+			return api.BatchResult{AffectedCount: 1}, notifyWatchers(ctx, tx, id, "estimate.set", "estimate")
 		},
 	})
 }

@@ -2345,6 +2345,8 @@ export interface operations {
             query?: {
                 q?: string;
                 project?: string;
+                /** @description Resolve only these live references in the specified project. */
+                id?: string[];
                 type?: components["schemas"]["IssueType"][];
                 limit?: number;
             };

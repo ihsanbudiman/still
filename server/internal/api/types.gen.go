@@ -1890,10 +1890,13 @@ type UpdateSprintParams struct {
 
 // SearchIssuesParams defines parameters for SearchIssues.
 type SearchIssuesParams struct {
-	Q       *string      `form:"q,omitempty" json:"q,omitempty"`
-	Project *string      `form:"project,omitempty" json:"project,omitempty"`
-	Type    *[]IssueType `form:"type,omitempty" json:"type,omitempty"`
-	Limit   *int         `form:"limit,omitempty" json:"limit,omitempty"`
+	Q       *string `form:"q,omitempty" json:"q,omitempty"`
+	Project *string `form:"project,omitempty" json:"project,omitempty"`
+
+	// Id Resolve only these live references in the specified project.
+	Id    *[]openapi_types.UUID `form:"id,omitempty" json:"id,omitempty"`
+	Type  *[]IssueType          `form:"type,omitempty" json:"type,omitempty"`
+	Limit *int                  `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // GetBurndownParams defines parameters for GetBurndown.

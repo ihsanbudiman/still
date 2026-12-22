@@ -120,6 +120,18 @@ func (h handler) search(w http.ResponseWriter, r *http.Request) {
 			args["project"] = id
 			where += " AND p.id=@project"
 		}
+		if ids := v["id"]; len(ids) > 0 {
+			if !v.Has("project") || len(ids) > 50 {
+				return nil, change.Invalid("Choose a project and up to 50 issue references.")
+			}
+			for _, id := range ids {
+				if !change.ValidID(id) {
+					return nil, change.Invalid("Invalid issue reference.")
+				}
+			}
+			args["ids"] = ids
+			where += " AND i.id=ANY(@ids::text[]::uuid[])"
+		}
 		if len(v["type"]) > 0 {
 			if err := checkFilter("type", v["type"]); err != nil {
 				return nil, err

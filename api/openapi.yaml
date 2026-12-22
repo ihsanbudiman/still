@@ -249,6 +249,10 @@ paths:
       parameters:
         - { name: q, in: query, schema: { type: string } }
         - { name: project, in: query, schema: { type: string } }
+        - name: id
+          in: query
+          description: Resolve only these live references in the specified project.
+          schema: { type: array, minItems: 1, maxItems: 50, items: { type: string, format: uuid } }
         - { name: type, in: query, schema: { type: array, items: { $ref: '#/components/schemas/IssueType' } } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50 } }
       responses:

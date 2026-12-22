@@ -276,6 +276,7 @@ func TestWorklogAndEstimateConflictsDoNotChangeSprint(t *testing.T) {
 		t.Fatal("estimate receipt reapplied")
 	}
 	expect(t, estimate(member, "clear", 150, nil), 200)
+	s.assertWorkflow(t, `SELECT count(*)=3 FROM notifications WHERE recipient_id=$1 AND issue_id=$2 AND kind='estimate'`, a.id, i.Id)
 	remove := func(actor account, v int64) response {
 		return s.send(actor, "DELETE", entry, "remove", api.ExpectedVersion{ExpectedVersion: v})
 	}
