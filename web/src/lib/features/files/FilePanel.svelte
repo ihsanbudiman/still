@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
-  import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import { createMutation, createQuery } from '@tanstack/svelte-query';
   import { ChevronLeft, ChevronRight, Download, Eye, Paperclip, Trash2 } from '@lucide/svelte';
   import {
     ApiError,
@@ -11,6 +11,7 @@
   } from '$lib/api/client';
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
+  import { useProjectDenial } from '$lib/state/project-denial';
   import { useSession } from '$lib/state/session';
   import { failure, newRetryKey, retryable } from '$lib/state/requests';
   import { dated } from '$lib/features/issues/fields';
@@ -23,7 +24,7 @@
     refresh
   }: { projectId: string; target: AttachmentTarget; refresh: () => Promise<void> } = $props();
   const session = useSession();
-  const client = useQueryClient();
+  const onError = untrack(() => useProjectDenial(projectId));
   const key = untrack(() => [...session.scope, 'attachments', projectId, target.kind, target.id]);
   const writable = $derived(session.me.permissions.includes('file.write'));
   const admin = $derived(session.me.permissions.includes('workspace.admin'));
@@ -47,6 +48,7 @@
     { kind: 'upload'; file: File; key: string } | { kind: 'remove'; id: string; key: string };
   const write = createMutation(() => ({
     gcTime: 0,
+    onError,
     mutationFn: async (attempt: Attempt) => {
       if (attempt.kind === 'upload') await uploadAttachment(target, attempt.file, attempt.key);
       else await removeAttachment(attempt.id, attempt.key);
@@ -93,7 +95,6 @@
       if (cause instanceof ApiError && [403, 404, 410].includes(cause.status)) {
         removeId = '';
         preview = '';
-        await client.resetQueries({ queryKey: key });
       }
       pending = false;
       return;

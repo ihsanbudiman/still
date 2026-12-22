@@ -8,7 +8,7 @@ import {
   type RichText
 } from '$lib/api/client';
 import { useSession } from '$lib/state/session';
-import { useWrite } from '../issues/write';
+import { useCollaborationWrite } from '../issues/write';
 
 export function useDirectory(project: Project, search = () => '') {
   const session = useSession();
@@ -28,14 +28,13 @@ export function useDirectory(project: Project, search = () => '') {
   });
 }
 
-// A failed write can be the first sign that access was revoked, the parent
-// was removed, or another author published a change.
+// Access denials reset the entire project in the shared mutation handler.
 export function needsRefresh(error: unknown) {
-  return error instanceof ApiError && [403, 404, 409, 410].includes(error.status);
+  return error instanceof ApiError && error.status === 409;
 }
 
 export function usePageWrite(projectId: string, action: 'new' | 'edit', id: string) {
-  return useWrite<{ title: string; body: RichText; version: number }, DocSummary>(
+  return useCollaborationWrite<{ title: string; body: RichText; version: number }, DocSummary>(
     projectId,
     'docs',
     action,

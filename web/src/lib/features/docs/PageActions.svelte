@@ -14,7 +14,7 @@
   import * as Dialog from '$lib/components/ui/dialog';
   import { failure } from '$lib/state/requests';
   import ActionMenu from '../board/ActionMenu.svelte';
-  import { useWrite } from '../issues/write';
+  import { useCollaborationWrite } from '../issues/write';
   import { directoryPath, pagePath } from './pages';
   import { needsRefresh } from './queries';
   import ParentPicker from './ParentPicker.svelte';
@@ -28,7 +28,12 @@
     | { action: 'move'; expectedParentId: string | null; parentId: string | null }
     | { action: 'delete' | 'duplicate'; expectedVersion: number };
   const { draft, save } = untrack(() =>
-    useWrite<Proposal, DocSummary | BatchResult>(options.project.id, 'docs', 'action', doc.id)
+    useCollaborationWrite<Proposal, DocSummary | BatchResult>(
+      options.project.id,
+      'docs',
+      'action',
+      doc.id
+    )
   );
   const request = $derived(draft.value);
   const changed = $derived(

@@ -16,7 +16,7 @@
   import { failure, retryable } from '$lib/state/requests';
   import { dayLabel } from '../timeline/calendar';
   import Conflict from '../issues/Conflict.svelte';
-  import { useWrite } from '../issues/write';
+  import { useCollaborationWrite } from '../issues/write';
   import { duration, minutesOf, timeFields, worklogInput } from './time';
   import Pager from './Pager.svelte';
   import ReadError from './ReadError.svelte';
@@ -41,7 +41,7 @@
   const session = useSession();
   const writable = $derived(session.me.permissions.includes('worklog.write'));
   const { draft, save } = untrack(() =>
-    useWrite<Form, Worklog | BatchResult>(projectId, issueId, 'time')
+    useCollaborationWrite<Form, Worklog | BatchResult>(projectId, issueId, 'time')
   );
   const form = $derived(draft.value);
   let first = $state<HTMLInputElement>();

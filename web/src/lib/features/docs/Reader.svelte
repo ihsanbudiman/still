@@ -13,7 +13,7 @@
   import { plain, textOf } from '../issues/document';
   import type { EditorSource, Passage } from '../issues/editor';
   import Document from '../issues/Document.svelte';
-  import { useWrite } from '../issues/write';
+  import { useCollaborationWrite } from '../issues/write';
   import { needsRefresh } from './queries';
   import { inlineInput, threadHighlights } from './pages';
 
@@ -34,9 +34,11 @@
   } = $props();
   const session = useSession();
   const writable = $derived(session.me.permissions.includes('comment.write'));
-  const highlights = $derived(threadHighlights(detail.plainText, threads, activeHighlight));
+  const highlights = $derived(
+    threadHighlights(detail.plainText, threads, detail.page.version, activeHighlight)
+  );
   const { draft, save } = untrack(() =>
-    useWrite<InlineCommentInput, IssueComment>(
+    useCollaborationWrite<InlineCommentInput, IssueComment>(
       detail.page.projectId,
       'docs',
       'inline',

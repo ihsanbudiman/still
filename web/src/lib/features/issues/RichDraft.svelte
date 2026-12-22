@@ -19,7 +19,7 @@
   import Document from './Document.svelte';
   import Conflict from './Conflict.svelte';
   import { emptyDocument, plain, textOf } from './document';
-  import { useWrite } from './write';
+  import { useCollaborationWrite } from './write';
 
   import type { AttachmentTarget } from '../files/transport';
 
@@ -62,7 +62,7 @@
   const version = $derived(description?.bodyVersion ?? comment?.version ?? 0);
   const body = $derived(description?.body ?? comment?.body ?? plain(description?.description));
   const { draft, save } = untrack(() =>
-    useWrite<{ body: RichText; version: number }, Issue | IssueComment>(
+    useCollaborationWrite<{ body: RichText; version: number }, Issue | IssueComment>(
       projectId,
       owner,
       parentId ? 'reply' : name,
@@ -70,7 +70,12 @@
     )
   );
   const { draft: removal, save: remove } = untrack(() =>
-    useWrite<number, BatchResult>(projectId, owner, 'delete-comment', comment?.id ?? '')
+    useCollaborationWrite<number, BatchResult>(
+      projectId,
+      owner,
+      'delete-comment',
+      comment?.id ?? ''
+    )
   );
   // A refresh can reveal the saved version before the response is received.
   // Allow only the identical retry to use the old expectation in that case.

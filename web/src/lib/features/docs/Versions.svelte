@@ -15,7 +15,7 @@
   import { failure } from '$lib/state/requests';
   import Document from '../issues/Document.svelte';
   import type { EditorSource } from '../issues/editor';
-  import { useWrite } from '../issues/write';
+  import { useCollaborationWrite } from '../issues/write';
   import { needsRefresh } from './queries';
   import { dateLabel } from './pages';
 
@@ -30,7 +30,7 @@
   let page = $state(1);
   let preview = $state<HTMLElement>();
   const { draft, save } = untrack(() =>
-    useWrite<RestoreDocInput, DocSummary>(doc.projectId, 'docs', 'restore', doc.id)
+    useCollaborationWrite<RestoreDocInput, DocSummary>(doc.projectId, 'docs', 'restore', doc.id)
   );
   const selected = $derived(draft.value);
   const list = createQuery(() => {
@@ -163,7 +163,12 @@
             Version {revision.data.entry.version} · {revision.data.entry.author.name}
           </p>
           <h2 class="my-2 text-xl font-semibold">{revision.data.entry.title}</h2>
-          <Document pageMode {source} label="Version content" body={revision.data.body} />
+          <Document
+            pageMode
+            source={{ ...source, issues: revision.data.issues }}
+            label="Version content"
+            body={revision.data.body}
+          />
           {#if canWrite && selected.sourceVersion < doc.version}
             <div class="mt-4 space-y-2 border-t pt-3">
               <p>

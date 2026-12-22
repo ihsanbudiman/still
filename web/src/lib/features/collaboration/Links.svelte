@@ -17,7 +17,7 @@
   import { failure, retryable } from '$lib/state/requests';
   import { useSession } from '$lib/state/session';
   import IssueType from '../board/IssueType.svelte';
-  import { useWrite } from '../issues/write';
+  import { useCollaborationWrite } from '../issues/write';
   import ReadError from './ReadError.svelte';
   import Pager from './Pager.svelte';
 
@@ -53,7 +53,7 @@
 
   const project = $derived(options.project);
   const { draft, save } = untrack(() =>
-    useWrite<Form, BatchResult | IssueLink>(project.id, issueId, 'links')
+    useCollaborationWrite<Form, BatchResult | IssueLink>(project.id, issueId, 'links')
   );
   const form = $derived(draft.value);
   let page = $state(1);

@@ -165,6 +165,7 @@
       {#key createdKey}
         <Document
           body={form.body}
+          source={{ options: directory }}
           label="Description"
           placeholder="Add a description"
           disabled={pending}

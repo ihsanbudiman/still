@@ -216,10 +216,20 @@
     // Shallow navigation changes the history entry before page.url. Keep
     // its original event identity when replacing one panel with another.
     const url = new URL(window.location.href);
+    // Comment locators belong to one discussion, not to the enclosing view.
+    // Leave the original history entry (including a Docs deep link) intact.
+    url.searchParams.delete('comment');
+    url.searchParams.delete('root');
     createdKey = undefined;
     if (key) {
-      if (directIssue || !key.startsWith(projectKey + '-')) {
+      if (!key.startsWith(projectKey + '-')) {
         void goto('/issue/' + encodeURIComponent(key));
+        return;
+      }
+      if (directIssue) {
+        url.pathname = '/issue/' + encodeURIComponent(key);
+        url.searchParams.delete('issue');
+        void goto(url);
         return;
       }
       if (url.pathname === '/') {
@@ -244,7 +254,11 @@
             ? { key, eventSeq: opener.dataset.eventSeq }
             : undefined
       };
-      if (issueKey) replaceState(url, state);
+      // Shallow navigation leaves page.url unchanged. Discussion reads that
+      // URL, so actually navigate when leaving a linked comment or reply.
+      if (page.url.searchParams.has('comment') || page.url.searchParams.has('root'))
+        void goto(url, { state, replaceState: !!issueKey, noScroll: true, keepFocus: true });
+      else if (issueKey) replaceState(url, state);
       else pushState(url, state);
       return;
     }
