@@ -143,12 +143,29 @@ func validValue(d *json.Decoder, t reflect.Type, nullable []string, allowNull bo
 // A typed nil cannot distinguish a missing property from an explicit clear.
 // Check the ambiguous required properties before idempotency is resolved.
 func requiredFields(body []byte, dst any) bool {
-	var fields map[string]json.RawMessage
+	has := func(names ...string) bool {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(body, &fields) != nil {
+			return false
+		}
+		for _, key := range names {
+			if fields[key] == nil {
+				return false
+			}
+		}
+		return true
+	}
 	switch in := dst.(type) {
+	case *api.SprintFields, *api.SprintUpdate, *api.SprintStart:
+		return has("startDate", "endDate", "goal", "nonWorkingDays")
+	case *api.SprintComplete:
+		return has("carryToSprintId")
+	case *api.PlanIssueInput:
+		return has("expectedSprintId", "sprintId")
 	case *api.CreateColumnInput, *api.UpdateColumnInput:
-		return json.Unmarshal(body, &fields) == nil && fields["wipLimit"] != nil
+		return has("wipLimit")
 	case *api.DeleteColumnInput:
-		return json.Unmarshal(body, &fields) == nil && fields["expectedProjectRevision"] != nil
+		return has("expectedProjectRevision")
 	case *api.MoveIssueInput:
 		if in.Lane != nil {
 			var envelope struct {

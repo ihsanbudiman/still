@@ -140,3 +140,30 @@ func TestCanonicalJSONNames(t *testing.T) {
 		}
 	}
 }
+
+func TestExplicitSprintReferences(t *testing.T) {
+	for _, tc := range []struct {
+		input  string
+		dst    any
+		accept bool
+	}{
+		{`{"expectedSprintId":null,"sprintId":null,"expectedPositionVersion":1}`, &api.PlanIssueInput{}, true},
+		{`{"sprintId":null,"expectedPositionVersion":1}`, &api.PlanIssueInput{}, false},
+		{`{"expectedSprintId":null,"expectedPositionVersion":1}`, &api.PlanIssueInput{}, false},
+		{`{"expectedSprintId":null,"sprintId":"other","SprintId":null,"expectedPositionVersion":1}`, &api.PlanIssueInput{}, false},
+		{`{"expectedVersion":1,"expectedProjectRevision":2,"carryToSprintId":null}`, &api.SprintComplete{}, true},
+		{`{"expectedVersion":1,"expectedProjectRevision":2}`, &api.SprintComplete{}, false},
+		{`{"name":"One","goal":"","startDate":null,"endDate":null,"nonWorkingDays":[],"timezone":"UTC"}`, &api.SprintFields{}, true},
+		{`{"name":"One","goal":"","startDate":null,"nonWorkingDays":[],"timezone":"UTC"}`, &api.SprintFields{}, false},
+		{`{"name":"One","goal":"","endDate":null,"nonWorkingDays":[],"timezone":"UTC","expectedVersion":1}`, &api.SprintUpdate{}, false},
+		{`{"name":"One","goal":"","startDate":"2026-01-01","endDate":"2026-01-02","timezone":"UTC","expectedVersion":1,"expectedProjectRevision":2}`, &api.SprintStart{}, false},
+		{`{"name":"One","startDate":null,"endDate":null,"nonWorkingDays":[],"timezone":"UTC"}`, &api.SprintFields{}, false},
+		{`{"name":"One","goal":"","startDate":null,"endDate":null,"nonWorkingDays":[null],"timezone":"UTC"}`, &api.SprintFields{}, false},
+	} {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("POST", "/", strings.NewReader(tc.input))
+		if Decode(w, r, tc.dst, "expectedSprintId", "sprintId", "carryToSprintId", "startDate", "endDate") != tc.accept {
+			t.Errorf("unexpected acceptance of %T: %s", tc.dst, tc.input)
+		}
+	}
+}
