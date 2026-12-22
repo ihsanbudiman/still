@@ -59,6 +59,7 @@
     if (resumed?.()) close();
   });
   const title = titles[action];
+  const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const impactful = action === 'start' || action === 'complete' || action === 'delete';
   const group = $derived(id ? snapshot.groups.get(id) : undefined);
   const current = $derived(group?.sprint);
@@ -148,7 +149,9 @@
 >
   {#if impactful && original}
     <div class="rounded-lg bg-muted p-3 grid gap-1">
-      <strong class="font-semibold">{sprintLabel(original.name)}</strong>
+      <strong class="font-semibold whitespace-pre-wrap wrap-anywhere">
+        <bdi>{original.name}</bdi>
+      </strong>
       <p class="tabular-nums">
         {impact.count}
         {impact.count === 1 ? 'issue' : 'issues'} · {impact.points}
@@ -257,7 +260,7 @@
     <fieldset disabled={active} class="grid gap-1.5">
       <legend class="mb-1.5 font-medium">Non-working days</legend>
       <div class="flex flex-wrap gap-1.5">
-        {#each ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as day, i}
+        {#each weekdays as day, i}
           <Button
             size="sm"
             variant={fields.nonWorkingDays.includes(i + 1) ? 'default' : 'outline'}
@@ -282,13 +285,23 @@
     {:else if changed && current && group}
       <div class="rounded-lg border p-3 grid gap-2">
         <p role="alert">The project changed. Review the latest values before confirming.</p>
+        <p class="whitespace-pre-wrap wrap-anywhere">
+          Current name · <strong><bdi>{current.name}</bdi></strong>
+        </p>
         <p>
-          {sprintLabel(current.name)} · {group.cards.length} issues · {group.done} done · {group.points}
-          points
+          {group.cards.length}
+          {group.cards.length === 1 ? 'issue' : 'issues'} · {group.done} done · {group.points}
+          {group.points === 1 ? 'point' : 'points'}
         </p>
         {#if current.version !== original?.version}
-          <p>{current.goal}</p>
+          <p class="whitespace-pre-wrap wrap-anywhere">
+            Current goal · {current.goal || 'No goal'}
+          </p>
           <p>{current.startDate ?? 'Unscheduled'} {current.endDate ?? ''} · {current.timezone}</p>
+          <p>
+            Non-working days · {current.nonWorkingDays.map((d) => weekdays[d - 1]).join(', ') ||
+              'None'}
+          </p>
         {/if}
         <Button
           variant="outline"

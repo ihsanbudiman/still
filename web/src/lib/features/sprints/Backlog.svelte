@@ -6,7 +6,6 @@
   import { planIssue, type Board, type Issue, type IssueOptions } from '$lib/api/client';
   import { Button } from '$lib/components/ui/button';
   import { focusWhenScrollable } from '$lib/scrollable';
-  import { sprintLabel } from '$lib/sprint-name';
   import { retryable } from '$lib/state/requests';
   import { useSession } from '$lib/state/session';
   import { draftFor, draftOwners } from '../issues/drafts';
@@ -290,7 +289,7 @@
               }}
             >
               <span class="truncate">
-                Resume: {titles[item.value.action]} · {sprintLabel(item.value.fields.name)}
+                Resume: {titles[item.value.action]} · {item.value.fields.name}
               </span>
             </Button>
           {/if}

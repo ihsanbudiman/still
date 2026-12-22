@@ -246,3 +246,33 @@ test('the issue conflict distinguishes unplanned work from the sprint named Back
   await expect(picker).toHaveValue(next.id);
   expect((await p.get(issue.number)).sprintId).toBe(next.id);
 });
+
+test('rename conflicts show the stored name beside a literal lookalike draft', async ({ page }) => {
+  const p = await newProject(page.request);
+  const sp = await createSprint(page.request, p, 'First');
+  await page.goto('/p/' + p.key + '/backlog');
+  await button(group(page, sp), 'Edit sprint').click();
+  const panel = dialog(page);
+  const input = panel.getByLabel('Name', { exact: true });
+  const draft = 'Sprint “Backlog”';
+  await input.fill(draft);
+  const update = schedule('Backlog', { goal: 'Keep the colleague’s goal', nonWorkingDays: [5, 6] });
+  await write(page.request, 'PUT', p.route + '/sprints/' + sp.id, {
+    ...update,
+    expectedVersion: sp.version
+  });
+  const conflicted = page.waitForResponse(
+    (r) => r.request().method() === 'PUT' && r.url().endsWith('/sprints/' + sp.id)
+  );
+  await button(panel, 'Save changes').click();
+  expect((await conflicted).status()).toBe(409);
+  await expect(button(panel, 'Save changes')).toBeDisabled();
+  await expect(input).toHaveValue(draft);
+  await expect(panel.getByText('Current name · Backlog', { exact: true })).toBeVisible();
+  await expect(panel.getByText('Non-working days · Fri, Sat', { exact: true })).toBeVisible();
+  await button(panel, 'Review latest').click();
+  await expect(input).toHaveValue(draft);
+  await expect(panel.getByLabel('Goal', { exact: true })).toHaveValue(update.goal);
+  await button(panel, 'Cancel').click();
+  expect((await options(page, p)).sprints[0]).toMatchObject(update);
+});
