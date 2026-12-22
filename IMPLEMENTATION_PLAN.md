@@ -19,8 +19,8 @@ Use the milestone table for status and the checkboxes for work. Assign an owner 
 
 | ID | Deliverable | Depends on | Status | Owner / evidence |
 |---|---|---|---|---|
-| M0 | Foundation and design system | Design gates | In progress | [M0](docs/quality/README.md#m0) |
-| M1 | Sign in, create a project and move a card | M0 | Not started | — |
+| M0 | Foundation and design system | Design gates | Done | [Gates and evidence](docs/quality/README.md#m0) |
+| M1 | Sign in, create a project and move a card | M0 | In progress | [Gates and evidence](docs/quality/README.md#m1) |
 | M2 | Issues, All issues and My work | M1 | Not started | — |
 | M3 | Boards and workflows | M2 | Not started | — |
 | M4 | Backlog, sprints and history capture | M3 | Not started | — |
@@ -74,10 +74,10 @@ Workspace administration is workspace-scoped. Project moderation and configurati
 
 ### M0 — Foundation and design system
 
-- [ ] Set up `web/`, `server/`, `api/`, local Compose, CI, migrations and generated API types. Keep the mockup as a reference, not production source.
-- [ ] Build the SvelteKit shell against static fixtures. Map shadcn-svelte and Tailwind tokens to the mockup's OKLCH colors. Self-host Geist; preserve the 13px base text, 240px sidebar, 470px issue panel and container breakpoints.
-- [ ] Implement sidebar, breadcrumbs, tab order, Create, command palette, theme switch, shortcuts and responsive navigation.
-- [ ] **Accept:** One documented command starts the local shell and dependencies without domain seed tables. CI checks build, types, formatting and generated API drift. Compare the shell at 1440, 1024, 760 and 390px in both themes.
+- [x] Set up `web/`, `server/`, `api/`, local Compose, CI, migrations and generated API types. Keep the mockup as a reference, not production source.
+- [x] Build the SvelteKit shell against static fixtures. Map shadcn-svelte and Tailwind tokens to the mockup's OKLCH colors. Self-host Geist; preserve the 13px base text, 240px sidebar, 470px issue panel and container breakpoints.
+- [x] Implement sidebar, breadcrumbs, tab order, Create, command palette, theme switch, shortcuts and responsive navigation.
+- [x] **Accept:** One documented command starts the local shell and dependencies without domain seed tables. CI checks build, types, formatting and generated API drift. Compare the shell at 1440, 1024, 760 and 390px in both themes.
 
 ### M1 — First working slice: sign in and move a card
 
