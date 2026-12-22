@@ -70,7 +70,7 @@
     openIssue: (key: string) => void;
     createIssue?: (parent?: IssueRef) => void;
     refresh: () => Promise<void>;
-    deleted: (result: BatchResult) => void;
+    deleted: (result: BatchResult, keys: string[]) => void;
   } = $props();
   const session = useSession();
   const canWrite = $derived(session.me.permissions.includes('issue.write'));
@@ -228,7 +228,10 @@
       if (attempt.bulk) selected.clear();
       failed = undefined;
       if (attempt.action.kind === 'delete' && 'affectedCount' in result) {
-        notifyDeleted(result);
+        notifyDeleted(
+          result,
+          attempt.issues.map((issue) => issue.key)
+        );
         return;
       }
       if (attempt.action.kind === 'duplicate' && 'key' in result) {

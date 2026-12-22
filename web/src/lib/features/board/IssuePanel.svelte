@@ -58,7 +58,7 @@
     refresh: () => Promise<void>;
     openIssue: (key: string) => void;
     createIssue?: (parent?: IssueRef) => void;
-    deleted: (result: BatchResult) => void;
+    deleted: (result: BatchResult, keys: string[]) => void;
   } = $props();
 
   const session = useSession();

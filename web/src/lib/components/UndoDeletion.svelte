@@ -28,7 +28,12 @@
   <div class="max-h-36 overflow-y-auto shrink-0 border-b" aria-live="polite">
     {#each notices.entries as entry (entry.id)}
       <div class="flex flex-wrap items-center gap-2 px-3 py-1.5">
-        <span role="status">Deleted {entry.count} {entry.count === 1 ? 'issue' : 'issues'}.</span>
+        <span role="status">
+          Deleted {entry.count}
+          {entry.count === 1 ? 'issue' : 'issues'} · {entry.firstKey}{entry.count > 1
+            ? ' and others'
+            : ''}
+        </span>
         {#if entry.error}<span role="alert" class="text-destructive">{entry.error}</span>{/if}
         <Button
           size="sm"

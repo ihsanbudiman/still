@@ -100,16 +100,18 @@
   }
 
   async function refresh() {
-    await Promise.all([
-      client.invalidateQueries({ queryKey }),
-      client.invalidateQueries({ queryKey: issuePrefix }),
-      client.invalidateQueries({ queryKey: optionsKey }),
-      ...['issueView', 'comments', 'history'].map((kind) =>
-        client.invalidateQueries({ queryKey: [...scope, kind, projectId] })
-      ),
-      client.invalidateQueries({ queryKey: [...scope, 'search'] }),
-      client.invalidateQueries({ queryKey: [...scope, 'projects'] })
-    ]);
+    const keys = [
+      queryKey,
+      issuePrefix,
+      optionsKey,
+      ...['issueView', 'comments', 'history'].map((kind) => [...scope, kind, projectId]),
+      [...scope, 'search'],
+      [...scope, 'projects']
+    ];
+    // Invalidation alone reuses a pending first read with no cached data.
+    // Supersede it so a result from before the write cannot hide that write.
+    await Promise.all(keys.map((queryKey) => client.cancelQueries({ queryKey })));
+    await Promise.all(keys.map((queryKey) => client.invalidateQueries({ queryKey })));
   }
 
   const blockingError = $derived(

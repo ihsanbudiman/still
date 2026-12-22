@@ -194,9 +194,9 @@
     overlay = 'create';
   }
 
-  function deleted(result: BatchResult) {
-    deletions.add(result);
-    if (active && issueKey) openIssue();
+  function deleted(result: BatchResult, keys: string[]) {
+    deletions.add(result, keys[0]);
+    if (active && issueKey && keys.includes(issueKey.toUpperCase())) openIssue();
     void origin.refresh();
   }
 

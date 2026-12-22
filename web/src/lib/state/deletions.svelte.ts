@@ -4,6 +4,7 @@ import { newRetryKey } from './requests';
 export type Deletion = {
   id: string;
   count: number;
+  firstKey: string;
   retryKey: string;
   pending: boolean;
   error?: string;
@@ -14,11 +15,11 @@ export type Deletion = {
 export class Deletions {
   entries = $state.raw<Deletion[]>([]);
 
-  add(result: BatchResult) {
+  add(result: BatchResult, firstKey: string) {
     const id = result.batchId;
     if (!id || this.entries.some((entry) => entry.id === id)) return;
     this.entries = [
-      { id, count: result.affectedCount, retryKey: newRetryKey(), pending: false },
+      { id, firstKey, count: result.affectedCount, retryKey: newRetryKey(), pending: false },
       ...this.entries
     ];
   }

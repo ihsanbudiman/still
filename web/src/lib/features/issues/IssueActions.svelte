@@ -19,7 +19,7 @@
     projectId: string;
     openIssue: (key: string) => void;
     refresh: () => Promise<void>;
-    deleted: (result: BatchResult) => void;
+    deleted: (result: BatchResult, keys: string[]) => void;
     pending: boolean;
   } = $props();
   const { draft, save } = untrack(() =>
@@ -30,13 +30,15 @@
   onDestroy(() => (active = false));
   async function confirm() {
     if (pending || !draft.value || draft.pending) return;
-    const result = await save({ action: draft.value }, (key) =>
-      deleting ? deleteIssue(issue.id, key) : duplicateIssue(issue.id, key)
-    );
+    // Capture the originating project and issue before a Back navigation can
+    // unmount this panel. A confirmed deletion still needs its Undo notice.
+    const { id, key: sourceKey } = issue;
+    const notifyDeleted = deleted;
+    const request = deleting ? deleteIssue : duplicateIssue;
+    const result = await save({ action: draft.value }, (key) => request(id, key));
     if (!result) return;
     if ('affectedCount' in result) {
-      if (active) deleted(result);
-      else await refresh();
+      notifyDeleted(result, [sourceKey]);
     } else {
       if (active) openIssue(result.key);
       await refresh();
