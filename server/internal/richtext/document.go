@@ -25,8 +25,8 @@ func Plain(value string) api.RichText {
 	return api.RichText{"type": "doc", "content": content}
 }
 
-var errBody = errors.New("Use a valid document with supported formatting.")
-var errLimit = errors.New("The document exceeds its size or nesting limit.")
+var errBody = errors.New("document contains unsupported formatting")
+var errLimit = errors.New("document exceeds its size or nesting limit")
 
 type validator struct {
 	text                      strings.Builder

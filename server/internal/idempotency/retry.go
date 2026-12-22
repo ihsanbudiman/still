@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"still/internal/access"
@@ -26,6 +27,16 @@ var (
 type Request struct {
 	key         string
 	fingerprint [sha256.Size]byte
+}
+
+// Committed only tests the exact receipt. It does not claim the key, return
+// cached content, or take a lock while the project is being resolved.
+func (r Request) Committed(ctx context.Context, tx pgx.Tx, a access.Actor, projectID string) (bool, error) {
+	var match bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM idempotency_keys
+		WHERE workspace_id=$1 AND user_id=$2 AND key=$3 AND project_id=$4
+		  AND fingerprint=$5 AND status IS NOT NULL)`, a.WorkspaceID, a.UserID, r.key, projectID, r.fingerprint[:]).Scan(&match)
+	return match, err
 }
 
 // Hash the decoded request, before any normalization or defaults. JSON field

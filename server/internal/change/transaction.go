@@ -23,6 +23,16 @@ type Tx struct {
 	Q         *store.Queries
 	db        pgx.Tx
 	ProjectID string
+	deletion  *idempotency.Request
+}
+
+// DeleteReplay allows a removed resource to resolve only for its original
+// DELETE request. Write still checks current permissions before responding.
+func (t *Tx) DeleteReplay(ctx context.Context, projectID string) (bool, error) {
+	if t.deletion == nil {
+		return false, nil
+	}
+	return t.deletion.Committed(ctx, t.db, t.Actor, projectID)
 }
 
 // DB exposes the same transaction for parameterized projections and batched
@@ -82,6 +92,9 @@ func Write(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, m Mutatio
 	var response json.RawMessage
 	err := pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		t := &Tx{Actor: auth.Actor(ctx), Q: store.New(tx), db: tx}
+		if r.Method == http.MethodDelete && keyErr == nil {
+			t.deletion = &retry
+		}
 		if m.Resolve != nil {
 			id, err := m.Resolve(ctx, t)
 			if err != nil {
