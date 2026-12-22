@@ -1,6 +1,7 @@
 package issues_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"strings"
@@ -144,4 +145,31 @@ func TestBoardDirectoryAndUnavailableScopes(t *testing.T) {
 	if !view(3).ScopeAvailable || len(view(3).Cards) != 2 {
 		t.Fatal("could not repair unavailable board")
 	}
+}
+
+func TestAmbiguousWorkflowRequestsLeaveNoWrites(t *testing.T) {
+	s := setup(t)
+	b := s.project(t, "JSON", s.admin, api.Workspace)
+	card := s.child(t, b, api.Task, nil, "One")
+	extra := scopedView(t, s, b, "Triage", fields{"kind": "all"})
+	const base = "/projects/JSON"
+	path := base + "/boards/" + extra.Id
+	expect(t, s.send(s.admin, "PUT", path, "rename", fields{"name": "Updated", "kind": "flow", "scope": fields{"kind": "all"}, "expectedVersion": 1}), 200)
+	before := viewCards(t, s, b.Id)
+	for _, tc := range []struct{ method, path, body string }{
+		{"DELETE", path, `{"expectedVersion":1,"ExpectedVersion":2}`},
+		{"DELETE", path, `{"expectedVersion":1,"expectedVersion":2}`},
+		{"DELETE", path, `{"expectedVersion":1,"expected\u0056ersion":2}`},
+		{"PUT", path, `{"name":"Changed","kind":"flow","scope":{"kind":"epic","Kind":"all"},"expectedVersion":2}`},
+		{"POST", base + "/columns", `{"name":"New","category":"active","wipLimit":3,"WipLimit":2,"expectedWorkflowVersion":1}`},
+		{"POST", movePath(card), fmt.Sprintf(`{"columnId":"%s","boardId":"%s","expectedBoardVersion":1,"expectedPositionVersion":1,"lane":{"field":"assigneeId","expected":"%s","value":null,"Value":"%s"}}`, b.Columns[1].Id, b.Id, s.admin.id, s.admin.id)},
+	} {
+		expect(t, s.send(s.admin, tc.method, tc.path, "ambiguous", json.RawMessage(tc.body)), 400)
+	}
+	if after := viewCards(t, s, b.Id); !reflect.DeepEqual(before, after) {
+		t.Fatal("malformed input changed board, revision, columns or issues")
+	}
+	s.assertWorkflow(t, `SELECT (SELECT count(*) FROM audit_log WHERE project_id=$1)=2
+		AND EXISTS (SELECT FROM boards WHERE project_id=$1 AND id=$2 AND name='Updated' AND version=2)
+		AND NOT EXISTS (SELECT FROM idempotency_keys WHERE key='ambiguous')`, b.Project.Id, extra.Id)
 }

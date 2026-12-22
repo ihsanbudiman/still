@@ -26,7 +26,9 @@ func TestDecode(t *testing.T) {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest("POST", "/", strings.NewReader(tc.body))
 		r.Header.Set("Content-Type", tc.media)
-		var input struct{ Value string }
+		var input struct {
+			Value string `json:"value"`
+		}
 		ok := Decode(w, r, &input)
 		if ok != (tc.status == 200) || w.Code != tc.status || strings.Contains(w.Body.String(), "private") {
 			t.Errorf("decode: got %d, want %d", w.Code, tc.status)
@@ -58,7 +60,9 @@ func TestDecodeNestedNulls(t *testing.T) {
 func TestDecodeNullable(t *testing.T) {
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest("POST", "/", strings.NewReader(`{"assigneeId": null}`))
-	var input struct{ AssigneeID *string }
+	var input struct {
+		AssigneeID *string `json:"assigneeId"`
+	}
 	if !Decode(w, r, &input, "assigneeId") || input.AssigneeID != nil {
 		t.Fatal("nullable assignee rejected")
 	}
@@ -109,6 +113,30 @@ func TestExplicitColumnAndLaneFields(t *testing.T) {
 		r := httptest.NewRequest("POST", "/", strings.NewReader(tc.body))
 		if Decode(w, r, tc.dst, "wipLimit", "lane.expected", "lane.value") != tc.ok {
 			t.Errorf("unexpected field presence handling: %s", tc.body)
+		}
+	}
+}
+
+func TestCanonicalJSONNames(t *testing.T) {
+	for _, tc := range []struct {
+		dst    any
+		body   string
+		accept bool
+	}{
+		{&api.DeleteBoardInput{}, `{"expectedVersion":2}`, true},
+		{&api.DeleteBoardInput{}, `{"ExpectedVersion":2}`, false},
+		{&api.DeleteBoardInput{}, `{"expectedVersion":1,"expectedVersion":2}`, false},
+		{&api.DeleteBoardInput{}, `{"expectedVersion":1,"expected\u0056ersion":2}`, false},
+		{&api.MoveIssueInput{}, `{"lane":{"expected":null,"value":null,"Value":"x"}}`, false},
+		{&api.BulkInput{}, `{"items":[{"edit":{"changes":[{"Field":"title","value":"ok"}]}}]}`, false},
+		{&api.BulkInput{}, `{"items":[{"id":"a"},{"id":"b"}]}`, true},
+		{&api.CreateIssueInput{}, `{"body":{"content":[{"type":"one","type":"two"}]}}`, false},
+		{&api.CreateIssueInput{}, `{"body":{"content":[{"attrs":{"language":null}},{"attrs":{}}]}}`, true},
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/", strings.NewReader(tc.body))
+		if Decode(rec, req, tc.dst, "lane.expected", "lane.value", "body.*") != tc.accept || (!tc.accept && rec.Code != 400) {
+			t.Errorf("unexpected property check for %s", tc.body)
 		}
 	}
 }

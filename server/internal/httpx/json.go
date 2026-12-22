@@ -7,6 +7,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -52,52 +53,91 @@ func Decode(w http.ResponseWriter, r *http.Request, dst any, nullable ...string)
 	d := json.NewDecoder(bytes.NewReader(body))
 	d.DisallowUnknownFields()
 	if err != nil || len(body) == 0 || body[0] != '{' || !utf8.Valid(body) ||
-		d.Decode(dst) != nil || d.Decode(new(any)) != io.EOF || !validNulls(body, nullable) || !requiredFields(body, dst) {
+		d.Decode(dst) != nil || d.Decode(new(any)) != io.EOF || !validProperties(body, dst, nullable) || !requiredFields(body, dst) {
 		Error(w, http.StatusBadRequest, "invalid_request", "Expected a valid JSON object.")
 		return false
 	}
 	return true
 }
 
-// encoding/json otherwise treats null as an omitted optional field.
-func validNulls(body []byte, nullable []string) bool {
-	if !bytes.Contains(body, []byte("null")) {
-		return true
-	}
-	var fields map[string]any
+// encoding/json accepts repeated keys and case-insensitive matches, and
+// decoding to a map would already have lost repeated keys. Check the
+// original tokens before computing a retry identity or applying any write.
+func validProperties(body []byte, dst any, nullable []string) bool {
 	d := json.NewDecoder(bytes.NewReader(body))
 	d.UseNumber()
-	return d.Decode(&fields) == nil && validFields(fields, nullable)
+	return validValue(d, reflect.TypeOf(dst), nullable, false)
 }
 
-func validFields(value any, nullable []string) bool {
-	switch v := value.(type) {
-	case map[string]any:
-		for key, child := range v {
-			if child == nil {
-				if !slices.Contains(nullable, key) {
-					return false
-				}
-				continue
-			}
-			var nested []string
-			for _, path := range nullable {
-				if field, rest, ok := strings.Cut(path, "."); ok && field == key {
-					nested = append(nested, rest)
-				}
-			}
-			if !slices.Contains(nested, "*") && !validFields(child, nested) {
-				return false
-			}
+// Request structs use explicit JSON tags. Maps and raw document values
+// have their own schemas, but their object keys must still be unique.
+func propertyType(t reflect.Type, key string) (reflect.Type, bool) {
+	if t == nil || t.Kind() != reflect.Struct {
+		return nil, true
+	}
+	for field := range t.Fields() {
+		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		if name == "" {
+			name = field.Name
 		}
-	case []any:
-		for _, child := range v {
-			if child == nil || !validFields(child, nullable) {
-				return false
-			}
+		if field.IsExported() && name != "-" && name == key {
+			return field.Type, true
 		}
 	}
-	return true
+	return nil, false
+}
+
+func validValue(d *json.Decoder, t reflect.Type, nullable []string, allowNull bool) bool {
+	token, err := d.Token()
+	if err != nil || token == nil {
+		return err == nil && allowNull
+	}
+	for t != nil && t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	switch token {
+	case json.Delim('{'):
+		seen := make(map[string]bool)
+		for d.More() {
+			next, err := d.Token()
+			key, ok := next.(string)
+			if err != nil || !ok || seen[key] {
+				return false
+			}
+			seen[key] = true
+			child, ok := propertyType(t, key)
+			if !ok {
+				return false
+			}
+			var nested []string
+			if slices.Contains(nullable, "*") {
+				nested = nullable
+			} else {
+				for _, path := range nullable {
+					if field, rest, ok := strings.Cut(path, "."); ok && field == key {
+						nested = append(nested, rest)
+					}
+				}
+			}
+			if !validValue(d, child, nested, slices.Contains(nullable, "*") || slices.Contains(nullable, key)) {
+				return false
+			}
+		}
+	case json.Delim('['):
+		var elem reflect.Type
+		if t != nil && (t.Kind() == reflect.Slice || t.Kind() == reflect.Array) {
+			elem = t.Elem()
+		}
+		for d.More() {
+			if !validValue(d, elem, nullable, slices.Contains(nullable, "*")) {
+				return false
+			}
+		}
+	default:
+		return true
+	}
+	_, err = d.Token()
+	return err == nil
 }
 
 // A typed nil cannot distinguish a missing property from an explicit clear.
