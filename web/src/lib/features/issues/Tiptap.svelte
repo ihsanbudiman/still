@@ -10,8 +10,8 @@
     trailingNode: false,
     link: { openOnClick: false, isAllowedUri: safeLink, autolink: false, linkOnPaste: false }
   });
-  const schema = getSchema([kit]);
-  const serializer = DOMSerializer.fromSchema(schema);
+  const renderSchema = getSchema([kit]);
+  const serializer = DOMSerializer.fromSchema(renderSchema);
 </script>
 
 <script lang="ts">
@@ -132,8 +132,9 @@
       extensions: [kit, Placeholder.configure({ placeholder })],
       editorProps: {
         attributes: { role: 'textbox', 'aria-label': label ?? 'Editor', 'aria-multiline': 'true' },
-        transformPasted: (slice) =>
-          slice.size ? Slice.fromJSON(schema, pasted(slice.toJSON())) : slice,
+        // ProseMirror matches node and mark types by identity, not by name.
+        transformPasted: (slice, view) =>
+          slice.size ? Slice.fromJSON(view.state.schema, pasted(slice.toJSON())) : slice,
         handleKeyDown: (_, event) => {
           if (
             submit &&
@@ -175,10 +176,10 @@
       editor.commands.setContent(body, { emitUpdate: false });
     }
   });
-  // Render with the same schema as the editor without creating ProseMirror
+  // Render with the same extensions as the editor without creating ProseMirror
   // views for each comment or interpolating user-supplied markup.
   function render(element: HTMLDivElement) {
-    element.replaceChildren(serializer.serializeFragment(schema.nodeFromJSON(body).content));
+    element.replaceChildren(serializer.serializeFragment(renderSchema.nodeFromJSON(body).content));
   }
 </script>
 

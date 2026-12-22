@@ -80,19 +80,63 @@ export function scalars(fields: Fields) {
   };
 }
 
-export type Edits = { original: Partial<Fields>; proposed: Partial<Fields> };
-// Freeze the expected value when each field is first touched. Later reads
-// can still update untouched fields, including ones being edited elsewhere.
+type ScalarDraft = Partial<Omit<Fields, 'labels'>>;
+export type Edits = {
+  original: ScalarDraft;
+  proposed: ScalarDraft;
+  addLabels: Label[];
+  removeLabels: Label[];
+};
+
+function except(a: Label[], b: Label[]) {
+  return a.filter((x) => !b.some((y) => y.id === x.id));
+}
+
+export function editedFields(current: Fields, edits?: Edits): Fields {
+  if (!edits) return current;
+  return {
+    ...current,
+    ...edits.proposed,
+    labels: [
+      ...except(current.labels, edits.removeLabels),
+      ...except(edits.addLabels, current.labels)
+    ]
+  };
+}
+
+// Freeze each scalar's expectation on first edit, releasing it on revert.
+// Labels are independent set operations, not a replacement snapshot.
 export function change(
   previous: Edits | undefined,
   current: Fields,
   patch: Partial<Fields>
 ): Edits {
+  const { labels, ...values } = patch;
   const original = { ...previous?.original };
-  for (const key of Object.keys(patch) as (keyof Fields)[]) {
-    if (!(key in original)) Object.assign(original, { [key]: current[key] });
+  const proposed = { ...previous?.proposed, ...values };
+  const before = scalars({ ...current, ...original });
+  const after = scalars({ ...current, ...proposed });
+  for (const key of Object.keys(values) as (keyof ScalarDraft)[]) {
+    const field = key === 'parent' ? 'parentId' : key === 'release' ? 'releaseId' : key;
+    if (before[field] === after[field]) {
+      delete original[key];
+      delete proposed[key];
+    } else if (!(key in original)) Object.assign(original, { [key]: current[key] });
   }
-  return { original, proposed: { ...previous?.proposed, ...patch } };
+  return {
+    original,
+    proposed,
+    addLabels: labels ? except(labels, current.labels) : (previous?.addLabels ?? []),
+    removeLabels: labels ? except(current.labels, labels) : (previous?.removeLabels ?? [])
+  };
+}
+
+export function rebase(current: Fields, edits: Edits): Edits {
+  return {
+    ...change(undefined, current, edits.proposed),
+    addLabels: edits.addLabels,
+    removeLabels: edits.removeLabels
+  };
 }
 export function editInput(current: Fields, edits: Edits): EditIssueInput {
   const before = scalars({ ...current, ...edits.original });
@@ -102,14 +146,10 @@ export function editInput(current: Fields, edits: Edits): EditIssueInput {
     const expected: ScalarValue = before[field];
     if (expected !== after[field]) changes.push({ field, expected, value: after[field] });
   }
-  const previous = edits.original.labels ?? [];
-  const selected = edits.proposed.labels ?? [];
-  const except = (a: Label[], b: Label[]) =>
-    a.filter((x) => !b.some((y) => y.id === x.id)).map((x) => x.id);
   return {
     changes,
-    addLabelIds: except(selected, previous),
-    removeLabelIds: except(previous, selected)
+    addLabelIds: edits.addLabels.map((label) => label.id),
+    removeLabelIds: edits.removeLabels.map((label) => label.id)
   };
 }
 export function dated(value: string) {

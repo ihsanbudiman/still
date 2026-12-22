@@ -4,9 +4,11 @@
   import { Button } from '$lib/components/ui/button';
   import {
     change,
+    editedFields,
     editInput,
     invalidFields,
     issueFields,
+    rebase,
     scalars,
     type Edits,
     type Fields
@@ -34,7 +36,7 @@
     useWrite<Edits, Issue>(options.project.id, issue.id, 'fields')
   );
   const current = $derived(issueFields(issue));
-  const fields = $derived({ ...current, ...draft.value?.proposed });
+  const fields = $derived(editedFields(current, draft.value));
   const data = $derived(draft.value ? editInput(current, draft.value) : undefined);
   const dirty = $derived(
     !!(data?.changes?.length || data?.addLabelIds?.length || data?.removeLabelIds?.length)
@@ -88,7 +90,7 @@
         {changed}
         error={draft.error}
         conflict={draft.conflict}
-        reapply={() => draft.reapply(change(undefined, current, draft.value!.proposed))}
+        reapply={() => draft.reapply(rebase(current, draft.value!))}
       >
         <p class="font-medium">Current values</p>
         {#each conflicts as item}<p>{show(item.field)}</p>{/each}

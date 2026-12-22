@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { IssueRef, IssueType } from '$lib/api/client';
-import { defaults, scalars, change, editInput, invalidFields, overdue } from './fields';
+import {
+  defaults,
+  scalars,
+  change,
+  editedFields,
+  editInput,
+  invalidFields,
+  overdue,
+  rebase
+} from './fields';
 
 const ref = (type: IssueType): IssueRef => ({
   id: type,
@@ -49,7 +58,7 @@ describe('issue creation and edits', () => {
       { field: 'priority', expected: 'high', value: 'highest' },
       { field: 'points', expected: null, value: 0 }
     ]);
-    const reapplied = change(undefined, refreshed, next.proposed);
+    const reapplied = rebase(refreshed, next);
     expect(editInput(refreshed, reapplied).changes).toContainEqual({
       field: 'points',
       expected: 5,
@@ -74,6 +83,56 @@ describe('issue creation and edits', () => {
       ],
       removeLabelIds: ['a'],
       addLabelIds: ['c']
+    });
+  });
+  it('rebases only intentional changes across repeated conflicts and concurrent label edits', () => {
+    const [a, b, c, d, e] = ['a', 'b', 'c', 'd', 'e'].map((id) => ({
+      id,
+      name: id,
+      color: '#ffffff'
+    }));
+    const start = { ...initial, labels: [a, d], points: '1' };
+    const first = change(undefined, start, { priority: 'high', points: '2', labels: [a, b] });
+    const edits = change(first, start, { priority: start.priority });
+    const remote = { ...start, labels: [c, d], priority: 'low' as const, points: '3' };
+    expect(editedFields(remote, edits)).toMatchObject({
+      labels: [c, b],
+      priority: 'low',
+      points: '2'
+    });
+    expect(editInput(remote, edits).changes).toEqual([{ field: 'points', expected: 1, value: 2 }]);
+    const once = rebase(remote, edits);
+    expect(editInput(remote, once)).toEqual({
+      changes: [{ field: 'points', expected: 3, value: 2 }],
+      addLabelIds: ['b'],
+      removeLabelIds: ['d']
+    });
+    const newer = { ...remote, labels: [b, e], points: '4' };
+    const twice = rebase(newer, once);
+    expect(editedFields(newer, twice).labels).toEqual([b, e]);
+    expect(editInput(newer, twice)).toEqual({
+      changes: [{ field: 'points', expected: 4, value: 2 }],
+      addLabelIds: ['b'],
+      removeLabelIds: ['d']
+    });
+  });
+  it('keeps clears but drops reverted references, equivalent points and undone label toggles', () => {
+    const a = { id: 'a', name: 'A', color: '#ffffff' };
+    const start = { ...initial, parent: ref('epic'), points: '1', assigneeId: 'me', labels: [a] };
+    const first = change(undefined, start, {
+      parent: null,
+      points: '2',
+      assigneeId: null,
+      labels: []
+    });
+    const edits = change(first, start, { parent: ref('epic'), points: '01', labels: [a] });
+    const remote = { ...initial, assigneeId: 'other', points: '3' };
+    const rebased = rebase(remote, edits);
+    expect(editedFields(remote, rebased)).toEqual({ ...remote, assigneeId: null });
+    expect(editInput(remote, rebased)).toEqual({
+      changes: [{ field: 'assigneeId', expected: 'other', value: null }],
+      addLabelIds: [],
+      removeLabelIds: []
     });
   });
   it('uses local calendar days and rejects invalid ranges and fractional points', () => {
