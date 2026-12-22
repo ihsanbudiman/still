@@ -153,7 +153,7 @@
     sprint =
       outstanding.find(
         (item) => item.value.action === action && item.value.original?.id === group?.sprint?.id
-      )?.value ?? proposal(action, revision, group);
+      )?.value ?? proposal(action, revision, group, session.me.timezone);
   }
   function edit(event: MouseEvent, group: Group, issue: Issue) {
     origin = event.currentTarget as HTMLElement;

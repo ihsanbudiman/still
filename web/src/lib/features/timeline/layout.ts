@@ -1,5 +1,5 @@
 import type { Timeline, TimelineIssue, TimelineSprint } from '$lib/api/client';
-import { dayLabel, iso, ordinal, rangeLabel } from './calendar';
+import { dayLabel, iso, localDay, ordinal, rangeLabel } from './calendar';
 import { today as sprintDay } from '../sprints/lifecycle';
 
 export type Row = {
@@ -114,9 +114,20 @@ export function overdue(row: Row, today: string) {
 
 const minimum = ordinal('0001-01-01');
 const maximum = ordinal('9999-12-31');
-const monday = (n: number) => n - ((n - minimum) % 7);
+export function workspaceDay(now: Date, zone?: string) {
+  if (zone) {
+    try {
+      return sprintDay(zone, now);
+    } catch {
+      // A browser may have older timezone data than the server.
+    }
+  }
+  return localDay(now);
+}
 
-export function extent(all: Row[], today: string) {
+export function extent(all: Row[], today: string, weekStart = 'monday') {
+  const offset = weekStart === 'sunday' ? 1 : 0;
+  const week = (n: number) => n - ((n - minimum + offset) % 7);
   const now = ordinal(today);
   let first = now,
     last = now;
@@ -125,13 +136,13 @@ export function extent(all: Row[], today: string) {
     first = Math.min(first, ordinal(row.start ?? row.end!));
     last = Math.max(last, ordinal(row.end ?? row.start!));
   }
-  const left = Math.max(minimum, monday(first) - 7);
-  const right = Math.min(maximum, monday(last) + 13);
+  const left = Math.max(minimum, week(first) - 7);
+  const right = Math.min(maximum, week(last) + 13);
   const span = Math.min(12, Math.max(4, Math.ceil((right - left + 1) / 7))) * 7;
   const earliest = Math.min(left, maximum - span + 1);
   const latest = Math.max(earliest, right - span + 1);
   const center = (n: number) =>
-    Math.max(earliest, Math.min(latest, monday(n) - 7 * Math.floor(span / 14)));
+    Math.max(earliest, Math.min(latest, week(n) - 7 * Math.floor(span / 14)));
   return { now, span, earliest, latest, center };
 }
 

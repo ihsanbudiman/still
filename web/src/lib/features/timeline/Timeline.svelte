@@ -19,7 +19,7 @@
   import { focusWhenScrollable } from '$lib/scrollable';
   import IssueType from '../board/IssueType.svelte';
   import { preserveFocus } from '../board/focus';
-  import { dayLabel, localDay, iso, validDate } from './calendar';
+  import { dayLabel, iso, validDate } from './calendar';
   import {
     dates,
     epicPage,
@@ -30,6 +30,7 @@
     rows,
     sprintStatus,
     viewport,
+    workspaceDay,
     type Row
   } from './layout';
 
@@ -73,12 +74,12 @@
   );
   const list = $derived(rowPage(all, collapsed, invalid ? 1 : +requested));
   let instant = $state.raw(new Date());
-  const today = $derived(localDay(instant));
+  const today = $derived(workspaceDay(instant, session.me.timezone));
   $effect(() => {
     const timer = setInterval(() => (instant = new Date()), 60_000);
     return () => clearInterval(timer);
   });
-  const range = $derived(extent(all, today));
+  const range = $derived(extent(all, today, session.me.weekStart));
   const view = $derived(viewport(range, !invalid && from ? from : undefined));
   const unavailable = $derived(
     invalid || +requested !== list.index || (from && from !== iso(view.start))

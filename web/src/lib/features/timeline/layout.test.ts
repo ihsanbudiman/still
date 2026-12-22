@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { Timeline, TimelineIssue } from '$lib/api/client';
 import { dayLabel, iso, localDay, ordinal, validDate } from './calendar';
-import { dates, extent, overdue, pageSize, position, rowPage, rows, viewport } from './layout';
+import {
+  dates,
+  extent,
+  overdue,
+  pageSize,
+  position,
+  rowPage,
+  rows,
+  viewport,
+  workspaceDay
+} from './layout';
 
 const today = '2026-12-23';
 const issue = (id: string, patch: Partial<TimelineIssue> = {}): TimelineIssue => ({
@@ -73,6 +83,19 @@ describe('Timeline calendar', () => {
     expect(localDay(new Date(2026, 2, 8, 23))).toBe('2026-03-08');
     expect(dayLabel('0001-01-01')).toBe('1 Jan 0001');
     expect(validDate('0000-01-01')).toBe(false);
+  });
+  it('applies the first day of the week and timezone from workspace settings', () => {
+    const now = new Date('2026-12-22T18:00:00Z');
+    expect(workspaceDay(now, 'Asia/Jakarta')).toBe('2026-12-23');
+    expect(workspaceDay(now, 'America/Los_Angeles')).toBe('2026-12-22');
+    expect(workspaceDay(now, 'unavailable')).toBe(localDay(now));
+    for (const [day, start] of [
+      ['monday', '2026-12-21'],
+      ['sunday', '2026-12-20']
+    ]) {
+      const window = viewport(extent([], today, day));
+      expect(window.weeks).toContain(start);
+    }
   });
   it('bounds a sparse view, jumps to either end and preserves navigation targets', () => {
     const extremes = [

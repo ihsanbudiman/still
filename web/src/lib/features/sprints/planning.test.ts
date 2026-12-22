@@ -227,6 +227,11 @@ describe('backlog', () => {
 });
 
 describe('sprint confirmations', () => {
+  it('uses the workspace timezone for new sprints and retains a saved calendar', () => {
+    const group = backlog(board(card(1, planned.id)), sprints).groups.get(planned.id)!;
+    expect(proposal('create', 18, undefined, 'Asia/Jakarta').fields.timezone).toBe('Asia/Jakarta');
+    expect(proposal('edit', 18, group, 'Pacific/Apia').fields.timezone).toBe(planned.timezone);
+  });
   it('sends explicit nullable fields and protects all impact actions with the confirmed revision', () => {
     const snapshot = backlog(board(card(1, planned.id)), sprints);
     const group = snapshot.groups.get(planned.id)!;

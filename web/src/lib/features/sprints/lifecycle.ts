@@ -45,9 +45,15 @@ export function endOfWeeks(start: string, weeks: number) {
   return date.toISOString().slice(0, 10);
 }
 
-export function proposal(action: Action, revision: number, group?: Group): Proposal {
+export function proposal(
+  action: Action,
+  revision: number,
+  group?: Group,
+  defaultZone?: string
+): Proposal {
   const original = group?.sprint;
-  const timezone = original?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const timezone =
+    original?.timezone ?? defaultZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const fields: SprintFields = {
     name: original?.name ?? '',
     goal: original?.goal ?? '',
