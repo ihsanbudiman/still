@@ -15,7 +15,7 @@
   import IssuePanel from '$lib/features/board/IssuePanel.svelte';
   import { filterQuery, parseFilters, type Filters } from '$lib/features/board/filters';
   import { issues, columns, type Column } from '$lib/features/board/fixtures';
-  import { viewPath, views, type View } from '$lib/state/navigation';
+  import { previousPageMatches, viewPath, views, type View } from '$lib/state/navigation';
 
   let { view }: { view: View } = $props();
   const current = $derived(views.find((tab) => tab.id === view)!);
@@ -52,13 +52,14 @@
     if (key) {
       url.searchParams.set('issue', key);
       pushState(url, { ...page.state, issuePanelKey: key });
-    } else if (page.state.issuePanelKey) {
-      history.back();
-    } else {
-      // A direct link has no underlying panel entry to go back to.
-      url.searchParams.delete('issue');
-      void goto(url, { keepFocus: true, noScroll: true, replaceState: true });
+      return;
     }
+    url.searchParams.delete('issue');
+    if (page.state.issuePanelKey || previousPageMatches(url)) {
+      history.back();
+      return;
+    }
+    void goto(url, { keepFocus: true, noScroll: true, replaceState: true });
   }
 
   function create(column: Column = columns[0]) {
@@ -98,7 +99,6 @@
       const index = cards.findIndex((card) => card === document.activeElement);
       const next = cards[Math.max(0, Math.min(cards.length - 1, index + (key === 'j' ? 1 : -1)))];
       next?.focus({ preventScroll: true });
-      next?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     } else return;
     event.preventDefault();
   }

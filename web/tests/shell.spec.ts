@@ -395,3 +395,38 @@ test('a previously opened drawer stays dismissed across desktop and mobile resiz
   await expect(page.getByRole('dialog')).toHaveCount(1);
   await expect(page.getByRole('dialog', { name: 'Navigation' })).toHaveCount(0);
 });
+
+test('a reloaded issue closes to one board entry with the original filters', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: /My work/ }).click();
+  await page.locator('[data-issue-key="WR-16"]').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await Promise.all([page.waitForEvent('load'), page.evaluate(() => location.reload())]);
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).not.toBeVisible();
+  await expect(page.locator('[data-issue-key]')).toHaveCount(5);
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get('assignee') === 'me' && !url.searchParams.has('issue')
+  );
+  await page.goBack();
+  await expect(page).toHaveURL((url) => url.pathname === '/' && !url.search);
+});
+
+test('Shift+Tab reveals the previous column after crossing a mobile column boundary', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openBoard(page);
+  for (let i = 0; i < 4; i++) await page.keyboard.press('j');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  const card = page.locator('[data-issue-key="WR-25"]');
+  await expect(card).toBeFocused();
+  await expect(card).toBeInViewport({ ratio: 0.99 });
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(card).toBeFocused();
+  await expect(card).toBeInViewport({ ratio: 0.99 });
+});

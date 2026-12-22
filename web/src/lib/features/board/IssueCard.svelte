@@ -10,7 +10,16 @@
   const epic = $derived(issue.epic && epics[issue.epic]);
 </script>
 
-<button aria-haspopup="dialog" data-issue-key={issue.key} onclick={() => open(issue.key)}>
+<button
+  aria-haspopup="dialog"
+  data-issue-key={issue.key}
+  onfocus={(event) => {
+    if (event.currentTarget.matches(':focus-visible')) {
+      event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }}
+  onclick={() => open(issue.key)}
+>
   <span class="flex h-[18px] items-center gap-1.5 text-xs tabular-nums text-muted-foreground">
     <IssueType type={issue.type} />{issue.key}
   </span>

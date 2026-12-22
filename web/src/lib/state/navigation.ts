@@ -10,3 +10,16 @@ export const views = [
 export type View = (typeof views)[number]['id'];
 export const viewPath = (view: View) => '/p/WR/' + view;
 export const myWork = viewPath('board') + '?assignee=me&status=open&sprint=all';
+
+// Shallow page state is cleared on reload. Only traverse back when the entry
+// immediately below the panel is the exact same filtered board.
+export function previousPageMatches(url: URL): boolean {
+  const { navigation } = window as Window & {
+    navigation?: {
+      currentEntry?: { index: number };
+      entries(): { url?: string | null }[];
+    };
+  };
+  const index = navigation?.currentEntry?.index ?? -1;
+  return index > 0 && navigation?.entries()[index - 1]?.url === url.href;
+}
