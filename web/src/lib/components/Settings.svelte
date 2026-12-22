@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import {
     ArrowLeft,
@@ -16,6 +17,7 @@
   } from '@lucide/svelte';
   import type { Snippet } from 'svelte';
   import { useSession } from '$lib/state/session';
+  import { focusWhenScrollable } from '$lib/scrollable';
   import { viewPath } from '$lib/state/navigation';
   import type { Project } from '$lib/api/client';
 
@@ -31,7 +33,37 @@
     { route: 'audit', name: 'Activity log', icon: History },
     { route: 'operations', name: 'Operations', icon: Activity }
   ];
-  const projectBase = $derived(project ? '/p/' + project.key + '/settings/' : '');
+  type Section = { label: string; links: { href: string; name: string; icon: typeof Info }[] };
+  const sections = $derived.by(() => {
+    const result: Section[] = [];
+    if (project) {
+      const base = '/p/' + project.key + '/settings/';
+      const links: Section['links'] = [];
+      if (session.me.permissions.includes('project.manage'))
+        links.push(
+          { href: base + 'general', name: 'Details', icon: Info },
+          { href: base + 'access', name: 'Access', icon: UsersRound }
+        );
+      if (session.me.permissions.includes('csv.export'))
+        links.push({
+          href: base + 'data',
+          name: admin ? 'Import and export' : 'Export',
+          icon: ArrowLeftRight
+        });
+      links.push({ href: viewPath(project.key, 'board'), name: 'Board', icon: SquareKanban });
+      result.push({ label: project.name, links });
+    }
+    if (admin)
+      result.push({
+        label: session.me.workspace.name,
+        links: workspaceLinks.map((item) => ({ ...item, href: '/admin/' + item.route }))
+      });
+    result.push({
+      label: 'Personal',
+      links: [{ href: '/account', name: 'Account security', icon: KeyRound }]
+    });
+    return result;
+  });
 </script>
 
 {#snippet item(href: string, label: string, Icon: typeof Info)}
@@ -45,27 +77,29 @@
     <a class="return" href={project ? viewPath(project.key, 'board') : '/'}>
       <ArrowLeft aria-hidden="true" />Back to Still
     </a>
-    {#if project}
-      <h2 title={project.name}>{project.name}</h2>
-      {#if session.me.permissions.includes('project.manage')}
-        {@render item(projectBase + 'general', 'Details', Info)}
-        {@render item(projectBase + 'access', 'Access', UsersRound)}
-      {/if}
-      {#if session.me.permissions.includes('csv.export')}
-        {@render item(projectBase + 'data', admin ? 'Import and export' : 'Export', ArrowLeftRight)}
-      {/if}
-      {@render item(viewPath(project.key, 'board'), 'Board', SquareKanban)}
-    {/if}
-    {#if admin}
-      <h2 title={session.me.workspace.name}>{session.me.workspace.name}</h2>
-      {#each workspaceLinks as link (link.route)}
-        {@render item('/admin/' + link.route, link.name, link.icon)}
+    <div class="sections">
+      {#each sections as group}
+        <h2 title={group.label}>{group.label}</h2>
+        {#each group.links as entry (entry.href)}
+          {@render item(entry.href, entry.name, entry.icon)}
+        {/each}
       {/each}
-    {/if}
-    <h2>Personal</h2>
-    {@render item('/account', 'Account security', KeyRound)}
+    </div>
+    <select
+      aria-label="Settings section"
+      value={page.url.pathname}
+      onchange={(event) => void goto(event.currentTarget.value)}
+    >
+      {#each sections as group}
+        <optgroup label={group.label}>
+          {#each group.links as entry (entry.href)}
+            <option value={entry.href}>{entry.name}</option>
+          {/each}
+        </optgroup>
+      {/each}
+    </select>
   </nav>
-  <main id="settings-content">
+  <main id="settings-content" aria-label="Settings content" {@attach focusWhenScrollable}>
     <div class="content">{@render children()}</div>
   </main>
 </div>
@@ -126,6 +160,9 @@
     color: var(--foreground);
     box-shadow: var(--raised);
   }
+  nav select {
+    display: none;
+  }
   @media (max-width: 760px) {
     .settings {
       grid-template-columns: minmax(0, 1fr);
@@ -138,8 +175,20 @@
       padding: 6px 10px;
       gap: 4px;
     }
-    nav h2 {
+    nav .sections {
       display: none;
+    }
+    nav select {
+      display: block;
+      min-width: 0;
+      width: min(58%, 220px);
+      margin-left: auto;
+      background: var(--card);
+      border-radius: 8px;
+      box-shadow: var(--raised);
+      height: 36px;
+      padding-inline: 10px;
+      font-weight: 500;
     }
     nav a {
       flex: none;

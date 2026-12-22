@@ -88,7 +88,7 @@
                       {#if entry.name}
                         <div class="font-medium">
                           {entry.name}{#if member && entry.id === session.me.user.id}<span
-                              class="text-muted-foreground"
+                              class="ml-1 text-muted-foreground"
                             >
                               (you)
                             </span>{/if}
