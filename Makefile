@@ -1,0 +1,20 @@
+.PHONY: up down logs generate check test e2e
+
+up down logs:
+	@sh ops/local.sh $@
+
+generate:
+	sh api/generate.sh
+
+check:
+	@set -e; cd server; files="$$(gofmt -l .)"; \
+		if test -n "$$files"; then printf 'Run gofmt on:\n%s\n' "$$files"; exit 1; fi
+	cd server && go vet ./... && CGO_ENABLED=0 go build ./...
+	cd web && npm run format:check && npm run check && npm run build && test -s build/200.html
+
+test:
+	cd server && go test ./...
+	cd web && npm test
+
+e2e:
+	cd web && npm run test:e2e

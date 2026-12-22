@@ -1,0 +1,22 @@
+# Only the two application source trees belong in the build context.
+**
+!server/
+!server/**
+!web/
+!web/**
+**/.env*
+**/.npmrc
+**/.git
+**/.DS_Store
+**/*.log
+**/*.key
+**/*.pem
+server/still
+server/coverage.out
+web/node_modules
+web/.svelte-kit
+web/build
+web/coverage
+web/playwright-report
+web/test-results
+web/blob-report

@@ -1,0 +1,105 @@
+name: still
+
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8787:8080"
+    networks: [default, backend]
+    read_only: true
+    tmpfs: ["/tmp:mode=1777,size=64m,noexec,nosuid,nodev"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      HTTP_ADDR: ":8080"
+      APP_ORIGIN: http://127.0.0.1:8787
+      WEB_DIR: /app/web
+      DATABASE_URL: postgres://still:${STILL_DB_PASSWORD:?run make up}@db:5432/still?sslmode=disable
+      VALKEY_ADDR: valkey:6379
+      S3_ENDPOINT: http://rustfs:9000
+      S3_ACCESS_KEY: ${STILL_S3_ACCESS_KEY:?run make up}
+      S3_SECRET_KEY: ${STILL_S3_SECRET_KEY:?run make up}
+      S3_BUCKET: still-files
+      S3_REGION: us-east-1
+    healthcheck:
+      test: [CMD, /app/still, healthcheck]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+
+  db:
+    image: postgres:17.11-alpine@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0
+    networks: [backend]
+    environment:
+      POSTGRES_DB: still
+      POSTGRES_PASSWORD: ${STILL_POSTGRES_PASSWORD:?run make up}
+      STILL_DB_PASSWORD: ${STILL_DB_PASSWORD:?run make up}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./ops/init-db.sql:/docker-entrypoint-initdb.d/01-still.sql:ro
+    healthcheck:
+      test: [CMD-SHELL, 'PGPASSWORD="$$STILL_DB_PASSWORD" psql -h 127.0.0.1 -U still -d still -Atqc "SELECT 1"']
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  valkey:
+    image: valkey/valkey:8.1.8-alpine@sha256:94365b275456ae14621001c03556c732b1d93a0cdeacc317d1bdd52eba680885
+    networks: [backend]
+    # Disposable cache: never required by the app healthcheck or for restores.
+    command: [valkey-server, --save, "", --appendonly, "no", --maxmemory, 128mb, --maxmemory-policy, allkeys-lru]
+    tmpfs: [/data]
+    healthcheck:
+      test: [CMD-SHELL, 'valkey-cli ping | grep -qx PONG']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  rustfs:
+    image: rustfs/rustfs:1.0.0-rc.6@sha256:97171b3d72cd47dc81000f92ea84de25608bfc35a94c965501afaeb5d99f6035
+    networks: [backend]
+    environment:
+      RUSTFS_ACCESS_KEY: ${STILL_S3_ACCESS_KEY:?run make up}
+      RUSTFS_SECRET_KEY: ${STILL_S3_SECRET_KEY:?run make up}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_REGION: us-east-1
+    volumes:
+      - files:/data
+    healthcheck:
+      test: [CMD, curl, -fsS, http://127.0.0.1:9000/health]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  bucket-init:
+    image: amazon/aws-cli:2.36.44@sha256:e8467f2c319f9bc9a1471808a69949a76915e9c95eaf4a09ece9f9e85fd32747
+    profiles: [setup]
+    networks: [backend]
+    user: "65532:65532"
+    environment:
+      AWS_ACCESS_KEY_ID: ${STILL_S3_ACCESS_KEY:?run make up}
+      AWS_SECRET_ACCESS_KEY: ${STILL_S3_SECRET_KEY:?run make up}
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_ENDPOINT_URL_S3: http://rustfs:9000
+      AWS_EC2_METADATA_DISABLED: "true"
+      HOME: /tmp
+    entrypoint: [/bin/sh, -ec]
+    # S3 buckets are private by default. Never install a public-read policy.
+    command:
+      - |
+        aws s3api head-bucket --bucket still-files >/dev/null 2>&1 ||
+          aws s3api create-bucket --bucket still-files >/dev/null
+        public=$$(aws s3api get-bucket-policy-status --bucket still-files --query PolicyStatus.IsPublic --output text)
+        if [ "$$public" != False ]; then
+          echo 'Refusing to start with a public bucket.' >&2
+          exit 1
+        fi
+
+networks:
+  backend:
+    internal: true
+
+volumes:
+  postgres:
+  files:

@@ -1,0 +1,19 @@
+# Local credentials and backup artifacts
+.env
+.env.*
+!.env.example
+/backups/
+*.dump
+
+# Local development and build outputs
+.DS_Store
+*.log
+/server/still
+/server/coverage.out
+/web/node_modules/
+/web/.svelte-kit/
+/web/build/
+/web/coverage/
+/web/playwright-report/
+/web/test-results/
+/web/blob-report/
