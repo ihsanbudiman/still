@@ -1,0 +1,157 @@
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import { createDoc, saveDoc, type DocDetail, type IssueOptions } from '$lib/api/client';
+  import { Button } from '$lib/components/ui/button';
+  import { useSession } from '$lib/state/session';
+  import Document from '../issues/Document.svelte';
+  import Conflict from '../issues/Conflict.svelte';
+  import { textOf } from '../issues/document';
+  import { needsRefresh, type usePageWrite } from './queries';
+
+  let {
+    options,
+    write,
+    refresh,
+    detail,
+    parentId = null,
+    close,
+    created
+  }: {
+    options: IssueOptions;
+    write: ReturnType<typeof usePageWrite>;
+    refresh: () => Promise<void>;
+    detail?: DocDetail;
+    parentId?: string | null;
+    close?: () => void;
+    created?: (id: string) => void;
+  } = $props();
+  const session = useSession();
+  const { draft, save } = untrack(() => write);
+  const value = $derived(draft.value);
+  const source = $derived({
+    options,
+    target: detail ? { kind: 'doc' as const, id: detail.page.id } : undefined,
+    issues: detail?.issues.map((link) => link.issue),
+    uploaded: () => void refresh()
+  });
+  const title = $derived(value?.title.trim() ?? '');
+  const titleLong = $derived(Array.from(title).length > 200);
+  const bodyLong = $derived(!!value && Array.from(textOf(value.body)).length > 100000);
+  const changed = $derived(!!detail && !!value && detail.page.version !== value.version);
+  const input = $derived(value && { title, body: value.body, expectedVersion: value.version });
+  // A completed request may surface in a GET before its response is lost.
+  // Permit the identical retry with its old precondition and receipt key.
+  const retry = $derived(!!input && draft.retrying(input));
+  let uploading = $state(false);
+  let panel = $state<HTMLDivElement>();
+  const disabled = $derived(
+    !title || titleLong || bodyLong || draft.pending || uploading || (changed && !retry)
+  );
+
+  async function submit() {
+    if (!input || disabled || !session.me.permissions.includes('doc.write')) return;
+    const request = input;
+    const id = detail?.page.id;
+    const project = options.project.key;
+    const result = await save(request, (key) =>
+      id
+        ? saveDoc(id, request, key)
+        : createDoc(project, { title: request.title, body: request.body, parentId }, key)
+    );
+    if (result && !id) created?.(result.id);
+    if (result || needsRefresh(draft.error)) await refresh();
+  }
+  function shortcut(event: KeyboardEvent) {
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      !panel?.contains(event.target as Node) ||
+      event.altKey ||
+      !(event.ctrlKey || event.metaKey) ||
+      event.key.toLowerCase() !== 's'
+    )
+      return;
+    event.preventDefault();
+    if (!event.repeat) void submit();
+  }
+  function focusTitle(element: HTMLInputElement) {
+    element.focus();
+    element.select();
+  }
+</script>
+
+<svelte:window onkeydown={shortcut} />
+{#if value}
+  <div class="space-y-3" bind:this={panel}>
+    <input
+      class="w-full rounded-md border border-input bg-card px-3 py-2 text-xl font-semibold tracking-tight"
+      aria-label="Page title"
+      placeholder="Page title"
+      value={value.title}
+      disabled={draft.pending}
+      {@attach focusTitle}
+      oninput={(event) => {
+        if (value) draft.value = { ...value, title: event.currentTarget.value };
+      }}
+    />
+    {#if titleLong}<p role="alert" class="text-destructive">
+        Use at most 200 characters for the title.
+      </p>{/if}
+    <Document
+      pageMode
+      body={value.body}
+      {source}
+      label="Page body"
+      placeholder="Start writing…"
+      {submit}
+      disabled={draft.pending}
+      update={(body) => {
+        if (value) draft.value = { ...value, body };
+      }}
+      busy={(busy) => (uploading = busy)}
+    />
+    {#if bodyLong}<p role="alert" class="text-destructive">
+        Use at most 100,000 characters for the page.
+      </p>{/if}
+    {#if !detail}<p class="text-xs text-muted-foreground">
+        Save this page before uploading files or pasting images.
+      </p>{/if}
+    <Conflict
+      {changed}
+      {refresh}
+      pending={draft.pending}
+      conflict={draft.conflict}
+      error={draft.error}
+      reapply={() => {
+        if (detail && value) draft.reapply({ ...value, version: detail.page.version });
+      }}
+    >
+      {#if detail}
+        <p class="font-semibold">Current version {detail.page.version} · {detail.page.title}</p>
+        <Document pageMode body={detail.body} {source} label="Current page" />
+        <p class="mt-2 text-muted-foreground">
+          Reapplying keeps your draft. Saving it will replace this title and content in a new
+          version.
+        </p>
+      {/if}
+    </Conflict>
+    <div class="flex flex-wrap items-center justify-end gap-2">
+      <span class="grow text-xs text-muted-foreground">
+        {uploading ? 'Uploading image…' : 'Ctrl / ⌘ + S to save'}
+      </span>
+      <Button
+        variant="ghost"
+        disabled={draft.pending || uploading}
+        onclick={() => {
+          draft.reset();
+          close?.();
+        }}
+      >
+        Discard draft
+      </Button>
+      <Button {disabled} aria-keyshortcuts="Control+S Meta+S" onclick={submit}>
+        {draft.pending ? 'Saving…' : retry ? 'Retry save' : 'Save page'}
+      </Button>
+    </div>
+  </div>
+{/if}
