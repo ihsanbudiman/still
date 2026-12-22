@@ -4,7 +4,7 @@ import { newRetryKey, retryable } from '$lib/state/requests';
 
 type Entry<T> = {
   value?: T;
-  pending?: boolean;
+  pending?: { saved: boolean };
   error?: unknown;
   attempt?: { request: string; key: string };
 };
@@ -49,6 +49,12 @@ export function draftFor<T>(scope: readonly string[], projectId: string, ...part
     get pending() {
       return !!read()?.pending;
     },
+    // A reopened editor should close only for the exact submission it saw.
+    // The reactive slot may also disappear on cancellation or session teardown.
+    watchPending() {
+      const submission = read()?.pending;
+      if (submission) return () => !read() && store === entries && submission.saved;
+    },
     get error() {
       return read()?.error;
     },
@@ -70,12 +76,13 @@ export function draftFor<T>(scope: readonly string[], projectId: string, ...part
         entry?.attempt?.request === request ? entry.attempt : { request, key: newRetryKey() };
       // A GET can expose a new version before this write returns. Retain
       // ownership of the shared entry through navigation and refetches.
-      const submission = { value: entry?.value, pending: true, attempt };
+      const submission = { value: entry?.value, pending: { saved: false }, attempt };
       store.set(id, submission);
       const ownsDraft = () => store === entries && read() === submission;
       try {
         const result = await write(attempt.key);
         if (!ownsDraft()) return;
+        submission.pending.saved = true;
         store.delete(id);
         return result;
       } catch (error) {

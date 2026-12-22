@@ -15,6 +15,7 @@ import {
   columnRemoval,
   creationFields,
   creationOwner,
+  matchingParent,
   scopedDefaults,
   validImpact,
   workflowWarning
@@ -36,6 +37,16 @@ const epic: IssueRef = {
   assignee: null
 };
 const child: IssueRef = { ...epic, id: 'child', type: 'story', key: 'PA-2' };
+
+it('resolves picker references only from a matching, still-eligible issue', () => {
+  const renamed = { ...epic, title: 'New title' };
+  expect(matchingParent(epic, renamed)).toBe(renamed);
+  expect(matchingParent(epic)).toBeNull();
+  expect(matchingParent(epic, { ...epic, id: 'other' })).toBeNull();
+  expect(matchingParent(epic, { ...epic, key: 'OTHER-1' })).toBeNull();
+  expect(matchingParent(epic, { ...epic, type: 'story' })).toBeNull();
+  expect(matchingParent(child, child)).toBe(child);
+});
 
 describe('saved board scopes', () => {
   function selected(kind: BoardScope['kind']) {

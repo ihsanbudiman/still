@@ -39,6 +39,14 @@ export function boardOptions(board: Board, options: IssueOptions): IssueOptions 
   };
 }
 
+// A lookup can return a renamed issue, or one that can no longer serve as
+// the selected epic. Never fall back to the stale picker result.
+export function matchingParent(parent: IssueRef, current?: IssueRef) {
+  if (current?.id !== parent.id || current.key !== parent.key) return null;
+  if (parent.type === 'epic' && current.type !== 'epic') return null;
+  return current;
+}
+
 // A saved epic is resolved by the board read, even when there are no cards.
 // For an independent picker choice, the scoped cards cannot prove absence.
 export function useParentReference(
@@ -63,7 +71,7 @@ export function useParentReference(
     if (!parent) return null;
     if (board.scope.epicId === parent.id) return scopeEpic(board);
     if (lookup.isFetching) return undefined;
-    return lookup.isSuccess && lookup.data.id === parent.id ? lookup.data : null;
+    return lookup.isSuccess ? matchingParent(parent, lookup.data) : null;
   };
 }
 

@@ -9,24 +9,27 @@
     duplicateIssue,
     editIssue,
     type BatchResult,
+    type Board,
     type FieldChange,
     type Issue,
     type IssueOptions,
     type IssueRef,
     type ScalarValue
   } from '$lib/api/client';
+  import { useBoardUpdates } from '$lib/state/board-updates';
   import { useSession } from '$lib/state/session';
   import Conflict from '../issues/Conflict.svelte';
   import { useDeleteIssues } from '$lib/state/delete-issues';
   import { useWrite } from '../issues/write';
   import ParentPicker from '../issues/ParentPicker.svelte';
   import BoardDialog from './BoardDialog.svelte';
-  import { unavailable } from './configuration';
+  import { unavailable, useParentReference } from './configuration';
   import { personNames } from './lanes';
   import { label, priorities } from './options';
 
   let {
     issue,
+    board,
     options,
     action,
     open,
@@ -36,6 +39,7 @@
     pending
   }: {
     issue: Issue;
+    board: Board;
     options: IssueOptions;
     action: CardAction;
     open: (key: string) => void;
@@ -48,10 +52,17 @@
   const session = useSession();
   const origin = untrack(() => ({ issue, action, project: options.project, refresh, deleted }));
   const { id, key } = origin.issue;
+  const updates = useBoardUpdates(origin.project.id);
   const notices = session.deletionsFor(origin.project.id);
   const remove = useDeleteIssues(notices, origin.deleted);
   type CardDraft = { expected: ScalarValue; value: ScalarValue; epic?: IssueRef | null };
   const { draft, save } = useWrite<CardDraft, Issue>(origin.project.id, id, 'card', origin.action);
+  // A remount follows only its in-flight write. Don't reset the slot or
+  // open a duplicate on a board the writer has since navigated to.
+  const resumed = untrack(() => draft.watchPending());
+  $effect(() => {
+    if (resumed?.()) void close();
+  });
   const titles = {
     delete: 'Delete',
     duplicate: 'Duplicate',
@@ -90,6 +101,9 @@
     epic: field === 'parentId' ? origin.issue.parent : undefined
   };
   const proposal = $derived(draft.value ?? initial);
+  const resolveEpic = useParentReference(() => ({ board, parent: proposal.epic ?? null }));
+  const epic = $derived(resolveEpic());
+  const missingEpic = $derived(!!proposal.epic && !epic);
   const title = $derived(
     action === 'flagged' ? (proposal.value ? 'Add flag' : 'Remove flag') : titles[action]
   );
@@ -103,7 +117,9 @@
   });
   const input = $derived(change ? { changes: [change] } : { action });
   const changed = $derived(latest !== proposal.expected && !draft.retrying(input));
-  const disabled = $derived(pending || changed || (!!change && change.expected === change.value));
+  const disabled = $derived(
+    pending || changed || missingEpic || (!!change && change.expected === change.value)
+  );
   function cancel() {
     draft.reset();
     void close();
@@ -124,10 +140,11 @@
       await close();
       if (origin.action === 'duplicate') open(result.key);
     }
+    if (result && data) await updates.edited(result);
     if (result || draft.conflict || unavailable(draft.error)) await origin.refresh();
   }
   onMount(() => {
-    if ((action === 'me' || action === 'flagged') && !draft.value) {
+    if (!resumed && (action === 'me' || action === 'flagged') && !draft.value) {
       draft.value = initial;
       void submit();
     }
@@ -184,10 +201,21 @@
       project={origin.project}
       type={issue.type}
       current={id}
-      parent={proposal.epic ?? null}
-      choose={(epic) => propose(epic?.id ?? null, epic)}
+      parent={epic ?? null}
+      choose={(item) => propose(item?.id ?? null, item)}
     />
-    {#if !proposal.epic}<span class="text-muted-foreground">No epic</span>{/if}
+    {#if epic === undefined}
+      <span role="status">Checking epic…</span>
+    {:else if missingEpic}
+      <p role="alert">
+        Epic is unavailable. Choose another epic or remove the parent.
+        <button type="button" class="underline" onclick={() => propose(null)}>
+          Remove parent
+        </button>
+      </p>
+    {:else if !epic}
+      <span class="text-muted-foreground">No epic</span>
+    {/if}
   {:else if action === 'dueDate'}
     <label class="field">
       Due date

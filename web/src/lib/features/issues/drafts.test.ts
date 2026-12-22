@@ -67,6 +67,7 @@ describe('issue drafts', () => {
           finish = resolve;
         })
     );
+    const saved = draft().watchPending()!;
     expect(draft().pending).toBe(true);
     expect(await draft().submit(body, async () => true)).toBeUndefined();
     clearIssueDrafts();
@@ -75,6 +76,7 @@ describe('issue drafts', () => {
     finish(true);
     expect(await request).toBeUndefined();
     expect(next.value?.expectedBodyVersion).toBe(8);
+    expect(saved()).toBe(false);
   });
 
   it.each(['success', 'conflict'])(
@@ -91,6 +93,8 @@ describe('issue drafts', () => {
         return 'saved';
       });
       const other = draft();
+      const saved = other.watchPending()!;
+      expect(saved()).toBe(false);
       const revised = { body: plain('A newer draft'), expectedBodyVersion: 5 };
       other.reapply(revised);
       other.reset();
@@ -101,12 +105,33 @@ describe('issue drafts', () => {
       release();
       expect(await request).toBe(outcome === 'success' ? 'saved' : undefined);
       expect(other.pending).toBe(false);
+      expect(saved()).toBe(outcome === 'success');
+      expect(other.watchPending()).toBeUndefined();
       expect(other.conflict).toBe(outcome === 'conflict');
       expect(other.value).toBe(outcome === 'success' ? undefined : body);
       other.reapply(revised);
       expect(first.value).toBe(revised);
+      expect(saved()).toBe(false);
     }
   );
+  it('distinguishes a recovered duplicate from a later retry, even with the same key', async () => {
+    const duplicate = () => draftFor(scope, 'p', 'issue', 'card', 'duplicate');
+    const action = { action: 'duplicate' };
+    let originalKey = '';
+    const first = duplicate().submit(action, async (key) => {
+      originalKey = key;
+      throw new Error('lost response');
+    });
+    const firstSaved = duplicate().watchPending()!;
+    await first;
+    expect(duplicate().retrying(action)).toBe(true);
+    const retry = duplicate().submit(action, async (key) => key);
+    const retrySaved = duplicate().watchPending()!;
+    expect(await retry).toBe(originalKey);
+    expect(firstSaved()).toBe(false);
+    expect(retrySaved()).toBe(true);
+  });
+
   it('does not let an obsolete editor submit or mutate after a session reset', async () => {
     const old = draft();
     clearIssueDrafts();

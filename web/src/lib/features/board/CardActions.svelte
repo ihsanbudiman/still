@@ -271,5 +271,5 @@
     />
   </BoardDialog>
 {:else if action && action !== 'move' && canWrite}
-  <CardEditor {issue} {options} {action} {open} {deleted} {refresh} {pending} {close} />
+  <CardEditor {issue} {board} {options} {action} {open} {deleted} {refresh} {pending} {close} />
 {/if}

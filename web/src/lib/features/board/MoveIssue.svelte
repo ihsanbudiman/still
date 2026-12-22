@@ -3,6 +3,7 @@
   import { Button } from '$lib/components/ui/button';
   import ParentPicker from '../issues/ParentPicker.svelte';
   import type { Board, Issue, IssueRef } from '$lib/api/client';
+  import { useParentReference } from './configuration';
   import { inScope, type BoardGroup } from './filters';
   import { epicName, personNames } from './lanes';
   import { laneId, nextIssue, placement, type Move } from './move';
@@ -28,6 +29,11 @@
   let epicSearch = $state<HTMLDivElement>();
   let findButton = $state<HTMLButtonElement | null>(null);
   let found = $state.raw<IssueRef>();
+  const resolveEpic = useParentReference(() => ({
+    board,
+    parent: group === 'epic' && found ? found : null
+  }));
+  const epic = $derived(resolveEpic());
 
   const source = $derived(laneId(issue, group));
   const cards = $derived(board.cards.filter((item) => inScope(board, item)));
@@ -39,9 +45,10 @@
     }
     const epics = new Map<string, string>();
     if (group === 'epic') {
-      if (found) epics.set(found.id, epicName(found));
+      if (epic) epics.set(epic.id, epicName(epic));
       for (const { parent } of cards) {
-        if (parent && !epics.has(parent.id)) epics.set(parent.id, epicName(parent));
+        if (parent && parent.id !== found?.id && !epics.has(parent.id))
+          epics.set(parent.id, epicName(parent));
       }
     }
     return [...epics].map(([id, name]) => ({ id, name }));
@@ -73,6 +80,14 @@
       name: 'Before ' + item.key + ' · ' + item.title
     }))
   );
+  // Keep the intended ID selected, never silently fall back to “No epic”.
+  const missingRow = $derived(row !== null && !rows.some((option) => option.id === row));
+  const checking = $derived(epic === undefined && row === found?.id);
+  const rowOptions = $derived(
+    group === 'epic' && missingRow && row !== null
+      ? [{ id: row, name: checking ? 'Checking epic…' : 'Unavailable epic' }, ...rows]
+      : rows
+  );
   const invalid = $derived(
     (draft && draft.origin !== identity) ||
       !board.columns.some((column) => column.id === columnId) ||
@@ -82,7 +97,7 @@
           card.positionVersion === issue.positionVersion &&
           laneId(card, group) === source
       ) ||
-      (row !== null && !rows.some((option) => option.id === row)) ||
+      missingRow ||
       (before &&
         !destinations.some(
           (item) => item.id === before.id && item.positionVersion === before.positionVersion
@@ -117,7 +132,7 @@
     event.preventDefault();
     if (pending || invalid || unchanged || findingEpic) return;
     const request = placement(issue, columnId, before, board, group, row);
-    if (group === 'epic' && found?.id === row) request.destinationEpic = found;
+    if (group === 'epic' && epic?.id === row) request.destinationEpic = epic;
     move(request);
   }
 </script>
@@ -141,7 +156,7 @@
     <PlacementSelect
       label={group === 'assignee' ? 'Assignee row' : 'Epic row'}
       empty={group === 'assignee' ? 'Unassigned' : 'No epic'}
-      options={rows}
+      options={rowOptions}
       value={row ?? ''}
       disabled={pending}
       choose={(id) => change(columnId, id || null)}
@@ -188,7 +203,11 @@
         )}
     />
   {/key}
-  {#if invalid && !pending}
+  {#if checking}
+    <p role="status">Checking epic…</p>
+  {:else if group === 'epic' && missingRow && !pending}
+    <p role="alert">Epic is unavailable. Choose another epic or No epic.</p>
+  {:else if invalid && !pending}
     <p role="alert">
       The order changed. <button
         class="underline"
