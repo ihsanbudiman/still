@@ -18,6 +18,12 @@ func sprintMidnight(day time.Time, zone *time.Location) (time.Time, error) {
 		local := cursor.In(zone)
 		_, offset := local.Zone()
 		_, until := local.ZoneBounds()
+		// Recurring timezone rules can report a synthetic year end
+		// after 365 days, leaving Dec 31 of a leap year outside the
+		// reported interval. Resume at the next UTC year boundary.
+		if !until.IsZero() && !until.After(cursor) {
+			until = time.Date(cursor.UTC().Year()+1, time.January, 1, 0, 0, 0, 0, time.UTC)
+		}
 		candidate := day.Add(-time.Duration(offset) * time.Second)
 		if candidate.Before(cursor) {
 			candidate = cursor
@@ -25,7 +31,7 @@ func sprintMidnight(day time.Time, zone *time.Location) (time.Time, error) {
 		if (until.IsZero() || candidate.Before(until)) && candidate.In(zone).Format(time.DateOnly) == day.Format(time.DateOnly) {
 			return candidate, nil
 		}
-		if until.IsZero() || !until.After(cursor) {
+		if until.IsZero() {
 			break
 		}
 		cursor = until.UTC()

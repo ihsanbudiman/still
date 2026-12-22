@@ -15,6 +15,11 @@ func TestSprintMidnightZoneBoundaries(t *testing.T) {
 		{"Asia/Kathmandu", "2026-12-14", "2026-12-13T18:15:00Z"},
 		{"America/New_York", "2026-03-08", "2026-03-08T05:00:00Z"},
 		{"America/New_York", "2026-03-09", "2026-03-09T04:00:00Z"},
+		{"America/New_York", "2028-12-31", "2028-12-31T05:00:00Z"},
+		{"America/New_York", "2029-01-01", "2029-01-01T05:00:00Z"},
+		{"America/New_York", "2044-12-31", "2044-12-31T05:00:00Z"},
+		{"America/New_York", "2045-01-01", "2045-01-01T05:00:00Z"},
+		{"Australia/Sydney", "2045-01-01", "2044-12-31T13:00:00Z"},
 		{"America/Sao_Paulo", "2018-11-04", "2018-11-04T03:00:00Z"}, // 00:00 skipped
 		{"America/Havana", "2020-11-01", "2020-11-01T04:00:00Z"},    // 00:00 twice
 		{"Pacific/Apia", "2011-12-30", ""},                          // skipped date
