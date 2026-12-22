@@ -22,7 +22,7 @@ Use the milestone table for status and the checkboxes for work. Assign an owner 
 | M0 | Foundation and design system | Design gates | Done | [Gates and evidence](docs/quality/README.md#m0) |
 | M1 | Sign in, create a project and move a card | M0 | Done | [Gates and evidence](docs/quality/README.md#m1) |
 | M2 | Issues, All issues and My work | M1 | Done | [Gates and evidence](docs/quality/README.md#m2) |
-| M3 | Boards and workflows | M2 | Not started | — |
+| M3 | Boards and workflows | M2 | In progress | [Gates and evidence](docs/quality/README.md#m3) |
 | M4 | Backlog, sprints and history capture | M3 | Not started | — |
 | M5 | Burndown and Timeline | M4 | Not started | — |
 | M6 | Collaboration, Docs and Inbox | M2; can run alongside M3–M5 | Not started | — |

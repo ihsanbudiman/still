@@ -101,3 +101,7 @@ The separate `TestLargeDocumentHistory` case in `make test-scale` edits 200 issu
 ### M2 gate result
 
 **Passed both independent xhigh reviews and high QA.** QA verified all 86 Chromium cases on `0392766` with no retries. On `87e9d04` it checked the button extraction and TypeScript and ran independent 390×844 touch probes in Chromium and WebKit covering comma-containing label sets, title conflicts and delayed comment submission across a remount and refocus. Both comments persisted exactly once. The development Docker stack runs `87e9d04` on loopback. Physical mobile hardware was not used.
+
+## M3
+
+The [M3 delivery contract](m3.md) records the planner’s scope, workflow invariants, API, shared component interfaces and test matrix. M3 extends the same per-project ordering and transaction protocol. Sprint tracking starts in M4.
