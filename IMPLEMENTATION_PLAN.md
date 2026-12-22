@@ -25,7 +25,7 @@ Use the milestone table for status and the checkboxes for work. Assign an owner 
 | M3 | Boards and workflows | M2 | Done | [Gates and evidence](docs/quality/README.md#m3) |
 | M4 | Backlog, sprints and history capture | M3 | Done | [Gates and evidence](docs/quality/README.md#m4) |
 | M5 | Burndown and Timeline | M4 | Done | [Gates and evidence](docs/quality/README.md#m5) |
-| M6 | Collaboration, Docs and Inbox | M2; can run alongside M3–M5 | In progress | [Gates and evidence](docs/quality/README.md#m6) |
+| M6 | Collaboration, Docs and Inbox | M2; can run alongside M3–M5 | In review | [Gates and evidence](docs/quality/README.md#m6) |
 | M7 | Administration, CSV and release readiness | M5, M6 | Not started | — |
 | M8 | GitHub integration | M7 | Deferred | D7 |
 | M9 | Jira Cloud and Confluence transfers | M7; independent of M8 | Deferred | D7 |
@@ -119,10 +119,10 @@ Workspace administration is workspace-scoped. Project moderation and configurati
 
 ### M6 — Collaboration, Docs and Inbox
 
-- [ ] Add threaded comments, reactions, mentions, watchers, worklogs, issue and document links, attachments, notifications and Inbox. Authorize the target of every link and download.
-- [ ] Implement document tree, templates, rich editor, tables, slash commands, issue chips, version history, restore, page comments and inline discussions.
-- [ ] Keep inline comment anchors separate from editable document content. Accept a quote, range/context and comment body, not a replacement document from a viewer. Re-anchor or mark unresolved positions after edits.
-- [ ] Store uploaded and pasted images as private blobs, not inline data URLs. Validate size and type; serve non-raster content safely. Keep blob I/O outside project write locks.
+- [x] Add threaded comments, reactions, mentions, watchers, worklogs, issue and document links, attachments, notifications and Inbox. Authorize the target of every link and download.
+- [x] Implement document tree, templates, rich editor, tables, slash commands, issue chips, version history, restore, page comments and inline discussions.
+- [x] Keep inline comment anchors separate from editable document content. Accept a quote, range/context and comment body, not a replacement document from a viewer. Re-anchor or mark unresolved positions after edits.
+- [x] Store uploaded and pasted images as private blobs, not inline data URLs. Validate size and type; serve non-raster content safely. Keep blob I/O outside project write locks.
 - [ ] **Accept:** A viewer can comment without changing text, moving another person's highlight or invalidating an editor's content version. Restore creates a new document version. Unauthorized users cannot fetch files. Retried comments and worklogs are not duplicated.
 
 ### M7 — Administration, transfers and launch

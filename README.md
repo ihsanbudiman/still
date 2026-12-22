@@ -38,6 +38,13 @@ The local HTTP setup is for development. Deployments handling real users need TL
 - Open a card or row for the issue panel. **Full view** has its own link. If a field changed elsewhere, read the current value before reapplying your draft and saving. Deletion includes descendants. **Undo** restores that deletion batch only. Undo notices and unsaved drafts live in the current signed-in page session. A full reload clears them.
 - Press **?** for shortcuts. Use **/** to filter, **J** and **K** to navigate, **Enter** to open and **Esc** to close. **Shift+F10** opens card actions. **M** moves a focused card or focuses the comment editor on an open issue. Editors can use **C** to create and **X** to select a focused issue in All issues.
 
+## Collaborate on issues and pages
+
+- Use **Watch** for issue updates. Type **@** to mention a teammate. Reply to comments, add a reaction or copy the discussion link. **Inbox** shows updates for projects you can access. Opening one marks it read. Use **Unread** for pending items or **Undo** after a dismissal.
+- In **Time**, enter a duration such as `2h 30m`. A bare number represents hours. A day represents eight hours. Time estimates and logs are independent of story points. **Link issue** supports directional relationships. **Link page** adds a manual link that can coexist with a reference in the page text.
+- In **Docs**, start a blank page or choose a template. Type **/** for block commands and **#** for project issues. Save with **Ctrl+S** or **⌘S**. Restore an older version to publish a new version. Highlight saved text and press **Ctrl+Alt+M** or **⌘+Option+M** to start a discussion. For overlapping selections use **Show passage** in the thread or the keyboard links above the page. An ambiguous or missing passage keeps its original quote in the discussion.
+- Save a page or issue before attaching files. **Attach a file** accepts PNG, JPEG, PDF and UTF-8 text up to 25 MiB each. Paste a PNG or JPEG into the editor to insert an authenticated image. Files still used by a document version, issue or comment stay protected from removal. Someone opening a file link must sign in and have access to its project.
+
 ## Develop and verify
 
 The test runners require Compose 2.24.4 or later for configuration overrides, plus curl. The web toolchain uses Node.js 22.12 or later within Node 22 and npm. The API requires Go 1.26. For browser checks, install the Chromium build matching the npm lockfile.
@@ -50,6 +57,7 @@ make check
 make test
 make up
 make e2e
+make test-dependencies
 ```
 
 By default `make browsers` installs Chromium into the ignored project-local `.browsers/` directory. Set `PLAYWRIGHT_BROWSERS_PATH` to use a shared browser cache. `make e2e` launches a separate disposable Compose stack, initializes synthetic users and projects, and deletes only that test stack on exit. It leaves the development database and accounts alone. For other engines on a machine with Docker, run
@@ -74,6 +82,8 @@ sh ci/check.sh
 The script runs in a new Compose project and uses loopback port 18787 by default. Set `STILL_TEST_PORT` to select another port. It compares regenerated files against the checkout, checks formatting and types, runs tests including Go race detection, builds the stack and exercises the served app in Chromium. The local Playwright HTML report contains the reference and application screenshots. Container browser runs print the test summary to the terminal.
 
 For a faster iteration, `sh ci/test-go.sh` creates a disposable PostgreSQL instance for the Go suite. `sh ci/verify-stack.sh` checks migration replay, anonymous bucket denial, Valkey failure, database loss, recovery and browser behavior. For one UI change, use `sh ci/verify-stack.sh --focused tests/board-resilience.spec.ts`. This still creates a clean stack and runs one browser worker. It skips the duplicate migration, storage smoke tests and service interruptions covered by the default run. Both commands tear down only the temporary resources they created. The normal development services stay online.
+
+Use `make test-dependencies` to exercise Valkey and RustFS outages and recovery on a disposable stack. The storage check verifies committed upload retries, readable metadata during downtime, resumed downloads and startup cleanup of abandoned uploads and pending removals.
 
 ## Repository map
 
