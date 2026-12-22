@@ -1,0 +1,203 @@
+import { test, expect } from './fixtures';
+import { newProject, read, write } from './issue-fixtures';
+import {
+  boardURL,
+  button,
+  card,
+  chooseBoardAction,
+  columnAction,
+  combo,
+  item,
+  namedBoard,
+  submitDialog,
+  type Sample
+} from './board-fixtures';
+import type { Page, Route } from '@playwright/test';
+import type { ColumnImpact } from '../src/lib/api/client';
+
+const busy = (route: Route) =>
+  route.fulfill({ status: 503, json: { code: 'unavailable', message: 'Busy' } });
+
+async function refocus(page: Page) {
+  const responses = Promise.all(
+    ['/issue-options', '/cards'].map((s) => page.waitForResponse((r) => r.url().endsWith(s)))
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const answers = await responses;
+  await Promise.all(answers.map((r) => r.finished()));
+  return answers.map((r) => r.status());
+}
+
+async function removeColumn(page: Page, p: Sample, id: string, destinationId?: string) {
+  const path = p.route + '/columns/' + id;
+  const { workflowVersion, projectRevision } = await read<ColumnImpact>(
+    page.request,
+    path + '/impact'
+  );
+  await write(page.request, 'POST', path + '/delete', {
+    expectedWorkflowVersion: workflowVersion,
+    expectedProjectRevision: projectRevision,
+    destinationId
+  });
+}
+
+test('a saved WIP limit applies immediately when both follow-up reads fail', async ({ page }) => {
+  const p = await newProject(page.request);
+  await p.create('One');
+  await p.create('Two');
+  await page.goto(boardURL(p) + '?q=nothing&group=epic');
+  const dialog = await columnAction(page, 'To do', 'Set WIP limit');
+  await dialog.getByLabel('WIP limit').fill('1');
+  await page.route('**/issue-options', busy);
+  await page.route('**/boards/*/cards', busy);
+  await submitDialog(page, 'Save');
+  await expect(page.getByRole('alert')).toContainText('refresh');
+  expect((await p.board()).columns[0].wipLimit).toBe(1);
+  await expect(page.locator('[data-wip-over]')).toHaveAttribute('data-wip-over', '1');
+});
+
+test('broadening scope requires complete cards before showing WIP totals', async ({ page }) => {
+  const p = await newProject(page.request);
+  const task = await p.create('First task');
+  const bug = await p.create('First bug', { type: 'bug' });
+  const col = p.options.columns[0];
+  const view = await namedBoard(page, p, 'Triage', { kind: 'type', type: 'bug' });
+  await write(page.request, 'PUT', p.route + '/columns/' + col.id, {
+    expectedWorkflowVersion: 1,
+    name: col.name,
+    category: col.category,
+    wipLimit: 1
+  });
+  await page.goto(boardURL(p, view.id));
+  await expect(card(page, bug.key)).toBeVisible();
+  const dialog = await chooseBoardAction(page, view.name, 'Board settings');
+  await combo(dialog, 'Scope').selectOption('all');
+  await page.route('**/boards/*/cards', busy);
+  const failed = page.waitForResponse((r) => r.url().endsWith('/cards') && r.status() === 503);
+  await submitDialog(page, 'Save');
+  await failed;
+  await expect(page.getByRole('alert')).toContainText(/board changed/i);
+  await expect(page.locator('[data-column-header]')).toHaveCount(0);
+  await page.unroute('**/boards/*/cards', busy);
+  await button(page, 'Retry').click();
+  await expect(card(page, task.key)).toBeVisible();
+  await expect(card(page, bug.key)).toBeVisible();
+  await expect(page.locator('[data-wip-over]')).toHaveAttribute('data-wip-over', '1');
+});
+
+for (const field of ['status', 'parent'] as const) {
+  test('removed ' + field + ' proposals block save while other edits survive', async ({ page }) => {
+    const p = await newProject(page.request);
+    const issue = await p.create('First');
+    const col = p.options.columns[1];
+    const epic = field === 'parent' ? await p.create('Retired objective', { type: 'epic' }) : null;
+    await page.goto(boardURL(p));
+    await card(page, issue.key).click();
+    const dialog = page.getByRole('dialog');
+    const status = combo(dialog, 'Status');
+    const priority = combo(dialog, 'Priority');
+    const save = button(dialog, 'Save changes');
+    await priority.selectOption('highest');
+    if (epic) {
+      await dialog.getByLabel('Search parent issues').fill(epic.key);
+      await dialog.getByRole('button', { name: /Retired objective/ }).click();
+      await expect(dialog).toContainText(epic.title);
+      await expect(save).toBeEnabled();
+      await write(page.request, 'DELETE', '/issues/' + epic.id, {});
+    } else {
+      await status.selectOption(col.id);
+      await removeColumn(page, p, col.id);
+    }
+    expect(await refocus(page)).toEqual([200, 200]);
+    await expect(
+      dialog.getByRole('alert').filter({ hasText: new RegExp(field + ' is unavailable', 'i') })
+    ).toBeVisible();
+    await expect(save).toBeDisabled();
+    if (epic) {
+      await expect(dialog).not.toContainText(epic.title);
+      await button(dialog, 'Remove parent').click();
+    } else {
+      await expect(status.locator('option[value="' + col.id + '"]')).toHaveCount(0);
+      await expect(status).toHaveValue('');
+      await status.selectOption(p.options.columns[0].id);
+    }
+    await expect(priority).toHaveValue('highest');
+    await expect(save).toBeEnabled();
+    const updated = page.waitForResponse(
+      (r) => r.request().method() === 'PATCH' && r.url().endsWith('/issues/' + issue.id)
+    );
+    await save.click();
+    expect((await updated).status()).toBe(200);
+    expect(await p.get(issue.number)).toMatchObject({
+      priority: 'highest',
+      parent: null,
+      columnId: p.options.columns[0].id
+    });
+  });
+}
+
+test('deleted cards leave the failed refresh snapshot and Undo brings them back', async ({
+  page
+}) => {
+  const p = await newProject(page.request);
+  const issue = await p.create('First');
+  await page.goto(boardURL(p));
+  await button(page, 'Actions for ' + issue.key).click();
+  await item(page, 'Delete').click();
+  await page.route('**/boards/*/cards', busy);
+  await submitDialog(page, 'Confirm delete');
+  await expect(button(page, 'Undo')).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('refresh');
+  await expect(card(page, issue.key)).toHaveCount(0);
+  await page.unroute('**/boards/*/cards', busy);
+  await button(page, 'Undo').click();
+  await expect(card(page, issue.key)).toBeVisible();
+});
+
+test('a newer board workflow supplies both panel status controls after options fail', async ({
+  page
+}) => {
+  const p = await newProject(page.request);
+  const issue = await p.create('Original');
+  const [removed, destination] = p.options.columns;
+  await page.goto(boardURL(p));
+  await expect(card(page, issue.key)).toBeVisible();
+  await page.route('**/issue-options', busy);
+  await removeColumn(page, p, removed.id, destination.id);
+  expect(await refocus(page)).toEqual([503, 200]);
+  await expect(button(page, 'Options for the To do column')).toHaveCount(0);
+  await card(page, issue.key).click();
+  const dialog = page.getByRole('dialog');
+  await expect(combo(dialog, 'Status')).toHaveValue(destination.id);
+  for (const name of ['Status', 'Move to']) {
+    await expect(combo(dialog, name).locator('option[value="' + removed.id + '"]')).toHaveCount(0);
+  }
+});
+
+for (const group of ['none', 'assignee', 'epic']) {
+  test(
+    'Add issue follows its column on external reorder in ' + group + ' grouping',
+    async ({ page }) => {
+      if (group !== 'none') await page.setViewportSize({ width: 390, height: 844 });
+      const p = await newProject(page.request);
+      await p.create('Example');
+      const [first, ...others] = p.options.columns;
+      await page.goto(boardURL(p) + (group === 'none' ? '' : '?group=' + group));
+      const add = button(page, 'Add issue to ' + first.name);
+      await add.focus();
+      await expect(add).toBeFocused();
+      await write(page.request, 'PUT', p.route + '/columns/order', {
+        expectedWorkflowVersion: 1,
+        columnIds: [...others, first].map((c) => c.id)
+      });
+      expect(await refocus(page)).toEqual([200, 200]);
+      await expect(page.locator('[data-column-header]').last()).toHaveAttribute(
+        'data-column-header',
+        first.id
+      );
+      await expect(add).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(combo(page.getByRole('dialog'), 'Status')).toHaveValue(first.id);
+    }
+  );
+}
