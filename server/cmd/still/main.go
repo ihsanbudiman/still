@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"still/db"
+	"still/internal/auth"
 	"still/internal/cache"
 	"still/internal/files"
 	"still/internal/httpserver"
@@ -70,6 +71,9 @@ func run(ctx context.Context, args []string) error {
 				return fmt.Errorf("migration failed (SQLSTATE %s)", pgErr.Code)
 			}
 			return errors.New("migration failed: check database connectivity and schema compatibility")
+		}
+		if err := auth.VerifyDeploymentKey(ctx, pool); err != nil {
+			return err
 		}
 		log.Print("database schema is up to date")
 		return nil

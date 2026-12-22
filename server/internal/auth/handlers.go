@@ -1,12 +1,11 @@
 package auth
 
 import (
-	"crypto/rand"
-	"encoding/base64"
+	"crypto/cipher"
 	"errors"
 	"net/http"
+	"os"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -17,13 +16,26 @@ import (
 )
 
 type handlers struct {
-	pool   *pgxpool.Pool
-	secure bool
-	limit  loginLimiter
+	pool         *pgxpool.Pool
+	secure       bool
+	limit        loginLimiter
+	key          cipher.AEAD
+	requestLimit loginLimiter
+	factorLimit  loginLimiter
 }
 
 func Register(mux *http.ServeMux, pool *pgxpool.Pool, secure bool) {
-	h := &handlers{pool: pool, secure: secure, limit: loginLimiter{slots: make(chan struct{}, 4)}}
+	h := &handlers{pool: pool, secure: secure, limit: loginLimiter{slots: make(chan struct{}, 4)}, key: totpKey(os.Getenv("STILL_TOTP_KEY"))}
+	mux.HandleFunc("POST /api/v1/auth/challenge", h.challenge)
+	mux.HandleFunc("POST /api/v1/auth/requests", h.requestAccess)
+	mux.HandleFunc("POST /api/v1/auth/invitations/accept", h.accept)
+	mux.HandleFunc("POST /api/v1/auth/password/reset", h.reset)
+	mux.HandleFunc("GET /api/v1/me/security", Require(pool, h.security))
+	mux.HandleFunc("POST /api/v1/me/security/setup", Require(pool, h.setup))
+	mux.HandleFunc("POST /api/v1/me/security/confirm", Require(pool, h.factorAction("totp.enable")))
+	mux.HandleFunc("POST /api/v1/me/security/recovery-codes", Require(pool, h.factorAction("recovery.rotate")))
+	mux.HandleFunc("POST /api/v1/me/security/disable", Require(pool, h.factorAction("totp.disable")))
+	mux.HandleFunc("POST /api/v1/me/password", Require(pool, h.changePassword))
 	mux.HandleFunc("POST /api/v1/auth/login", h.login)
 	mux.HandleFunc("POST /api/v1/auth/logout", Require(pool, h.logout))
 	mux.HandleFunc("GET /api/v1/me", Require(pool, h.me))
@@ -40,50 +52,67 @@ func (h *handlers) login(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, 400, "invalid_request", "Enter an email address and password.")
 		return
 	}
-	if !h.limit.allow(r.RemoteAddr, email, time.Now()) {
-		throttled(w)
-		return
-	}
-	select {
-	case h.limit.slots <- struct{}{}:
-		defer func() { <-h.limit.slots }()
-	default:
-		throttled(w)
-		return
-	}
-
 	ctx := r.Context()
-	var userID, hash string
-	err := h.pool.QueryRow(ctx, `SELECT id, password_hash FROM users WHERE email = $1`, email).Scan(&userID, &hash)
+	var a access.Actor
+	var hash string
+	var version int64
+	err := h.pool.QueryRow(ctx, `SELECT u.id,u.password_hash,m.workspace_id,m.auth_version
+		FROM users u JOIN memberships m ON m.user_id=u.id
+		WHERE u.email=$1 AND m.active AND (SELECT count(*) FROM memberships WHERE user_id=u.id AND active)=1`, email).
+		Scan(&a.UserID, &hash, &a.WorkspaceID, &version)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		failed(w)
 		return
 	}
-	if !verifyPassword(hash, *input.Password) {
+	var valid bool
+	if !h.passwordWork(w, r, "login:"+email, func() { valid = verifyPassword(hash, *input.Password) }) {
+		return
+	}
+	if !valid {
 		invalidLogin(w)
 		return
 	}
 
-	// One workspace per deployment. Fail closed on ambiguous memberships,
-	// inactive users, or a password change during verification.
-	var raw [32]byte
-	rand.Read(raw[:])
-	token := base64.RawURLEncoding.EncodeToString(raw[:])
-	row := h.pool.QueryRow(ctx, `WITH issued AS (
-		INSERT INTO sessions (workspace_id, user_id, token_hash, expires_at)
-		SELECT m.workspace_id, u.id, $3, now() + $4::interval
-		FROM memberships m JOIN users u ON u.id = m.user_id
-		WHERE u.id = $1 AND u.password_hash = $2 AND m.active
-		AND (SELECT count(*) FROM memberships WHERE user_id = u.id AND active) = 1
-		RETURNING workspace_id, user_id
-	)`+profile+` JOIN issued USING (workspace_id, user_id)`, userID, hash, tokenHash(token), lifetime)
-	me, err := readProfile(row)
+	// Do not turn a password verified before a reset or deactivation into
+	// authority afterwards. Only the short issuance phase takes the lock.
+	var token string
+	var me api.Me
+	var challenge api.LoginChallenge
+	err = h.identityTx(ctx, a.WorkspaceID, func(tx pgx.Tx) error {
+		var required, enrolled bool
+		err := tx.QueryRow(ctx, `SELECT w.require_totp,f.user_id IS NOT NULL
+			FROM memberships m JOIN users u ON u.id=m.user_id JOIN workspaces w ON w.id=m.workspace_id
+			LEFT JOIN totp_factors f USING(workspace_id,user_id)
+			WHERE m.workspace_id=$1 AND u.id=$2 AND m.active AND u.password_hash=$3 AND m.auth_version=$4
+			AND u.email=$5 AND (SELECT count(*) FROM memberships WHERE user_id=u.id AND active)=1`,
+			a.WorkspaceID, a.UserID, hash, version, email).Scan(&required, &enrolled)
+		if err != nil {
+			return err
+		}
+		if required || enrolled {
+			challenge, err = h.startChallenge(ctx, tx, a, email, version, !enrolled)
+			return err
+		}
+		token, err = issueSession(ctx, tx, a, false)
+		if err != nil {
+			return err
+		}
+		me, err = readProfile(tx.QueryRow(ctx, profile+profileWhere, a.WorkspaceID, a.UserID))
+		if err != nil {
+			return err
+		}
+		return audit(ctx, tx, a, "login")
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		invalidLogin(w)
 		return
 	}
 	if err != nil {
-		failed(w)
+		identityError(w, err)
+		return
+	}
+	if challenge.Challenge != "" {
+		httpx.JSON(w, http.StatusAccepted, challenge)
 		return
 	}
 	http.SetCookie(w, h.sessionCookie(token, int(lifetime.Seconds())))
@@ -100,29 +129,35 @@ func throttled(w http.ResponseWriter) {
 }
 
 func (h *handlers) logout(w http.ResponseWriter, r *http.Request) {
-	cookie, _ := r.Cookie(CookieName) // authenticated by Require
-	if _, err := h.pool.Exec(r.Context(), `DELETE FROM sessions WHERE token_hash = $1`, tokenHash(cookie.Value)); err != nil {
-		failed(w)
+	ctx := r.Context()
+	err := h.sessionTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE token_hash=$1`, sessionHash(ctx)); err != nil {
+			return err
+		}
+		return audit(ctx, tx, Actor(ctx), "logout")
+	})
+	if err != nil {
+		identityError(w, err)
 		return
 	}
 	http.SetCookie(w, h.sessionCookie("", -1))
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(http.StatusNoContent)
+	noContent(w)
 }
 
-const profile = ` SELECT u.id, u.name, w.id, w.name, m.role,
+const profileWhere = ` WHERE m.workspace_id = $1 AND m.user_id = $2 AND m.active`
+const profile = ` SELECT u.id, u.name, w.id, w.name, m.role,w.timezone,w.week_start,
 	ARRAY(SELECT permission FROM role_permissions WHERE role = m.role ORDER BY permission)
 	FROM memberships m JOIN users u ON u.id = m.user_id JOIN workspaces w ON w.id = m.workspace_id`
 
 func readProfile(row pgx.Row) (api.Me, error) {
 	var me api.Me
-	err := row.Scan(&me.User.Id, &me.User.Name, &me.Workspace.Id, &me.Workspace.Name, &me.Role, &me.Permissions)
+	err := row.Scan(&me.User.Id, &me.User.Name, &me.Workspace.Id, &me.Workspace.Name, &me.Role, &me.Timezone, &me.WeekStart, &me.Permissions)
 	return me, err
 }
 
 func (h *handlers) me(w http.ResponseWriter, r *http.Request) {
 	a := Actor(r.Context())
-	me, err := readProfile(h.pool.QueryRow(r.Context(), profile+` WHERE m.workspace_id = $1 AND m.user_id = $2 AND m.active`, a.WorkspaceID, a.UserID))
+	me, err := readProfile(h.pool.QueryRow(r.Context(), profile+profileWhere, a.WorkspaceID, a.UserID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		unauthorized(w)
 		return

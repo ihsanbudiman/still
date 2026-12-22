@@ -17,6 +17,10 @@ func normalizeEmail(email string) string {
 	return strings.ToLower(strings.TrimSpace(email))
 }
 
+func validPassword(password string) bool {
+	return len(password) <= 1024 && utf8.ValidString(password) && utf8.RuneCountInString(password) >= 12 && strings.TrimSpace(password) != ""
+}
+
 // Bootstrap provisions the only workspace. Do not expose query or connection
 // details to the operator, including on validation or constraint failures.
 func Bootstrap(ctx context.Context, pool *pgxpool.Pool, workspace, name, email, password string) error {
@@ -29,7 +33,7 @@ func Bootstrap(ctx context.Context, pool *pgxpool.Pool, workspace, name, email, 
 	if addr, err := mail.ParseAddress(email); err != nil || addr.Address != email || len(email) > 254 {
 		return errors.New("expected a valid administrator email address")
 	}
-	if !utf8.ValidString(password) || utf8.RuneCountInString(password) < 12 || len(password) > 1024 || strings.TrimSpace(password) == "" {
+	if !validPassword(password) {
 		return errors.New("password must be at least 12 characters and at most 1024 bytes")
 	}
 
