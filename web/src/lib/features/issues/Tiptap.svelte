@@ -81,7 +81,17 @@
         if (!dom.firstChild?.isEqualNode(rendered)) dom.replaceChildren(rendered);
       });
     });
-    return { dom, destroy };
+    return {
+      dom,
+      destroy,
+      // An issue chip in the reader is a native link. Keep ProseMirror
+      // from turning its pointer events into an atom selection.
+      stopEvent: (event) =>
+        !update &&
+        node.type.name === 'issueChip' &&
+        event.target instanceof Element &&
+        !!event.target.closest('a[href]')
+    };
   };
 
   let editError = $state('');

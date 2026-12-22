@@ -287,3 +287,79 @@ test('A denied issue creation from Docs retires private content before recheckin
   await expect(article(page)).toHaveText(secret);
   expect(errors).toEqual([]);
 });
+
+test('Clicking an issue chip in a highlighted passage opens that issue', async ({ page }) => {
+  const p = await newProject(page.request);
+  const issue = await p.create('Linked review');
+  const doc = await createPage(page, p, 'Issue links', 'Review');
+  const path = '/docs/' + doc.id;
+  await write(page.request, 'PUT', path, {
+    title: doc.title,
+    expectedVersion: 1,
+    body: {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Review ' },
+            { type: 'issueChip', attrs: { id: issue.id } }
+          ]
+        }
+      ]
+    }
+  });
+  const comment = await write<IssueComment>(
+    page.request,
+    'POST',
+    path + '/inline-comments',
+    {
+      sourceVersion: 2,
+      start: 0,
+      end: 8,
+      quote: 'Review \uFFFC',
+      prefix: '',
+      suffix: '',
+      body: body('Check this reference')
+    },
+    201
+  );
+  await page.goto(path);
+  const mark = article(page).locator('[data-thread="' + comment.id + '"]');
+  const chip = mark.getByRole('link', { name: issue.key + ' · ' + issue.title });
+  await expect(chip).toBeVisible();
+  await chip.click();
+  await expect(page).toHaveURL('/issue/' + issue.key);
+  await expect(page.getByRole('article', { name: 'Issue' })).toContainText(issue.title);
+});
+
+test('Converting a named link to code cannot silently discard the URL', async ({ page }) => {
+  const p = await newProject(page.request);
+  const doc = await createPage(page, p, 'Design sources', 'Review');
+  const path = '/docs/' + doc.id;
+  const href = 'https://example.test/design';
+  const title = 'Design specification';
+  await write(page.request, 'PUT', path, {
+    title: doc.title,
+    expectedVersion: 1,
+    body: {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [{ type: 'text', text: title, marks: [{ type: 'link', attrs: { href } }] }]
+        }
+      ]
+    }
+  });
+  await page.goto(path);
+  await button(page, 'Edit page').click();
+  const editor = textbox(page, 'Page body');
+  await editor.press('End');
+  await button(page.getByRole('group', { name: 'Text formatting' }).first(), 'Code block').click();
+  await expect(page.getByRole('alert')).toContainText('Move links');
+  await expect(editor.getByRole('link', { name: title })).toHaveAttribute('href', href);
+  await textbox(page, 'Page title').fill('Updated design sources');
+  await button(page, 'Save page').click();
+  await expect(article(page).getByRole('link', { name: title })).toHaveAttribute('href', href);
+});
