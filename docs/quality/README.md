@@ -153,3 +153,7 @@ A subsequent review found three sequences outside the earlier tests. `77d880c` u
 The recheck identified an interval during Retry where the removed column could become actionable again and a loss of switcher focus after broadening scope from the keyboard. `b6686cf` keeps incompatible workflows hidden while fetching and remembers the control across remounts. The tests now pause the response and check the intermediate state, focus and next keyboard action. All 15 targeted Chromium cases passed with clean Svelte and TypeScript checks.
 
 **Gate result** · Independent backend review passed on `87ce8b7`, with no subsequent backend code changes. The frontend reviewer and QA both passed `b6686cf` after inspecting the final correction and the shared Chromium run. The last two corrections have targeted Chromium evidence only. Cross-engine release coverage remains part of M7.
+
+## M4
+
+The [sprint contract](m4.md) records the planner's findings, lifecycle decisions, ownership and verification criteria. The first milestone with real sprint tracking must include every earlier issue mutation path before a sprint can be activated.
