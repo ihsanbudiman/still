@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"still/internal/api"
+	"still/internal/store"
 )
 
 func TestCSVParsingAndLimits(t *testing.T) {
@@ -35,6 +36,19 @@ func TestCSVParsingAndLimits(t *testing.T) {
 	p, err = parseCSV("QA", api.CsvImportInput{Csv: "Key,Summary,Points\n" + strings.Repeat("QA-1,x,-1\n", 150)}, false)
 	if err != nil || p.Errors != 150 || len(p.Diagnostics) != 100 || p.Diagnostics[0].Row != 2 || p.Diagnostics[0].Column != "Points" {
 		t.Fatal("unbounded or inaccurate error reporting")
+	}
+}
+
+func TestCSVDefaultVisibleWithIgnoredColumns(t *testing.T) {
+	raw := "Key,Summary" + strings.Repeat(",Ignored", csvMaxDiagnostics) + "\nQA-1,First" + strings.Repeat(",", csvMaxDiagnostics)
+	p, err := parseCSV("QA", api.CsvImportInput{Csv: raw}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.resolveStatus([]store.Column{{ID: "ready", Name: "Ready", Category: "todo"}}, nil)
+	if p.Errors != 0 || p.Warnings != csvMaxDiagnostics+1 || len(p.Diagnostics) != csvMaxDiagnostics ||
+		!slices.ContainsFunc(p.Diagnostics, func(d api.CsvDiagnostic) bool { return d.Column == "Status" && strings.Contains(d.Message, "Ready") }) {
+		t.Fatal("ignored headers obscured the default status warning")
 	}
 }
 

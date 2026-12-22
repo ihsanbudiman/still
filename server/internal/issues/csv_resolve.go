@@ -3,7 +3,6 @@ package issues
 import (
 	"cmp"
 	"context"
-	"errors"
 	"slices"
 	"strings"
 
@@ -24,9 +23,6 @@ func (p *csvPlan) resolve(ctx context.Context, tx *change.Tx, statuses []api.Csv
 	columns, err := tx.Q.Columns(ctx, tx.ProjectID)
 	if err != nil {
 		return err
-	}
-	if len(columns) == 0 {
-		return errors.New("missing project workflow")
 	}
 	p.resolveStatus(columns, statuses)
 	if err := p.resolveTree(ctx, tx); err != nil {
@@ -71,7 +67,12 @@ func (p *csvPlan) resolve(ctx context.Context, tx *change.Tx, statuses []api.Csv
 
 func (p *csvPlan) resolveStatus(columns []store.Column, supplied []api.CsvStatus) {
 	byID, byName := make(map[string]store.Column), make(map[string]string)
+	var fallback store.Column
 	for _, c := range columns {
+		// Columns are in workflow order, not grouped by category.
+		if fallback.ID == "" && c.Category != "done" {
+			fallback = c
+		}
 		byID[c.ID] = c
 		if _, ok := byName[c.Name]; ok {
 			byName[c.Name] = ""
@@ -87,8 +88,9 @@ func (p *csvPlan) resolveStatus(columns []store.Column, supplied []api.CsvStatus
 		mapped[s.Status] = strings.ToLower(s.ColumnId)
 	}
 	used := make(map[string]bool)
+	warned := false
 	for _, r := range p.rows {
-		c := columns[0]
+		c := fallback
 		if s := r.values["status"]; s != "" {
 			if !validName(s, 100) || !used[s] && len(used) >= csvMaxStatuses {
 				p.invalid(r.line, "status", "Use at most 128 statuses, each up to 100 characters.")
@@ -106,6 +108,11 @@ func (p *csvPlan) resolveStatus(columns []store.Column, supplied []api.CsvStatus
 			if c.ID == "" {
 				p.invalid(r.line, "status", "Map this status to a column in this project.")
 			}
+		} else if c.ID == "" {
+			p.invalid(r.line, "status", "No non-done column is available. Provide a status or add a non-done workflow column.")
+		} else if !warned {
+			p.diagnostic("warning", r.line, "Status", "Missing statuses will default to “"+c.Name+"”, the first non-done workflow column.")
+			warned = true
 		}
 		r.issue.ColumnID = c.ID
 		r.done = c.Category == "done"

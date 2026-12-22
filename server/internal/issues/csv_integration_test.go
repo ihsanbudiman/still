@@ -153,6 +153,109 @@ func TestCSVMappingValidationAndCollisions(t *testing.T) {
 	s.assertWorkflow(t, `SELECT column_id=$1 AND done_at IS NOT NULL FROM issues WHERE number=4`, b.Columns[3].Id)
 }
 
+// Even confirming the exact preview ID of an invalid file must not import it.
+func (s *site) csvReject(t *testing.T, project string, file api.CsvImportInput, message string, status int) {
+	t.Helper()
+	path := "/projects/" + project + "/csv/"
+	p := decode[api.CsvPreview](t, s.request(s.admin, path+"preview", "", file), 200)
+	for _, d := range p.Diagnostics {
+		if p.Errors == 1 && d.Level == "error" && d.Row == 2 && strings.Contains(d.Message, message) {
+			in := api.CsvApplyInput{File: file, ExpectedRevision: p.Revision, PreviewId: p.PreviewId}
+			expect(t, s.request(s.admin, path+"apply", "reject", in), status)
+			return
+		}
+	}
+	t.Fatalf("expected a single row 2 error containing %q, got %+v", message, p.Diagnostics)
+}
+
+func TestCSVDefaultStatusInWorkflowOrder(t *testing.T) {
+	s := csvSite(t)
+	b := s.project(t, "DF", s.admin, api.Workspace)
+	c := b.Columns
+	order := api.OrderColumnsInput{ColumnIds: []string{c[3].Id, c[1].Id, c[0].Id, c[2].Id}, ExpectedWorkflowVersion: 1}
+	expect(t, s.send(s.admin, "PUT", "/projects/DF/columns/order", "order", order), 200)
+	const path = "/projects/DF/csv/"
+	file := csvFile("Key,Summary,Status\nDF-1,First,\nDF-2,Second,  \nDF-3,Finished,Done\nDF-4,Explicit,To do")
+	for _, f := range []api.CsvImportInput{file, csvFile("Key,Summary\nDF-1,First\nDF-2,Second")} {
+		p := decode[api.CsvPreview](t, s.request(s.admin, path+"preview", "", f), 200)
+		if p.Errors != 0 || p.Warnings != 1 || len(p.Diagnostics) != 1 || p.Diagnostics[0].Column != "Status" ||
+			!strings.Contains(p.Diagnostics[0].Message, c[1].Name) || len(p.Sample) < 2 || p.Sample[0].Status != c[1].Name || p.Sample[1].Status != c[1].Name {
+			t.Fatalf("incorrect default or warning: %+v, %+v", p.Sample, p.Diagnostics)
+		}
+	}
+	in := s.csvConfirm(t, "DF", file)
+	if len(in.File.Statuses) != 2 {
+		t.Fatal("inferred status became an explicit mapping")
+	}
+	expect(t, s.request(s.admin, path+"apply", "defaults", in), 200)
+	s.assertWorkflow(t, `SELECT count(*)=4 AND bool_and(CASE number
+		WHEN 3 THEN column_id=$1 AND done_at IS NOT NULL WHEN 4 THEN column_id=$2 AND done_at IS NULL
+		ELSE column_id=$3 AND done_at IS NULL END) FROM issues`, c[3].Id, c[0].Id, c[1].Id)
+
+	// Defensive fallback for a workflow with no eligible column.
+	other := s.project(t, "ND", s.admin, api.Workspace)
+	s.exec(t, `UPDATE columns SET category='done' WHERE project_id=$1`, other.Project.Id)
+	s.csvReject(t, "ND", csvFile("Key,Summary\nND-1,Missing"), "Provide a status", 409)
+	s.counts(t, other.Project.Id, 0, 0)
+	p := decode[api.CsvPreview](t, s.request(s.admin, "/projects/ND/csv/preview", "", csvFile("Key,Summary,Status\nND-1,Finished,Done")), 200)
+	if p.Errors != 0 || p.Warnings != 0 {
+		t.Fatal("explicit status should not need a default", p.Diagnostics)
+	}
+}
+
+func TestCSVCompletedSprintRequiresDone(t *testing.T) {
+	s := csvSite(t)
+	b := s.project(t, "HS", s.admin, api.Workspace)
+	const path = "/projects/HS/csv/"
+	const header = "Key,Summary,Status,Sprint,Sprint State,Sprint Start,Sprint End\n"
+	const finished = "HS-1,Finished,Done,Old,closed,2022-01-01,2022-01-04"
+	// The first row defaults to unfinished; only the later row supplies the sprint state.
+	s.csvReject(t, "HS", csvFile(header+"HS-2,Pending,,Old,,,\n"+finished), "remove the sprint assignment", 409)
+	s.counts(t, b.Project.Id, 0, 0)
+	s.assertWorkflow(t, `SELECT NOT EXISTS(SELECT FROM sprints) AND NOT EXISTS(SELECT FROM audit_log WHERE action='csv.import')`)
+	expect(t, s.request(s.admin, path+"apply", "historical", s.csvConfirm(t, "HS", csvFile(header+finished))), 200)
+
+	// Resolve both the existing sprint and the mapped status, not just the file's literal names.
+	file := csvFile("Key,Summary,Status,Sprint\nHS-2,More,Accepted,old")
+	file.Statuses = []api.CsvStatus{{Status: "Accepted", ColumnId: b.Columns[1].Id}}
+	s.csvReject(t, "HS", file, "done column", 409)
+	s.counts(t, b.Project.Id, 1, 0)
+	file.Statuses[0].ColumnId = b.Columns[3].Id
+	expect(t, s.request(s.admin, path+"apply", "more", s.csvConfirm(t, "HS", file)), 200)
+	card := decode[api.Issue](t, s.request(s.admin, "/projects/HS/issues/2", "", nil), 200)
+	if card.SprintId == nil || card.ColumnId != b.Columns[3].Id || card.DoneAt == nil {
+		t.Fatal("historical issue lost sprint or completion")
+	}
+	batch := decode[api.BatchResult](t, s.send(s.admin, "DELETE", issuePath(card), "delete", fields{}), 200)
+	expect(t, s.request(s.admin, "/delete-batches/"+*batch.BatchId+"/restore", "restore", fields{}), 200)
+	got := s.detail(t, card)
+	if got.SprintId == nil || *got.SprintId != *card.SprintId || got.ColumnId != card.ColumnId || got.DoneAt == nil || !got.DoneAt.Equal(*card.DoneAt) {
+		t.Fatal("restore changed historical sprint membership or completion")
+	}
+	s.assertWorkflow(t, `SELECT (SELECT count(*) FROM sprints)=1 AND NOT EXISTS(SELECT FROM sprint_events)
+		AND NOT EXISTS(SELECT FROM sprint_baseline) AND count(*)=4
+		AND count(*) FILTER (WHERE after_state->>'sprint_name'='Old' AND after_state->>'column_category'='done')=4 FROM issue_history`)
+}
+
+func TestCSVImportedNumberLimitAndExistingParent(t *testing.T) {
+	s := csvSite(t)
+	b := s.project(t, "KN", s.admin, api.Workspace)
+	const path = "/projects/KN/csv/apply"
+	for _, number := range []string{"2147483648", "9007199254740990", "9007199254740992"} {
+		s.csvReject(t, "KN", csvFile("Key,Summary\nKN-"+number+",Too high\nKN-1,Otherwise valid"), "2,147,483,647", 400)
+	}
+	s.counts(t, b.Project.Id, 0, 0)
+	file := csvFile("Key,Summary\nKN-2147483647,At limit")
+	expect(t, s.request(s.admin, path, "limit", s.csvConfirm(t, "KN", file)), 200)
+	parent := s.card(t, b, "Above import limit", 0)
+	if parent.Key != "KN-2147483648" {
+		t.Fatal("incorrect next key", parent.Key)
+	}
+	file = csvFile("Key,Summary,Type,Parent key\nKN-2,Child,Sub-task," + parent.Key)
+	expect(t, s.request(s.admin, path, "child", s.csvConfirm(t, "KN", file)), 200)
+	s.assertWorkflow(t, `SELECT i.parent_id=$1 AND p.next_issue_no=2147483649 FROM issues i JOIN projects p ON p.id=i.project_id WHERE i.number=2`, parent.Id)
+}
+
 func TestCSVAtomicImportAndSprintHistory(t *testing.T) {
 	s := csvSite(t)
 	b := s.project(t, "IM", s.admin, api.Workspace)

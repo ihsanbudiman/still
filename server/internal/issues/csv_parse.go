@@ -27,6 +27,9 @@ const (
 	csvMaxSample      = 5
 	csvMaxStatuses    = 128
 	csvMaxLabels      = 100
+	// Imported keys advance the project allocator. Limit new numbers to the
+	// positive 32-bit range; existing parent keys may be larger.
+	csvMaxImportNumber = 2_147_483_647
 )
 
 // The labels are also the canonical export headings. Jira may repeat Labels
@@ -115,10 +118,12 @@ func (p *csvPlan) diagnostic(level string, row int, column, message string) {
 	}
 	if len(p.Diagnostics) < csvMaxDiagnostics {
 		p.Diagnostics = append(p.Diagnostics, d)
-	} else if level == "error" && p.Errors <= csvMaxDiagnostics {
-		// A wide file with ignored columns must not hide a blocking error.
+	} else if p.Errors <= csvMaxDiagnostics {
+		// Errors take priority. Keep row warnings (such as a default status)
+		// visible even when ignored columns fill the preview.
 		for j := len(p.Diagnostics) - 1; j >= 0; j-- {
-			if p.Diagnostics[j].Level == "warning" {
+			prev := p.Diagnostics[j]
+			if prev.Level == "warning" && (level == "error" || prev.Row == 1 && row > 1) {
 				p.Diagnostics[j] = d
 				break
 			}
@@ -326,8 +331,8 @@ func (p *csvPlan) parseLabels(r *csvItem, cell string) {
 func csvNumber(key, project string) int64 {
 	s, ok := strings.CutPrefix(key, project+"-")
 	n, err := strconv.ParseInt(s, 10, 64)
-	// Issue numbers also travel through JavaScript. Keep the next number safe.
-	if !ok || err != nil || n < 1 || n >= 1<<53-1 || strconv.FormatInt(n, 10) != s {
+	// References must be exactly representable in JavaScript.
+	if !ok || err != nil || n < 1 || n > 1<<53-1 || strconv.FormatInt(n, 10) != s {
 		return 0
 	}
 	return n
@@ -337,8 +342,9 @@ func (p *csvPlan) parseIssue(r *csvItem) {
 	v, i := r.values, &r.issue
 	bad := func(f, msg string) { p.invalid(r.line, f, msg) }
 	i.Number = csvNumber(v["key"], p.key)
-	if i.Number == 0 {
-		bad("key", "Use a key such as "+p.key+"-123 from this project.")
+	if i.Number == 0 || i.Number > csvMaxImportNumber {
+		i.Number = 0
+		bad("key", "Use a key such as "+p.key+"-123 from this project, with a number from 1 to 2,147,483,647.")
 	}
 	if utf8.RuneCountInString(v["id"]) > 128 {
 		bad("id", "Limit the source issue ID to 128 characters.")

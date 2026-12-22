@@ -91,6 +91,13 @@ func (p *csvPlan) resolveSprints(ctx context.Context, tx *change.Tx, zone string
 		}
 		p.sprints[key] = s
 	}
+	// Resolve the entire sprint first: a later row can supply the state,
+	// and an existing sprint can be referenced by name alone.
+	for _, r := range p.rows {
+		if r.issue.ColumnID != "" && !r.done && p.sprints[strings.ToLower(r.values["sprint"])].State == api.SprintCompleted {
+			p.invalid(r.line, "sprint", "Completed sprints only accept finished issues. Set or map the status to a done column, or remove the sprint assignment and its metadata.")
+		}
+	}
 	return nil
 }
 

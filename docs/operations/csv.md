@@ -22,15 +22,15 @@ The story’s estimate is 30 minutes and its point value is explicitly zero. The
 
 | Fields | How to prepare them |
 |---|---|
-| Issue key, Summary | Use the target project key, a hyphen and a positive number. Provide a nonempty summary up to 255 characters. |
+| Issue key, Summary | Use the target project key, a hyphen and a number from 1 through 2,147,483,647. Provide a nonempty summary up to 255 characters. |
 | Issue id, Parent id, Parent key, Epic Link | Use unique in-file IDs or issue keys. Epics are roots. A story, task or bug can belong to an epic. A subtask needs a parent story, task or bug. Parents can appear after children. |
-| Status, Priority, Issue Type | Use supported choices. A blank type defaults to Task. A blank status goes to the first workflow column. |
+| Status, Priority, Issue Type | Use supported choices. A blank type defaults to Task. A blank status uses the first column outside Done. Preview warns about this default and rejects a blank status if every column is Done. |
 | Assignee, Reporter | Use a unique accessible name, email or Still user ID. Reconcile account IDs when crossing systems. |
 | Labels, Fix Version/s | Labels may use repeated columns or semicolon-separated names. Use one release per issue. |
 | Start date, Due date | Use calendar dates in `YYYY-MM-DD` form. |
 | Story Points, Original estimate | Use whole points. Estimates use seconds divisible by 60. Map minute values to **Estimate minutes** instead. Leave unknown values empty. |
 | Sprint, Sprint State | Use a consistent name. A new sprint without state is planned. Only one sprint can be active. Subtasks inherit the parent’s sprint. |
-| Sprint Start, Sprint End, Sprint Timezone | Supply dates for active or completed sprints. Historical completed imports have **No burndown history**. The transfer cannot reconstruct past scope changes or modify a tracked completed sprint. |
+| Sprint Start, Sprint End, Sprint Timezone | Supply dates for active or completed sprints. Only issues in a Done column may enter a completed sprint. Historical completed imports have **No burndown history**. The transfer cannot reconstruct past scope changes or modify a tracked completed sprint. |
 
 ## Export a project, selection or filtered view
 

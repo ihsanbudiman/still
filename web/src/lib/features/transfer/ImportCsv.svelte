@@ -206,9 +206,9 @@
         </div>
         <p>
           Include <strong>Issue key</strong> (e.g. {project.key}-123) and <strong>Summary</strong>.
-          Keys must be new in {project.key}, including among deleted issues. Still never overwrites
-          or renumbers issues. Your file is checked on this Still server. Nothing is imported until
-          you confirm.
+          Use numbers from 1 to 2,147,483,647. Keys must be new in {project.key}, including among
+          deleted issues. Still never overwrites or renumbers issues. Your file is checked on this
+          Still server. Nothing is imported until you confirm.
         </p>
       {/if}
       {#if name}
@@ -239,7 +239,12 @@
             </li>
             <li>
               Use YYYY-MM-DD dates. Include start and end dates for new active or completed sprints.
-              Completed sprints without events have no burndown history.
+              Only Done issues can enter a completed sprint. Completed sprints without events have
+              no burndown history.
+            </li>
+            <li>
+              A blank status uses the first column outside Done. If all columns are Done, specify a
+              status.
             </li>
             <li>
               Separate labels with semicolons. Descriptions are plain text. Unmapped columns are
