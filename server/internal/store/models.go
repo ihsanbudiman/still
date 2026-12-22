@@ -9,20 +9,28 @@ import (
 )
 
 type Board struct {
-	ID        string `json:"id"`
-	ProjectID string `json:"project_id"`
-	Name      string `json:"name"`
-	Kind      string `json:"kind"`
-	IsDefault bool   `json:"is_default"`
+	ID               string      `json:"id"`
+	ProjectID        string      `json:"project_id"`
+	Name             string      `json:"name"`
+	Kind             string      `json:"kind"`
+	IsDefault        bool        `json:"is_default"`
+	Version          int64       `json:"version"`
+	ScopeKind        string      `json:"scope_kind"`
+	ScopeType        pgtype.Text `json:"scope_type"`
+	ScopeEpicID      *string     `json:"scope_epic_id"`
+	ScopeWorkspaceID *string     `json:"scope_workspace_id"`
+	ScopeAssigneeID  *string     `json:"scope_assignee_id"`
+	ScopeLabelID     *string     `json:"scope_label_id"`
 }
 
 type Column struct {
-	ID        string `json:"id"`
-	ProjectID string `json:"project_id"`
-	Name      string `json:"name"`
-	Category  string `json:"category"`
-	Color     string `json:"color"`
-	Position  int32  `json:"position"`
+	ID        string      `json:"id"`
+	ProjectID string      `json:"project_id"`
+	Name      string      `json:"name"`
+	Category  string      `json:"category"`
+	Color     string      `json:"color"`
+	Position  int32       `json:"position"`
+	WipLimit  pgtype.Int4 `json:"wip_limit"`
 }
 
 type IdempotencyKey struct {
@@ -66,13 +74,14 @@ type Issue struct {
 }
 
 type Project struct {
-	ID          string `json:"id"`
-	WorkspaceID string `json:"workspace_id"`
-	Key         string `json:"key"`
-	Name        string `json:"name"`
-	LeadID      string `json:"lead_id"`
-	Color       string `json:"color"`
-	Visibility  string `json:"visibility"`
-	NextIssueNo int64  `json:"next_issue_no"`
-	Revision    int64  `json:"revision"`
+	ID              string `json:"id"`
+	WorkspaceID     string `json:"workspace_id"`
+	Key             string `json:"key"`
+	Name            string `json:"name"`
+	LeadID          string `json:"lead_id"`
+	Color           string `json:"color"`
+	Visibility      string `json:"visibility"`
+	NextIssueNo     int64  `json:"next_issue_no"`
+	Revision        int64  `json:"revision"`
+	WorkflowVersion int64  `json:"workflow_version"`
 }

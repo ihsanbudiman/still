@@ -19,7 +19,7 @@ func (q *Queries) AdvanceRevision(ctx context.Context, id string) error {
 }
 
 const columns = `-- name: Columns :many
-SELECT id, project_id, name, category, color, position FROM columns WHERE project_id = $1 ORDER BY position
+SELECT id, project_id, name, category, color, position, wip_limit FROM columns WHERE project_id = $1 ORDER BY position
 `
 
 func (q *Queries) Columns(ctx context.Context, projectID string) ([]Column, error) {
@@ -38,6 +38,7 @@ func (q *Queries) Columns(ctx context.Context, projectID string) ([]Column, erro
 			&i.Category,
 			&i.Color,
 			&i.Position,
+			&i.WipLimit,
 		); err != nil {
 			return nil, err
 		}
@@ -101,7 +102,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (s
 }
 
 const getBoard = `-- name: GetBoard :one
-SELECT b.id, b.project_id, b.name, b.kind, b.is_default FROM boards b JOIN projects p ON p.id = b.project_id
+SELECT b.id, b.project_id, b.name, b.kind, b.is_default, b.version, b.scope_kind, b.scope_type, b.scope_epic_id, b.scope_workspace_id, b.scope_assignee_id, b.scope_label_id FROM boards b JOIN projects p ON p.id = b.project_id
 WHERE p.workspace_id = $1 AND b.id = $2
 `
 
@@ -119,6 +120,13 @@ func (q *Queries) GetBoard(ctx context.Context, arg GetBoardParams) (Board, erro
 		&i.Name,
 		&i.Kind,
 		&i.IsDefault,
+		&i.Version,
+		&i.ScopeKind,
+		&i.ScopeType,
+		&i.ScopeEpicID,
+		&i.ScopeWorkspaceID,
+		&i.ScopeAssigneeID,
+		&i.ScopeLabelID,
 	)
 	return i, err
 }
@@ -236,7 +244,7 @@ func (q *Queries) ProjectPeople(ctx context.Context, arg ProjectPeopleParams) ([
 }
 
 const visibleProjects = `-- name: VisibleProjects :many
-SELECT p.id, p.workspace_id, p.key, p.name, p.lead_id, p.color, p.visibility, p.next_issue_no, p.revision, u.name AS lead_name, b.id AS default_board_id
+SELECT p.id, p.workspace_id, p.key, p.name, p.lead_id, p.color, p.visibility, p.next_issue_no, p.revision, p.workflow_version, u.name AS lead_name, b.id AS default_board_id
 FROM projects p
 JOIN users u ON u.id = p.lead_id
 JOIN boards b ON b.project_id = p.id AND b.is_default
@@ -279,6 +287,7 @@ func (q *Queries) VisibleProjects(ctx context.Context, arg VisibleProjectsParams
 			&i.Project.Visibility,
 			&i.Project.NextIssueNo,
 			&i.Project.Revision,
+			&i.Project.WorkflowVersion,
 			&i.LeadName,
 			&i.DefaultBoardID,
 		); err != nil {
