@@ -4,6 +4,8 @@ import {
   defaults,
   scalars,
   change,
+  checkEdits,
+  discardLabelEdits,
   editedFields,
   editInput,
   invalidFields,
@@ -132,6 +134,55 @@ describe('issue creation and edits', () => {
     expect(editInput(remote, rebased)).toEqual({
       changes: [{ field: 'assigneeId', expected: 'other', value: null }],
       addLabelIds: [],
+      removeLabelIds: []
+    });
+  });
+  it('keeps unrelated edits while replacing missing proposals, including after a rebase', () => {
+    const options = { columns: [], people: [], labels: [], releases: [] };
+    const epic = ref('epic');
+    const start = change(undefined, initial, {
+      columnId: 'removed',
+      parent: epic,
+      priority: 'high'
+    });
+    const missing = checkEdits(initial, start, options, null);
+    expect(missing.error).toMatch(/status is unavailable/i);
+    expect(missing.fields.parent).toBeNull();
+    expect(start.proposed.parent).toBe(epic);
+    const reverted = change(start, initial, { columnId: initial.columnId });
+    const remote = { ...initial, priority: 'low' as const };
+    const edits = rebase(remote, reverted);
+    expect(checkEdits(remote, edits, options, null).error).toMatch(/parent is unavailable/i);
+    const renamed = { ...epic, title: 'Updated' };
+    expect(checkEdits(remote, edits, options, renamed).fields.parent).toBe(renamed);
+    const cleared = change(edits, remote, { parent: null });
+    expect(checkEdits(remote, cleared, options, null).error).toBe('');
+    expect(editInput(remote, cleared).changes).toEqual([
+      { field: 'priority', expected: 'low', value: 'high' }
+    ]);
+  });
+  it('validates only edited references and lets users discard unavailable label operations', () => {
+    const [a, b, c] = ['a', 'b', 'c'].map((id) => ({ id, name: id, color: '#ffffff' }));
+    const options = { columns: [], people: [], labels: [c], releases: [] };
+    const current = { ...initial, labels: [a], parent: ref('epic') };
+    const start = change(undefined, current, {
+      labels: [b, c],
+      release: { id: 'old', name: 'Retired' },
+      assigneeId: 'removed'
+    });
+    const missing = checkEdits(current, start, options, null);
+    expect(missing.error).toMatch(/assignee/i);
+    expect(missing.fields.parent).toBe(current.parent);
+    expect(missing.fields.release?.name).toBe('Unavailable release');
+    expect(missing.fields.labels[0].name).toBe('Unavailable label');
+    const labels = change(start, current, { assigneeId: null, release: null });
+    const checked = checkEdits(current, labels, options, null);
+    expect(checked.error).toMatch(/labels/i);
+    const kept = discardLabelEdits(labels, checked.missingLabels);
+    expect(checkEdits(current, kept, options, null).error).toBe('');
+    expect(editInput(current, kept)).toEqual({
+      changes: [],
+      addLabelIds: ['c'],
       removeLabelIds: []
     });
   });

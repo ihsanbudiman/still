@@ -23,6 +23,7 @@
   import type { BoardGroup } from './filters';
   import type { Move } from './move';
   import { types } from './options';
+  import { boardOptions } from './configuration';
   import Title from '../issues/Title.svelte';
   import EditFields from '../issues/EditFields.svelte';
   import Activity from '../issues/Activity.svelte';
@@ -75,6 +76,7 @@
     !!parsed && parsed.project === projectKey && projectId === options.project.id
   );
   const updates = useBoardUpdates(projectId);
+  const directory = $derived(boardOptions(board, options));
   const queryKey = [...session.scope, 'issue', projectId, parsed?.number];
   const card = $derived(board.cards.find((item) => item.key === parsed?.key));
   const lookup = createQuery(() => ({
@@ -233,7 +235,8 @@
         <div class="properties">
           <EditFields
             {issue}
-            {options}
+            {board}
+            options={directory}
             writable={writable && !fallback}
             {pending}
             {refresh}
@@ -258,7 +261,7 @@
             <RichDraft {projectId} issueId={issue.id} description={issue} {refresh} {saved} />
             <Children
               {issue}
-              {options}
+              options={directory}
               {openIssue}
               createIssue={writable ? createIssue : undefined}
             />

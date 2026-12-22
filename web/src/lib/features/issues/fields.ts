@@ -2,6 +2,7 @@ import type {
   EditIssueInput,
   FieldChange,
   Issue,
+  IssueOptions,
   IssueRef,
   IssueType,
   Label,
@@ -101,6 +102,51 @@ export function editedFields(current: Fields, edits?: Edits): Fields {
       ...except(current.labels, edits.removeLabels),
       ...except(edits.addLabels, current.labels)
     ]
+  };
+}
+
+// Refresh picker labels without rewriting the proposal or its expected values.
+// Only referenced changes need directory membership: an issue can still have
+// a historical reporter or assignee who is no longer selectable.
+export function checkEdits(
+  current: Fields,
+  edits: Edits | undefined,
+  options: Pick<IssueOptions, 'columns' | 'people' | 'labels' | 'releases'>,
+  parent: IssueRef | null
+) {
+  const fields = editedFields(current, edits);
+  if (!edits) return { fields, error: '', missingLabels: [] };
+  const { proposed, addLabels, removeLabels } = edits;
+  if (proposed.parent) fields.parent = parent;
+  const release = proposed.release && options.releases.find((r) => r.id === proposed.release?.id);
+  if (proposed.release)
+    fields.release = release ?? { id: proposed.release.id, name: 'Unavailable release' };
+  const missingLabels = except([...addLabels, ...removeLabels], options.labels);
+  fields.labels = fields.labels.map((item) =>
+    missingLabels.some((l) => l.id === item.id)
+      ? { id: item.id, name: 'Unavailable label', color: 'transparent' }
+      : item
+  );
+  let error = '';
+  if (proposed.columnId && !options.columns.some((c) => c.id === proposed.columnId))
+    error = 'Status is unavailable. Choose a new status.';
+  else if (proposed.parent && !parent)
+    error = 'Parent is unavailable. Choose a new parent or remove it.';
+  else if (proposed.assigneeId && !options.people.some((p) => p.id === proposed.assigneeId))
+    error = 'Assignee is unavailable. Choose another person or leave unassigned.';
+  else if (proposed.reporterId && !options.people.some((p) => p.id === proposed.reporterId))
+    error = 'Reporter is unavailable. Choose a new reporter.';
+  else if (proposed.release && !release)
+    error = 'Release is unavailable. Choose a new release or None.';
+  else if (missingLabels.length) error = 'Some labels are unavailable.';
+  return { fields, error, missingLabels };
+}
+
+export function discardLabelEdits(edits: Edits, missing: Label[]): Edits {
+  return {
+    ...edits,
+    addLabels: except(edits.addLabels, missing),
+    removeLabels: except(edits.removeLabels, missing)
   };
 }
 

@@ -42,10 +42,8 @@
     ...options.labels,
     ...fields.labels.filter((x) => !options.labels.some((y) => x.id === y.id))
   ]);
-  const releases = $derived(
+  const missingRelease = $derived(
     fields.release && !options.releases.some((x) => x.id === fields.release?.id)
-      ? [...options.releases, fields.release]
-      : options.releases
   );
   const selected = (item: Label) => fields.labels.some((x) => x.id === item.id);
   function toggle(item: Label) {
@@ -85,9 +83,11 @@
       {#if update}
         <select
           aria-label="Status"
-          value={fields.columnId}
+          value={column?.id ?? ''}
+          aria-invalid={!column}
           onchange={(e) => update?.({ columnId: e.currentTarget.value })}
         >
+          {#if !column}<option value="" disabled>Unavailable status</option>{/if}
           {#each options.columns as value (value.id)}<option value={value.id}>
               {value.name}
             </option>{/each}
@@ -98,8 +98,9 @@
   {#each ['Assignee', 'Reporter'] as name}
     {const assignee = $derived(name === 'Assignee')}
     {const id = $derived(assignee ? fields.assigneeId : fields.reporterId)}
+    {const current = $derived(assignee ? issue?.assignee : issue?.reporter)}
     {const person = $derived(
-      options.people.find((x) => x.id === id) ?? (assignee ? issue?.assignee : issue?.reporter)
+      options.people.find((x) => x.id === id) ?? (current?.id === id ? current : null)
     )}
     <div class="row">
       <span>
@@ -209,10 +210,17 @@
           aria-label="Release"
           value={fields.release?.id ?? ''}
           onchange={(e) =>
-            update?.({ release: releases.find((x) => x.id === e.currentTarget.value) ?? null })}
+            update?.({
+              release: options.releases.find((x) => x.id === e.currentTarget.value) ?? null
+            })}
         >
           <option value="">None</option>
-          {#each releases as item (item.id)}<option value={item.id}>{item.name}</option>{/each}
+          {#if missingRelease && fields.release}
+            <option value={fields.release.id} disabled>{fields.release.name}</option>
+          {/if}
+          {#each options.releases as item (item.id)}<option value={item.id}>
+              {item.name}
+            </option>{/each}
         </select>
         <NewOption
           {owner}
