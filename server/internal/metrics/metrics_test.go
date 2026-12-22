@@ -32,7 +32,7 @@ func TestConcurrentRequestsKeepOnlyAggregateTimings(t *testing.T) {
 		if !errors.Is(http.NewResponseController(w).SetWriteDeadline(time.Now()), http.ErrNotSupported) {
 			t.Error("unexpected stream capability")
 		}
-		http.Error(w, "private body", 403)
+		http.Error(w, "private body", http.StatusForbidden)
 	})
 	h := m.Wrap(mux)
 	var wg sync.WaitGroup

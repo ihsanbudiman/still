@@ -20,7 +20,7 @@ import (
 
 const maxFile = 25 << 20
 
-var tooLarge = errors.New("file exceeds 25 MiB")
+var errTooLarge = errors.New("file exceeds 25 MiB")
 
 // metadata is also the logical retry identity. Multipart boundaries and
 // client-specific MIME parameters must not affect an otherwise identical retry.
@@ -35,7 +35,7 @@ func readFile(w http.ResponseWriter, r *http.Request) (metadata, []byte, error) 
 	invalid := change.Invalid("Send one multipart file named file.")
 	const maxRequest = maxFile + 64<<10
 	if r.ContentLength > maxRequest {
-		return metadata{}, nil, tooLarge
+		return metadata{}, nil, errTooLarge
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxRequest)
 	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -65,7 +65,7 @@ func readFile(w http.ResponseWriter, r *http.Request) (metadata, []byte, error) 
 	}
 	_, err = buf.ReadFrom(io.LimitReader(part, maxFile+1))
 	if buf.Len() > maxFile || errors.As(err, new(*http.MaxBytesError)) {
-		return metadata{}, nil, tooLarge
+		return metadata{}, nil, errTooLarge
 	}
 	if err != nil || buf.Len() == 0 {
 		return metadata{}, nil, invalid

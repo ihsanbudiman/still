@@ -60,7 +60,7 @@ func (h handler) upload(w http.ResponseWriter, r *http.Request) {
 	}
 	defer h.release()
 	meta, data, err := readFile(w, r)
-	if errors.Is(err, tooLarge) {
+	if errors.Is(err, errTooLarge) {
 		httpx.Error(w, 413, "file_too_large", "Choose a file no larger than 25 MiB.")
 		return
 	}

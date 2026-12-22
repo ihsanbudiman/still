@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -109,13 +110,8 @@ func csvExportHeader() []string {
 // BOM), whitespace and controls that readers may discard before evaluation.
 func csvProtect(s string) string {
 	trimmed := strings.TrimLeftFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) })
-	for _, r := range trimmed {
-		if strings.ContainsRune("=+-@＝＋－＠", r) {
-			return "'" + s
-		}
-		break
-	}
-	if strings.HasPrefix(s, "'") {
+	first, _ := utf8.DecodeRuneInString(trimmed)
+	if strings.ContainsRune("=+-@＝＋－＠", first) || strings.HasPrefix(s, "'") {
 		return "'" + s
 	}
 	return s

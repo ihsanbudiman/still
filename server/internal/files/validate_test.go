@@ -97,7 +97,7 @@ func TestMultipartByteLimit(t *testing.T) {
 		r := multipartRequest(t, "/", "file.txt", "", data[:n], false)
 		// No Content-Length: the part reader itself must enforce the cap.
 		meta, _, err := readFile(httptest.NewRecorder(), r)
-		if n == maxFile && (err != nil || meta.Size != maxFile) || n > maxFile && !errors.Is(err, tooLarge) {
+		if n == maxFile && (err != nil || meta.Size != maxFile) || n > maxFile && !errors.Is(err, errTooLarge) {
 			t.Fatalf("size %d: %v", n, err)
 		}
 	}

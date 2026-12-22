@@ -177,8 +177,11 @@ func TestBurndownAuthorizationParametersAndCache(t *testing.T) {
 	for _, query := range []string{"?unit=issues", "?from=0001-01-01", "?from=9999-12-31", "?beforeSeq=1", "?beforeSeq=9223372036854775807"} {
 		want := s.request(s.admin, path+query, "", nil)
 		expect(t, want, 200)
-		if read(viewer, query) != want || read(viewer, query) != want {
-			t.Fatal("cache dimensions", query)
+		if read(viewer, query) != want {
+			t.Fatal("cache fill changed report dimensions", query)
+		}
+		if read(viewer, query) != want {
+			t.Fatal("cache hit changed report dimensions", query)
 		}
 	}
 	if len(store.values) != 7 {
