@@ -38,10 +38,14 @@ func Decode(w http.ResponseWriter, r *http.Request, dst any, nullable ...string)
 	}
 	limit := int64(256 << 10)
 	switch dst.(type) {
-	case *api.CreateIssueInput, *api.SaveBodyInput:
-		// A 20k-character M1 description split into one-character paragraphs
-		// can exceed 600 KiB as an editable document.
+	case *api.CreateIssueInput, *api.SaveBodyInput, *api.CreateCommentInput, *api.EditCommentInput:
+		// Short paragraphs can expand a valid 20k description or 10k
+		// comment into hundreds of KiB of Tiptap nodes.
 		limit = 1 << 20
+	case *api.BulkInput:
+		// Each of up to 200 items carries expected and replacement values.
+		// Allow multibyte text and escaped characters alongside label IDs.
+		limit = 2 << 20
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	body = bytes.TrimSpace(body)

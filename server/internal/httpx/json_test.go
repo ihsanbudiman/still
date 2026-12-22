@@ -4,6 +4,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"still/internal/api"
 )
 
 func TestDecode(t *testing.T) {
@@ -59,5 +61,28 @@ func TestDecodeNullable(t *testing.T) {
 	var input struct{ AssigneeID *string }
 	if !Decode(w, r, &input, "assigneeId") || input.AssigneeID != nil {
 		t.Fatal("nullable assignee rejected")
+	}
+}
+
+func TestDecodeEndpointBudgets(t *testing.T) {
+	for _, tc := range []struct {
+		input any
+		limit int
+	}{
+		{&api.EditIssueInput{}, 256 << 10},
+		{&api.CreateIssueInput{}, 1 << 20},
+		{&api.SaveBodyInput{}, 1 << 20},
+		{&api.CreateCommentInput{}, 1 << 20},
+		{&api.EditCommentInput{}, 1 << 20},
+		{&api.BulkInput{}, 2 << 20},
+	} {
+		for _, extra := range []int{0, 1} {
+			body := "{}" + strings.Repeat(" ", tc.limit-2+extra)
+			w := httptest.NewRecorder()
+			r := httptest.NewRequest("POST", "/", strings.NewReader(body))
+			if Decode(w, r, tc.input) != (extra == 0) || (extra == 1 && w.Code != 400) {
+				t.Errorf("unexpected size handling for %T at %d bytes", tc.input, len(body))
+			}
+		}
 	}
 }
