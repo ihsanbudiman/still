@@ -12,7 +12,7 @@ import (
 )
 
 const allocateNumber = `-- name: AllocateNumber :one
-UPDATE projects SET next_issue_no = next_issue_no + 1 WHERE id = $1
+UPDATE projects SET next_issue_no = next_issue_no + 1 WHERE id = $1 AND next_issue_no <= 9007199254740991
 RETURNING (next_issue_no - 1)::bigint AS number
 `
 

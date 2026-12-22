@@ -3,9 +3,12 @@ package issues
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
 
 	"still/internal/api"
 	"still/internal/change"
@@ -174,6 +177,9 @@ func insert(ctx context.Context, tx *change.Tx, i store.Issue, labels []string, 
 		return nil, err
 	}
 	number, err := tx.Q.AllocateNumber(ctx, tx.ProjectID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, change.Conflict("issue_number_limit", "This project has no browser-safe issue numbers left. Create a new project.")
+	}
 	if err != nil {
 		return nil, err
 	}
