@@ -57,7 +57,7 @@ const historyProjection = `SELECT c.id,u.id,u.name,c.created_at,c.source,c.actio
 		'Title',s->>'title','Type',s->>'type','Priority',s->>'priority',
 		'Status',coalesce(s->>'column_name',col.name),'StatusID',s->>'column_id',
 		'Category',coalesce(s->>'column_category',col.category),'Assignee',a.name,'Reporter',r.name,'Release',rel.name,
-		'AssigneeID',a.id::text,'ReporterID',r.id::text,
+		'AssigneeID',a.id::text,'ReporterID',r.id::text,'Sprint',s->>'sprint_name',
 		'Parent',p.key||'-'||par.number,'Start date',s->>'start_date','Due date',s->>'due_date',
 		'Points',s->>'points','Flagged',CASE s->>'flagged' WHEN 'true' THEN 'Yes' WHEN 'false' THEN 'No' END,
 		'LabelSet',s->>'labels',
@@ -94,9 +94,9 @@ func (h handler) history(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return entry, err
 			}
-			fields := []string{"Title", "Type", "Priority", "Status", "Category", "Assignee", "Reporter", "Parent", "Start date", "Due date", "Points", "Release", "Flagged", "Labels", "Description"}
+			fields := []string{"Title", "Type", "Priority", "Status", "Category", "Assignee", "Reporter", "Parent", "Start date", "Due date", "Points", "Release", "Sprint", "Flagged", "Labels", "Description"}
 			if entry.Action == "create" || entry.Action == "duplicate" {
-				fields = fields[:1]
+				fields = []string{"Title", "Sprint"}
 			}
 			for _, field := range fields {
 				before, after := states[0][field], states[1][field]

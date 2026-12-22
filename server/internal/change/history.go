@@ -28,8 +28,8 @@ type snapshot struct {
 	ColumnCategory string          `json:"column_category,omitempty"`
 }
 
-// Record is the single issue-change hook for history and, from M4, sprint
-// events. Large subtree operations send bounded groups, not a round trip per
+// Record is the single issue-change hook for history and sprint events.
+// Large subtree operations send bounded groups, not a round trip per
 // descendant. The caller holds the project lock through this entire change.
 func (t *Tx) Record(ctx context.Context, source, action string, changes ...Transition) error {
 	// A 200-issue edit can exceed PostgreSQL's per-array JSONB size
@@ -37,6 +37,12 @@ func (t *Tx) Record(ctx context.Context, source, action string, changes ...Trans
 	// Bound each statement while retaining the transaction and lock.
 	for group := range slices.Chunk(changes, 16) {
 		if err := t.recordHistory(ctx, source, action, group); err != nil {
+			return err
+		}
+	}
+	// Each transition can emit up to two small events.
+	for group := range slices.Chunk(changes, 64) {
+		if err := t.recordSprintEvents(ctx, source+"."+action, group); err != nil {
 			return err
 		}
 	}
@@ -50,7 +56,7 @@ func (t *Tx) recordHistory(ctx context.Context, source, action string, changes [
 	}
 	events := make([]event, len(changes))
 	for j, c := range changes {
-		if c.After.ProjectID != t.ProjectID || (c.Before != nil && c.Before.ID != c.After.ID) {
+		if c.After.ProjectID != t.ProjectID || (c.Before != nil && (c.Before.ID != c.After.ID || c.Before.ProjectID != t.ProjectID)) {
 			return errors.New("invalid issue history scope")
 		}
 		// Reuse the stored document under the project lock when its version
@@ -76,14 +82,16 @@ func (t *Tx) recordHistory(ctx context.Context, source, action string, changes [
 	tag, err := t.db.Exec(ctx, `INSERT INTO issue_history (workspace_id,project_id,issue_id,actor_id,source,action,
 		issue_key,title,before_state,after_state,created_at)
 		SELECT p.workspace_id,p.id,i.id,$2,$3,$4,p.key||'-'||i.number,i.title,
-			jsonb_build_object('column_name',prior.name,'column_category',prior.category) ||
+			jsonb_build_object('column_name',prior.name,'column_category',prior.category,'sprint_name',old_sprint.name) ||
 				CASE WHEN e.previous ? 'body' THEN e.previous ELSE e.previous || jsonb_build_object('body',i.body) END,
-			e.current_state || jsonb_build_object('body',i.body,'column_name',col.name,'column_category',col.category),
+			e.current_state || jsonb_build_object('body',i.body,'column_name',col.name,'column_category',col.category,'sprint_name',new_sprint.name),
 			statement_timestamp()
 		FROM jsonb_to_recordset($5::jsonb) e(previous jsonb,current_state jsonb)
 		JOIN issues i ON i.id=(e.current_state->>'id')::uuid AND i.body_version=(e.current_state->>'body_version')::bigint
 		JOIN columns col ON col.project_id=i.project_id AND col.id=(e.current_state->>'column_id')::uuid
 		LEFT JOIN columns prior ON prior.project_id=i.project_id AND prior.id=(e.previous->>'column_id')::uuid
+		LEFT JOIN sprints old_sprint ON old_sprint.project_id=i.project_id AND old_sprint.id=(e.previous->>'sprint_id')::uuid
+		LEFT JOIN sprints new_sprint ON new_sprint.project_id=i.project_id AND new_sprint.id=(e.current_state->>'sprint_id')::uuid
 		JOIN projects p ON p.id=i.project_id WHERE p.id=$1`, t.ProjectID, t.Actor.UserID, source, action, events)
 	if err == nil && tag.RowsAffected() != int64(len(changes)) {
 		return errors.New("missing issue history row")

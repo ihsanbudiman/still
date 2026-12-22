@@ -50,7 +50,7 @@ func transitionColumn(ctx context.Context, tx *change.Tx, prior store.Column, de
 		for j, row := range moved {
 			after := *before[row.ID]
 			after.ColumnID, after.PositionVersion = destination, row.PositionVersion
-			after.DoneAt, after.UpdatedAt = row.DoneAt, row.UpdatedAt
+			after.DoneAt, after.UpdatedAt, after.SprintID = row.DoneAt, row.UpdatedAt, row.SprintID
 			events[j] = change.Transition{Before: before[row.ID], After: after, PreviousColumn: &prior}
 		}
 		if err := tx.Record(ctx, "api", action, events...); err != nil {

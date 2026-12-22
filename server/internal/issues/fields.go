@@ -110,6 +110,8 @@ func applyField(i *store.Issue, c api.FieldChange) error {
 		i.ParentID, err = replace(c, i.ParentID, false, change.ValidID)
 	case api.FieldAssigneeId:
 		i.AssigneeID, err = replace(c, i.AssigneeID, false, change.ValidID)
+	case api.FieldSprintId:
+		i.SprintID, err = replace(c, i.SprintID, false, change.ValidID)
 	case api.FieldReleaseId:
 		i.ReleaseID, err = replace(c, i.ReleaseID, false, change.ValidID)
 	case api.FieldPoints:

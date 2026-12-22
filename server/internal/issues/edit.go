@@ -129,10 +129,20 @@ func editIssues(ctx context.Context, tx *change.Tx, items []api.BulkItem, source
 		}
 		before := current[ids[j]]
 		draft := *before
+		var sprintSpecified bool
 		for _, c := range valueOr(in.Changes, nil) {
+			if c.Field == api.FieldSprintId {
+				sprintSpecified = true
+			}
 			if err := applyField(&draft, c); err != nil {
 				return 0, err
 			}
+		}
+		if !boardCard(draft.Type) {
+			if sprintSpecified && (draft.SprintID != nil || !boardCard(before.Type)) {
+				return 0, change.Invalid("Only stories, tasks and bugs have their own sprint.")
+			}
+			draft.SprintID = nil
 		}
 		if err := refs.validateIssue(draft, before); err != nil {
 			return 0, err

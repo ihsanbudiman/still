@@ -11,6 +11,14 @@ import (
 	"still/internal/store"
 )
 
+func validatePosition(version int64, anchor *string, anchorVersion *int64) error {
+	if version < 1 || (anchor == nil) != (anchorVersion == nil) ||
+		(anchor != nil && (!change.ValidID(*anchor) || *anchorVersion < 1)) {
+		return change.Invalid("Provide the current card version and, if placing before a card, its ID and version.")
+	}
+	return nil
+}
+
 func checkMoveView(in api.MoveIssueInput) error {
 	if (in.BoardId == nil) != (in.ExpectedBoardVersion == nil) ||
 		(in.BoardId != nil && (!change.ValidID(*in.BoardId) || *in.ExpectedBoardVersion < 1)) {

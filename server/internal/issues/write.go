@@ -57,7 +57,7 @@ func (h handler) create(w http.ResponseWriter, r *http.Request) {
 	var input api.CreateIssueInput
 	change.Write(w, r, h.pool, change.Mutation{
 		Input: &input, Status: http.StatusCreated, Permission: "issue.write", CheckReplay: checkReplay,
-		Nullable: []string{"assigneeId", "parentId", "releaseId", "startDate", "dueDate", "points", "body.*"},
+		Nullable: []string{"assigneeId", "parentId", "releaseId", "startDate", "dueDate", "points", "sprintId", "body.*"},
 		Resolve:  projects.ResolveByKey(r.PathValue("key")),
 		Apply:    func(ctx context.Context, tx *change.Tx) (any, error) { return create(ctx, tx, input) },
 	})
@@ -78,7 +78,7 @@ func create(ctx context.Context, tx *change.Tx, in api.CreateIssueInput) (any, e
 	i := store.Issue{
 		Title: strings.TrimSpace(in.Title), Type: string(valueOr(in.Type, api.Task)), Priority: string(valueOr(in.Priority, api.Medium)),
 		ColumnID: in.ColumnId, AssigneeID: in.AssigneeId, ReporterID: valueOr(in.ReporterId, tx.Actor.UserID),
-		ParentID: in.ParentId, ReleaseID: in.ReleaseId, Flagged: valueOr(in.Flagged, false),
+		ParentID: in.ParentId, ReleaseID: in.ReleaseId, SprintID: in.SprintId, Flagged: valueOr(in.Flagged, false),
 	}
 	var err error
 	if i.StartDate, err = date(in.StartDate); err != nil {
@@ -147,6 +147,21 @@ func insert(ctx context.Context, tx *change.Tx, i store.Issue, labels []string, 
 	if err := refs.check(ctx, tx); err != nil {
 		return nil, err
 	}
+	if i.SprintID != nil {
+		states, err := loadPlanningStates(ctx, tx, i.SprintID)
+		if err != nil {
+			return nil, err
+		}
+		if action == "duplicate" && states.get(i.SprintID) == api.SprintCompleted {
+			i.SprintID = nil
+		}
+		if err := states.assignable(i.SprintID); err != nil {
+			return nil, err
+		}
+		if !boardCard(i.Type) {
+			return nil, change.Invalid("Only stories, tasks and bugs have their own sprint.")
+		}
+	}
 	done, err := destination(ctx, tx, i.ColumnID)
 	if err != nil {
 		return nil, err
@@ -163,7 +178,7 @@ func insert(ctx context.Context, tx *change.Tx, i store.Issue, labels []string, 
 		WorkspaceID: tx.Actor.WorkspaceID, ProjectID: tx.ProjectID, Number: number, Rank: rank, Done: done,
 		Title: i.Title, Description: i.Description, Body: i.Body, Type: i.Type, Priority: i.Priority, ColumnID: i.ColumnID,
 		AssigneeID: i.AssigneeID, ReporterID: i.ReporterID, ParentID: i.ParentID, ReleaseID: i.ReleaseID,
-		Points: i.Points, StartDate: i.StartDate, DueDate: i.DueDate, Flagged: i.Flagged,
+		Points: i.Points, StartDate: i.StartDate, DueDate: i.DueDate, Flagged: i.Flagged, SprintID: i.SprintID,
 	})
 	if err != nil {
 		return nil, err
@@ -237,9 +252,8 @@ func (h handler) move(w http.ResponseWriter, r *http.Request) {
 }
 
 func move(ctx context.Context, tx *change.Tx, id string, in api.MoveIssueInput) (any, error) {
-	if in.ExpectedPositionVersion < 1 || (in.BeforeId == nil) != (in.BeforePositionVersion == nil) ||
-		(in.BeforeId != nil && (!change.ValidID(*in.BeforeId) || *in.BeforePositionVersion < 1)) {
-		return nil, change.Invalid("Provide the current card version and, if placing before a card, its ID and version.")
+	if err := validatePosition(in.ExpectedPositionVersion, in.BeforeId, in.BeforePositionVersion); err != nil {
+		return nil, err
 	}
 	if err := checkMoveView(in); err != nil {
 		return nil, err
@@ -310,47 +324,71 @@ func checkPlacement(ctx context.Context, tx *change.Tx, event change.Transition,
 	return &anchor, checkBoardMembership(ctx, tx, in, before.ID, anchor.ID)
 }
 
-// Scalar status changes and drag/drop must agree about order, version and
-// completion. Entering or leaving the board invalidates placements without
-// changing the project-wide rank or completion time.
+func updateParams(i store.Issue) store.UpdateIssueParams {
+	return store.UpdateIssueParams{
+		ProjectID: i.ProjectID, ID: i.ID, Title: i.Title, Type: i.Type, Priority: i.Priority, ColumnID: i.ColumnID,
+		AssigneeID: i.AssigneeID, ReporterID: i.ReporterID, ParentID: i.ParentID, ReleaseID: i.ReleaseID,
+		Points: i.Points, StartDate: i.StartDate, DueDate: i.DueDate, Flagged: i.Flagged, SprintID: i.SprintID,
+	}
+}
+
+// Scalar assignment preserves rank, even alongside a status change. A board
+// placement or ordinary status change still moves the card in global order.
 func save(ctx context.Context, tx *change.Tx, events []change.Transition, move *api.MoveIssueInput) error {
 	params := make([]store.UpdateIssueParams, len(events))
+	var sprintIDs []*string
+	var done map[string]bool
 	moves := 0
 	for j, event := range events {
-		i := event.After
-		moving := move != nil || !strings.EqualFold(event.Before.ColumnID, i.ColumnID)
-		if moving {
-			moves++
+		before, i := event.Before, event.After
+		p := updateParams(i)
+		p.EligibilityChanged = boardCard(before.Type) != boardCard(i.Type)
+		assigning := !sameID(before.SprintID, i.SprintID)
+		changingColumn := !strings.EqualFold(before.ColumnID, i.ColumnID)
+		if changingColumn || assigning {
+			sprintIDs = append(sprintIDs, i.SprintID)
 		}
-		params[j] = store.UpdateIssueParams{
-			ProjectID: tx.ProjectID, ID: i.ID, Title: i.Title, Type: i.Type, Priority: i.Priority, ColumnID: i.ColumnID,
-			AssigneeID: i.AssigneeID, ReporterID: i.ReporterID, ParentID: i.ParentID, ReleaseID: i.ReleaseID,
-			Points: i.Points, StartDate: i.StartDate, DueDate: i.DueDate, Flagged: i.Flagged, Moving: moving,
-			EligibilityChanged: boardCard(event.Before.Type) != boardCard(i.Type),
-		}
-	}
-	if moves > 0 {
-		columns, err := tx.Q.Columns(ctx, tx.ProjectID)
-		if err != nil {
-			return err
-		}
-		done := make(map[string]bool, len(columns))
-		for _, c := range columns {
-			done[c.ID] = c.Category == string(api.Done)
-		}
-		for j, p := range params {
-			if !p.Moving {
-				continue
-			}
-			if !change.ValidID(p.ColumnID) {
+		if changingColumn {
+			if !change.ValidID(i.ColumnID) {
 				return change.Invalid("Choose a valid column.")
 			}
-			complete, ok := done[strings.ToLower(p.ColumnID)]
+			if done == nil {
+				columns, err := tx.Q.Columns(ctx, tx.ProjectID)
+				if err != nil {
+					return err
+				}
+				done = make(map[string]bool, len(columns))
+				for _, c := range columns {
+					done[c.ID] = c.Category == string(api.Done)
+				}
+			}
+			var ok bool
+			p.Done, ok = done[strings.ToLower(i.ColumnID)]
 			if !ok {
 				return missingMoveDestination(ctx, tx, move)
 			}
-			params[j].Done = complete
 		}
+		p.Moving = move != nil || changingColumn && !assigning
+		if p.Moving {
+			moves++
+		}
+		params[j] = p
+	}
+	states, err := loadPlanningStates(ctx, tx, sprintIDs...)
+	if err != nil {
+		return err
+	}
+	for j, p := range params {
+		before := events[j].Before
+		if !sameID(before.SprintID, p.SprintID) {
+			if err := states.assignable(p.SprintID); err != nil {
+				return err
+			}
+		} else if !strings.EqualFold(before.ColumnID, p.ColumnID) && !p.Done && states.get(p.SprintID) == api.SprintCompleted {
+			params[j].SprintID = nil
+		}
+	}
+	if moves > 0 {
 		// Scope every destination before evaluating board preconditions.
 		var anchor *store.Issue
 		if move != nil {
@@ -371,6 +409,10 @@ func save(ctx context.Context, tx *change.Tx, events []change.Transition, move *
 			}
 		}
 	}
+	return updateIssues(ctx, tx, params, events)
+}
+
+func updateIssues(ctx context.Context, tx *change.Tx, params []store.UpdateIssueParams, events []change.Transition) error {
 	// sqlc sends all conditional updates in one pgx batch. Use RETURNING
 	// values rather than draft values for each immutable history snapshot.
 	var failure error
