@@ -1,4 +1,4 @@
-.PHONY: up down logs generate check test browsers e2e bootstrap test-scale
+.PHONY: up down logs generate check test browsers e2e bootstrap test-scale test-cache
 
 # Only the isolated integration runner can supply a database for tests.
 unexport STILL_TEST_DATABASE_URL
@@ -26,6 +26,9 @@ browsers:
 
 e2e:
 	sh ci/verify-stack.sh
+
+test-cache:
+	sh ci/verify-stack.sh --cache
 
 test-scale:
 	STILL_RUN_LOAD_TESTS=1 sh ci/test-go.sh -race=false -v -run '^TestLarge(IssueView|DocumentHistory)$$' ./internal/issues

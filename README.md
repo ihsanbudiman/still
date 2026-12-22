@@ -59,6 +59,8 @@ STILL_BROWSER=firefox STILL_DOCKER_BROWSER=1 make e2e
 
 The Docker browser option runs a pinned, non-root Playwright image sharing the test app’s loopback network. It needs the web dependencies installed and does not require host browser downloads. Browser reports and traces contain only disposable data but may include test credentials. Keep them private.
 
+Run `make test-cache` for the disposable Valkey check. It warms project configuration and both burndown units, verifies revision changes, stops the test cache, compares PostgreSQL responses and checks for hits after recovery.
+
 For the optional [10,000-issue workload](docs/quality/README.md#m2-performance-baseline), run `make test-scale`. It prepares disposable PostgreSQL and browser fixtures, prints local API percentiles, and verifies that a card beyond the initial rendered set is searchable.
 
 Run [the CI script](ci/check.sh) on a clean checkout with those toolchains and a Docker daemon.
