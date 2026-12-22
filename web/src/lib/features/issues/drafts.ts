@@ -22,12 +22,13 @@ export function draftFor<T>(scope: readonly string[], projectId: string, ...part
   const id = JSON.stringify([...scope, projectId, ...parts]);
   const store = entries;
   const read = () => store.get(id) as Entry<T> | undefined;
+  const locked = () => store !== entries || !!read()?.pending;
   return {
     get value() {
       return read()?.value;
     },
     set value(value: T | undefined) {
-      store.set(id, { ...read(), value });
+      if (!locked()) store.set(id, { ...read(), value });
     },
     retrying(input: object) {
       const entry = read();
@@ -44,24 +45,29 @@ export function draftFor<T>(scope: readonly string[], projectId: string, ...part
       return error instanceof ApiError && error.status === 409;
     },
     reset() {
-      store.delete(id);
+      if (!locked()) store.delete(id);
     },
     reapply(value: T) {
-      store.set(id, { value });
+      if (!locked()) store.set(id, { value });
     },
     async submit<R>(input: object, write: (key: string) => Promise<R>): Promise<R | undefined> {
+      if (locked()) return;
       const entry = read();
-      if (entry?.pending) return;
       const request = JSON.stringify(input);
       const attempt =
         entry?.attempt?.request === request ? entry.attempt : { request, key: newRetryKey() };
-      store.set(id, { value: entry?.value, pending: true, attempt });
+      // A GET can expose a new version before this write returns. Retain
+      // ownership of the shared entry through navigation and refetches.
+      const submission = { value: entry?.value, pending: true, attempt };
+      store.set(id, submission);
+      const ownsDraft = () => store === entries && read() === submission;
       try {
         const result = await write(attempt.key);
+        if (!ownsDraft()) return;
         store.delete(id);
-        if (store === entries) return result;
+        return result;
       } catch (error) {
-        if (store === entries)
+        if (ownsDraft())
           store.set(id, {
             value: entry?.value,
             error,

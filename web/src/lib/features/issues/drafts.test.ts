@@ -76,4 +76,46 @@ describe('issue drafts', () => {
     expect(await request).toBeUndefined();
     expect(next.value?.expectedBodyVersion).toBe(8);
   });
+
+  it.each(['success', 'conflict'])(
+    'locks the shared entry through a delayed %s',
+    async (outcome) => {
+      const first = draft();
+      first.value = body;
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const request = first.submit(body, async () => {
+        await gate;
+        if (outcome === 'conflict')
+          throw new ApiError(409, { code: 'stale_body', message: 'Changed' });
+        return 'saved';
+      });
+      const other = draft();
+      const revised = { body: plain('A newer draft'), expectedBodyVersion: 5 };
+      other.reapply(revised);
+      other.reset();
+      other.value = revised;
+      expect(other.pending).toBe(true);
+      expect(other.value).toBe(body);
+      expect(await other.submit(revised, async () => 'second write')).toBeUndefined();
+      release();
+      expect(await request).toBe(outcome === 'success' ? 'saved' : undefined);
+      expect(other.pending).toBe(false);
+      expect(other.conflict).toBe(outcome === 'conflict');
+      expect(other.value).toBe(outcome === 'success' ? undefined : body);
+      other.reapply(revised);
+      expect(first.value).toBe(revised);
+    }
+  );
+  it('does not let an obsolete editor submit or mutate after a session reset', async () => {
+    const old = draft();
+    clearIssueDrafts();
+    const current = draft();
+    current.value = body;
+    old.value = body;
+    old.reapply(body);
+    expect(await old.submit(body, async () => 'unexpected write')).toBeUndefined();
+    expect(old.value).toBeUndefined();
+    expect(current.value).toBe(body);
+  });
 });

@@ -132,6 +132,7 @@
       Use at most {limit.toLocaleString()} characters.
     </p>{/if}
   <Conflict
+    pending={draft.pending}
     {refresh}
     {changed}
     error={draft.error}

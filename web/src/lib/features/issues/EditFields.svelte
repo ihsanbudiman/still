@@ -86,6 +86,7 @@
     {#if draft.value}
       {#if error}<p role="alert" class="text-destructive py-1">{error}</p>{/if}
       <Conflict
+        pending={busy || creating}
         {refresh}
         {changed}
         error={draft.error}

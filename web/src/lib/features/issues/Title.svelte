@@ -64,6 +64,7 @@
       class="w-full border rounded-md p-1 text-lg font-semibold"
     />
     <Conflict
+      pending={draft.pending}
       {refresh}
       {changed}
       error={draft.error}

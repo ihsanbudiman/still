@@ -3,6 +3,7 @@
   import { Button } from '$lib/components/ui/button';
   import { failure } from '$lib/state/requests';
   let {
+    pending,
     error,
     conflict,
     refresh,
@@ -10,6 +11,7 @@
     reapply,
     children
   }: {
+    pending: boolean;
     error: unknown;
     conflict: boolean;
     refresh: () => Promise<void>;
@@ -20,7 +22,7 @@
   let updating = $state(false);
 </script>
 
-{#if error || changed}
+{#if !pending && (error || changed)}
   <div class="my-2 rounded-lg border p-2">
     <p role="alert">{error ? failure(error) : 'This changed while you were editing.'}</p>
     {#if conflict || changed}

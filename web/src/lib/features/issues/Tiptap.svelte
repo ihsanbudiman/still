@@ -106,7 +106,7 @@
     ['horizontalRule', 'Divider', Minus, (e: Editor) => e.chain().focus().setHorizontalRule().run()]
   ] as const;
   function applyLink() {
-    if (!editor || !link || !safeLink(link)) return;
+    if (disabled || !editor || !link || !safeLink(link)) return;
     const chain = editor.chain().focus().extendMarkRange('link');
     if (editor.state.selection.empty && !editor.isActive('link')) {
       chain
@@ -166,13 +166,18 @@
         }
       },
       onTransaction: ({ editor }) => {
-        active = actions
-          .filter(([name]) =>
-            name === 'h2' || name === 'h3'
-              ? editor.isActive('heading', { level: Number(name[1]) })
-              : editor.isActive(name)
-          )
-          .map(([name]) => name);
+        // setContent can dispatch while Svelte is reconciling an editor.
+        // Publish toolbar state after the current document update settles.
+        queueMicrotask(() => {
+          if (editor.isDestroyed) return;
+          active = actions
+            .filter(([name]) =>
+              name === 'h2' || name === 'h3'
+                ? editor.isActive('heading', { level: Number(name[1]) })
+                : editor.isActive(name)
+            )
+            .map(([name]) => name);
+        });
       },
       onUpdate: ({ editor }) => {
         lastBody = editor.getJSON();
