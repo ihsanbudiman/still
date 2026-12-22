@@ -212,7 +212,8 @@ test('root and direct project links land on Board with browser navigation intact
   }
   await page.getByRole('tab', { name: 'Burndown' }).click();
   await expect(page).toHaveURL(/\/burndown$/);
-  await page.reload();
+  // Use the browser's reload so the history under test is left intact.
+  await Promise.all([page.waitForEvent('load'), page.evaluate(() => location.reload())]);
   await expect(page.getByRole('tab', { name: 'Burndown' })).toHaveAttribute(
     'aria-selected',
     'true'
@@ -375,4 +376,22 @@ test('short viewports allow keyboard scrolling in the issue panel and shortcuts'
     await page.keyboard.press('Escape');
     await expect(dialog).not.toBeVisible();
   }
+});
+
+test('a previously opened drawer stays dismissed across desktop and mobile resizes', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openBoard(page);
+  await page.getByRole('button', { name: 'Toggle sidebar' }).click();
+  await expect(page.getByRole('dialog', { name: 'Navigation' })).toBeVisible();
+  await page.setViewportSize({ width: 1024, height: 844 });
+  await expect(page.getByRole('dialog', { name: 'Navigation' })).not.toBeVisible();
+  await page.locator('[data-issue-key="WR-11"]').click();
+  const panel = page.getByRole('dialog', { name: /Stock goes negative/ });
+  await expect(panel).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(panel).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await expect(page.getByRole('dialog', { name: 'Navigation' })).toHaveCount(0);
 });

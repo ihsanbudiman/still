@@ -23,6 +23,10 @@
   let collapsed = $state(false);
   let drawer = $state(false);
   const expanded = $derived(mobile.current ? drawer : !collapsed);
+
+  $effect(() => {
+    if (!mobile.current) drawer = false;
+  });
   let showEpic = $state(true);
   let input = $state<HTMLInputElement>();
   let overlay = $state<'search' | 'create' | 'shortcuts'>();
