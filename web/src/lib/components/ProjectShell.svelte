@@ -1,7 +1,7 @@
 <script lang="ts">
   import { goto, pushState, replaceState } from '$app/navigation';
   import { page } from '$app/state';
-  import { onDestroy, untrack, type Snippet } from 'svelte';
+  import { onDestroy, tick, untrack, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import * as Dialog from './ui/dialog';
   import { Button } from './ui/button';
@@ -208,13 +208,14 @@
       openIssue(issue.key);
       return;
     }
-    if (
-      view !== 'board' ||
-      !filterIssues(board, filters, userId).some((card) => card.id === issue.id)
-    ) {
-      if (view === 'board') createdKey = issue.key;
-      else openIssue(issue.key);
+    if (view !== 'board') {
+      openIssue(issue.key);
+      return;
     }
+    // A matching card may be beyond the expanded portion of its column.
+    await tick();
+    if (active && !document.querySelector('[data-issue-key="' + CSS.escape(issue.key) + '"]'))
+      createdKey = issue.key;
   }
   function keyboard(event: KeyboardEvent) {
     if (
@@ -251,11 +252,8 @@
       );
       const index = cards.findIndex((card) => card === document.activeElement);
       const next = cards[Math.max(0, Math.min(cards.length - 1, index + (key === 'j' ? 1 : -1)))];
-      if (next === document.activeElement) {
-        next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      } else {
-        next?.focus({ preventScroll: true });
-      }
+      next?.focus({ preventScroll: true });
+      next?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     } else return;
     event.preventDefault();
   }
