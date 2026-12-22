@@ -64,7 +64,7 @@ export async function textSelection(page: Page, quote: string) {
   await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe(quote);
 }
 
-export async function loseFirstReceipt(page: Page, path: string) {
+export async function loseFirstReceipt(page: Page, path: string, status = 201) {
   const keys: string[] = [];
   const endpoint = '/api/v1' + path;
   // WebKit's intercepted request body omits disk-backed multipart files.
@@ -89,7 +89,7 @@ export async function loseFirstReceipt(page: Page, path: string) {
   }, endpoint);
   return {
     async committed() {
-      expect((await receipt).status()).toBe(201);
+      expect((await receipt).status()).toBe(status);
       await expect(page.getByRole('alert').first()).toBeVisible();
     },
     check() {
