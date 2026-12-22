@@ -1,7 +1,7 @@
 # Still — implementation plan and tracker
 
-**Status:** Planning reviewed; implementation has not started.  
-**Next step:** Resolve the three design blockers below before starting M0/M1.  
+**Status** · Release 1 in progress. See the [quality record](docs/quality/README.md).  
+**Release scope** · M0–M7, offline CSV included. External integrations are deferred.  
 **Product reference:** [Interactive Still mockup](mockups/list-view.html). Warung POS is a fictional project inside Still, not the application to build.
 
 - [Milestones and acceptance tests](#milestones-and-acceptance-tests)
@@ -17,7 +17,7 @@ Use the milestone table for status and the checkboxes for work. Assign an owner 
 
 | ID | Deliverable | Depends on | Status | Owner / evidence |
 |---|---|---|---|---|
-| M0 | Foundation and design system | Design gates | Not started | — |
+| M0 | Foundation and design system | Design gates | In progress | [M0](docs/quality/README.md#m0) |
 | M1 | Sign in, create a project and move a card | M0 | Not started | — |
 | M2 | Issues, All issues and My work | M1 | Not started | — |
 | M3 | Boards and workflows | M2 | Not started | — |
@@ -25,16 +25,31 @@ Use the milestone table for status and the checkboxes for work. Assign an owner 
 | M5 | Burndown and Timeline | M4 | Not started | — |
 | M6 | Collaboration, Docs and Inbox | M2; can run alongside M3–M5 | Not started | — |
 | M7 | Administration, CSV and release readiness | M5, M6 | Not started | — |
-| M8 | GitHub integration | M7 | Not started | — |
-| M9 | Jira Cloud and Confluence transfers | M7; independent of M8 | Not started | — |
+| M8 | GitHub integration | M7 | Deferred | D7 |
+| M9 | Jira Cloud and Confluence transfers | M7; independent of M8 | Deferred | D7 |
 
 ## Design gates
 
-Neon's verdict on the original plan was **revise before implementation**. The proposed corrections are incorporated below. Planning a correction does not mean it has been approved, built or tested.
+Neon's verdict on the original plan was **revise before implementation**. The proposed corrections are incorporated below. The design decisions below apply to this implementation. The review checklist requires separate test evidence.
 
-- [ ] **P0-1 — Access:** Decide workspace scope, project visibility and lead privileges (D3, D6). Write down expected permissions for each role, including project denial, imports, moderation and attachments.
-- [ ] **P0-2 — Dependencies:** Confirm M0 uses static fixtures only, M1 provisions access tables before protected endpoints, and M4 connects every earlier write path to sprint history before activating sprints.
-- [ ] **P0-3 — Retries and moves:** Agree on the mutation contract, retry key scope, project-wide rank and stale-anchor behavior. Include dropped-response and concurrent-move tests in M1.
+- [x] **P0-1 — Access:** Decide workspace scope, project visibility and lead privileges (D3, D6). Write down expected permissions for each role, including project denial, imports, moderation and attachments.
+- [x] **P0-2 — Dependencies:** Confirm M0 uses static fixtures only, M1 provisions access tables before protected endpoints, and M4 connects every earlier write path to sprint history before activating sprints.
+- [x] **P0-3 — Retries and moves:** Agree on the mutation contract, retry key scope, project-wide rank and stale-anchor behavior. Include dropped-response and concurrent-move tests in M1.
+
+### Access rules for Release 1
+
+Check active membership and project visibility before every action. Workspace-visible projects are visible to active workspace members. Private projects require an explicit grant for every role, including administrators. Grant the creator and assigned lead access at creation. The lead designation adds no capabilities. Return 401 for unauthenticated access, 404 for hidden and cross-workspace objects, and 403 for disallowed actions on visible resources.
+
+| Capability on accessible resources | Admin | Member | Viewer |
+|---|---|---|---|
+| Read, download authorized files, comment, react, watch, manage own inbox | Yes | Yes | Yes |
+| Edit or remove own comments | Yes | Yes | Yes |
+| Create, edit, move, delete and restore issues, manage taxonomy, log own time | Yes | Yes | No |
+| Upload, link, edit Docs, manage sprints and export CSV | Yes | Yes | No |
+| Manage boards, columns, project creation, access, settings and CSV import | Yes | No | No |
+| Moderate others, administer workspace, people and sign-in policies | Yes | No | No |
+
+Workspace administration is workspace-scoped. Project moderation and configuration still require project access. Use a single workspace per deployment. Check every referenced object, including links, search results, private files, and idempotent responses. See [write ordering](#writes-ordering-and-retries) for the agreed transaction sequence.
 
 ## Product scope
 
@@ -127,19 +142,19 @@ Neon's verdict on the original plan was **revise before implementation**. The pr
 
 ## Open decisions
 
-These are **recommendations, not approvals**. Replace `Open` with the decision and date when confirmed.
+Implementation defaults chosen on 22 December 2026 for autonomous delivery. D5 storage and D7 external integrations follow the user’s explicit scope. Other defaults can be revised.
 
 | ID | Decision | Recommended starting point | Needed by | Resolution |
 |---|---|---|---|---|
-| D1 | My work sprint scope and badge | Default unfiltered board of the current/last project, `sprint=all`, including backlog. Count only matching board cards, excluding epics and sub-tasks. The mockup currently keeps the selected sprint and counts more than it shows. | M2; retest M4 | Open |
-| D2 | Independent sprint assignments | Epics have none; sub-tasks inherit the parent's sprint. Neither contributes directly to reports. | M2 | Open |
-| D3 | Project visibility and lead authority | Support workspace-visible and private projects. Use a single lead assignment. Do not silently grant delete or settings rights beyond the role policy. | Before M1 | Open |
-| D4 | New labels and releases | Provide a permission-checked Create action in the picker. | M2 | Open |
-| D5 | Hosting, blob storage and email | One container host, S3-compatible storage and SMTP. Confirm upload limit; 25 MB is proposed. | M6 | Open |
-| D6 | Workspace model | One workspace per deployment initially. Bind sessions to a workspace and scope all lookups now. No workspace switcher in Release 1. | Before M1 | Open |
-| D7 | Release boundary | Defer live GitHub, Jira Cloud and Confluence integrations to Release 2. Keep CSV in Release 1. | Before release planning | Open |
-| D8 | CSV key collisions | Reject duplicates during preview; do not overwrite or silently renumber existing issues. | M7 | Open |
-| D9 | Completed cards on flow boards | Preserve existing visibility unless a retention window is approved. Opus proposed the most recent 14 days. | M3 | Open |
+| D1 | My work sprint scope and badge | Default unfiltered board of the current/last project, `sprint=all`, including backlog. Count only matching board cards, excluding epics and sub-tasks. The mockup currently keeps the selected sprint and counts more than it shows. | M2; retest M4 | Use the matching card count and include backlog across all sprints on the default board. |
+| D2 | Independent sprint assignments | Epics have none; sub-tasks inherit the parent's sprint. Neither contributes directly to reports. | M2 | Inherit the parent sprint. Count only stories, tasks and bugs. |
+| D3 | Project visibility and lead authority | Support workspace-visible and private projects. Use a single lead assignment. Do not silently grant delete or settings rights beyond the role policy. | Before M1 | Use the role matrix above and explicit private grants. |
+| D4 | New labels and releases | Provide a permission-checked Create action in the picker. | M2 | Allow admins and members to create from the picker. |
+| D5 | Hosting, blob storage and email | One container host, S3-compatible storage and SMTP. Confirm upload limit; 25 MB is proposed. | M6 | Docker Compose, private RustFS, 25 MiB per file, local invitation and reset flows. External email deferred. |
+| D6 | Workspace model | One workspace per deployment initially. Bind sessions to a workspace and scope all lookups now. No workspace switcher in Release 1. | Before M1 | One workspace, workspace-bound access. |
+| D7 | Release boundary | Defer live GitHub, Jira Cloud and Confluence integrations to Release 2. Keep CSV in Release 1. | Before release planning | Defer external integrations. Keep offline CSV. |
+| D8 | CSV key collisions | Reject duplicates during preview; do not overwrite or silently renumber existing issues. | M7 | Reject key collisions in preview and recheck on apply. |
+| D9 | Completed cards on flow boards | Preserve existing visibility unless a retention window is approved. Opus proposed the most recent 14 days. | M3 | Keep completed cards visible without a time limit. |
 
 ## Architecture and API
 
@@ -153,7 +168,7 @@ These are **recommendations, not approvals**. Replace `Open` with the decision a
 | Cache | Valkey via Redis protocol and `go-redis`; optional at runtime |
 | Background work | PostgreSQL jobs claimed with `FOR UPDATE SKIP LOCKED`, bounded retries and idempotent handlers |
 | Files | Private S3-compatible storage with authorization on download |
-| Local development | Docker Compose for app, PostgreSQL and Valkey |
+| Local development | Docker Compose for app, PostgreSQL, Valkey and RustFS |
 
 ```text
 api/openapi.yaml
