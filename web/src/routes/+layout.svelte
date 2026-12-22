@@ -57,8 +57,15 @@
           onError(error);
           // A denied read invalidates the previous snapshot. A later network
           // failure must not make those rows usable as stale data again.
-          if (!retryable(error) && query.state.data !== undefined)
-            query.setState({ data: undefined, dataUpdatedAt: 0 });
+          if (!retryable(error)) {
+            if (query.state.data !== undefined)
+              query.setState({ data: undefined, dataUpdatedAt: 0 });
+            // Switching unit, date range or event cursor must not recover
+            // another snapshot of a resource that was just denied.
+            const family = query.meta?.resourceKey;
+            if (Array.isArray(family))
+              sessionClient.removeQueries({ queryKey: family, type: 'inactive' });
+          }
         }
       }),
       mutationCache: new MutationCache({ onError }),

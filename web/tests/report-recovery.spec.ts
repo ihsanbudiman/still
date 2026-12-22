@@ -97,3 +97,54 @@ test('Burndown restores the exact event after a panel reload', async ({ page }) 
       !u.searchParams.has('issue')
   );
 });
+
+test('A denied sprint suppresses other units and date windows until access returns', async ({
+  page
+}) => {
+  const { base, issue, active } = await reportSample(page);
+  await page.goto(base + 'burndown');
+  await expect(card(page, issue.key)).toHaveCount(2);
+  const path = '**/sprints/' + active.id + '/burndown*';
+  await page.route(path, (r) => {
+    const hidden = new URL(r.request().url()).searchParams.get('unit') === 'issues';
+    return r.fulfill({
+      status: hidden ? 404 : 503,
+      json: {
+        code: hidden ? 'not_found' : 'temporary',
+        message: hidden ? 'Sprint hidden.' : 'Could not reload points.'
+      }
+    });
+  });
+  await button(page, 'Issues').click();
+  await expect(page.getByRole('alert')).toContainText('Sprint hidden.');
+  await button(page, 'Story points').click();
+  await expect(page.getByRole('alert')).toContainText('Could not reload points.');
+  await expect(card(page, issue.key)).toHaveCount(0);
+  await expect(page.getByRole('slider')).toHaveCount(0);
+  await page.unroute(path);
+  await button(page, 'Retry').click();
+  await expect(card(page, issue.key)).toHaveCount(2);
+});
+
+test('Burndown returns to the original event after navigating to a parent and reloading', async ({
+  page
+}) => {
+  const { base, epic, issue } = await reportSample(page);
+  await page.goto(base + 'burndown');
+  const later = card(page, issue.key).nth(1);
+  await later.press('Enter');
+  const panel = page.getByRole('dialog');
+  await expect(panel).toContainText(issue.title);
+  await panel.getByRole('button', { name: epic.key, exact: true }).click();
+  await expect(panel).toContainText(epic.title);
+  await expect(page).toHaveURL(
+    (u) =>
+      u.searchParams.get('issue') === epic.key && u.searchParams.get('eventIssue') === issue.key
+  );
+  await page.reload();
+  await expect(panel).toContainText(epic.title);
+  await expect(later).toBeAttached();
+  await button(panel, 'Close').click();
+  await expect(later).toBeFocused();
+  await expect(page).toHaveURL((u) => u.pathname === base + 'burndown' && !u.search);
+});

@@ -36,6 +36,7 @@
     issueKey,
     opener,
     eventSeq,
+    eventIssue,
     group,
     board,
     direct,
@@ -54,6 +55,7 @@
     issueKey: string;
     opener?: HTMLElement;
     eventSeq?: string | null;
+    eventIssue?: string | null;
     group: BoardGroup;
     board: Board;
     direct: boolean;
@@ -131,12 +133,13 @@
   }
   // On reload the URL survives but the original opener does not.
   const originalSeq = untrack(() => eventSeq);
+  const originalKey = untrack(() => eventIssue);
   function restoreCard(event: Event) {
     if (!parsed || direct) return;
     // The same issue can have several chart events. Prefer the exact
     // opening control, even if a refetch replaced its DOM element.
     const seq = opener?.dataset.eventSeq ?? originalSeq;
-    const sourceKey = opener?.dataset.issueKey ?? parsed.key;
+    const sourceKey = opener?.dataset.issueKey ?? originalKey ?? parsed.key;
     const replacement =
       seq && sourceKey
         ? document.querySelector<HTMLElement>(

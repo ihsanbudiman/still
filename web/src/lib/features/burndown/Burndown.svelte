@@ -32,9 +32,10 @@
   const result = createQuery(() => {
     const sprintId = choice.sprint?.id;
     const params = choice.query;
-    const id = project.id;
+    const resourceKey = [...session.scope, 'burndown', project.id, sprintId];
     return {
-      queryKey: [...session.scope, 'burndown', id, sprintId, params],
+      queryKey: [...resourceKey, params],
+      meta: { resourceKey },
       enabled: !!sprintId && !choice.invalid && !choice.unavailable,
       queryFn: ({ signal }) => getBurndown(sprintId!, new URLSearchParams(params), signal)
     };

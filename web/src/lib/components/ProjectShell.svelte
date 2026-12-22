@@ -204,7 +204,9 @@
   }
   function openIssue(key?: string, opener?: HTMLElement) {
     if (key && !issueKey) reportOrigin = opener;
-    const url = new URL(page.url);
+    // Shallow navigation changes the history entry before page.url. Keep
+    // its original event identity when replacing one panel with another.
+    const url = new URL(window.location.href);
     createdKey = undefined;
     if (key) {
       if (directIssue || !key.startsWith(projectKey + '-')) {
@@ -218,8 +220,10 @@
         replaceState(url, page.state);
       }
       url.searchParams.set('issue', key);
-      if (!issueKey && view === 'burndown' && opener?.dataset.eventSeq)
+      if (!issueKey && view === 'burndown' && opener?.dataset.eventSeq) {
         url.searchParams.set('eventSeq', opener.dataset.eventSeq);
+        url.searchParams.set('eventIssue', key);
+      }
       // Child/parent navigation stays one panel above the filtered view.
       if (issueKey)
         replaceState(url, {
@@ -237,7 +241,10 @@
       return;
     }
     url.searchParams.delete('issue');
-    if (view === 'burndown') url.searchParams.delete('eventSeq');
+    if (view === 'burndown') {
+      url.searchParams.delete('eventSeq');
+      url.searchParams.delete('eventIssue');
+    }
     if (page.state.issuePanelBack || previousPageMatches(url)) {
       history.back();
       return;
@@ -394,6 +401,7 @@
         {issueKey}
         opener={view === 'timeline' || view === 'burndown' ? reportOrigin : undefined}
         eventSeq={view === 'burndown' ? page.url.searchParams.get('eventSeq') : null}
+        eventIssue={view === 'burndown' ? page.url.searchParams.get('eventIssue') : null}
         {group}
         {options}
         {refresh}
