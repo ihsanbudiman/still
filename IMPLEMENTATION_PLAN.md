@@ -20,8 +20,8 @@ Use the milestone table for status and the checkboxes for work. Assign an owner 
 | ID | Deliverable | Depends on | Status | Owner / evidence |
 |---|---|---|---|---|
 | M0 | Foundation and design system | Design gates | Done | [Gates and evidence](docs/quality/README.md#m0) |
-| M1 | Sign in, create a project and move a card | M0 | In review | [Gates and evidence](docs/quality/README.md#m1) |
-| M2 | Issues, All issues and My work | M1 | Not started | — |
+| M1 | Sign in, create a project and move a card | M0 | Done | [Gates and evidence](docs/quality/README.md#m1) |
+| M2 | Issues, All issues and My work | M1 | In progress | [Gates and evidence](docs/quality/README.md#m2) |
 | M3 | Boards and workflows | M2 | Not started | — |
 | M4 | Backlog, sprints and history capture | M3 | Not started | — |
 | M5 | Burndown and Timeline | M4 | Not started | — |
@@ -85,8 +85,8 @@ Workspace administration is workspace-scoped. Project moderation and configurati
 2. [x] Implement admin bootstrap, password login/logout, workspace-bound sessions and a shared authorization check. Create a project with a key, name, lead, default board and four initial columns.
 3. [x] Implement create, list, issue-by-key lookup and move APIs. Make numbering, order, history, retry handling and project revision transactional.
 4. [x] Connect Board, Create, card details, drag and drop, keyboard-accessible **Move to**, and optimistic rollback. Support direct links and browser refresh.
-5. [ ] **Accept:** Sign in, create a project and two cards, move one to In progress, reload and verify status and order. `/` and `/p/{key}` open Board. A failed move restores the original placement and shows an error.
-6. [ ] **Accept:** Viewer read-only mutations return 403; hidden and cross-workspace resources return 404. Fifty concurrent successful creates allocate 50 distinct consecutive issue numbers. Replaying a committed request creates no duplicate rows or history. A stale move anchor produces a recoverable conflict.
+5. [x] **Accept:** Sign in, create a project and two cards, move one to In progress, reload and verify status and order. `/` and `/p/{key}` open Board. A failed move restores the original placement and shows an error.
+6. [x] **Accept:** Viewer read-only mutations return 403; hidden and cross-workspace resources return 404. Fifty concurrent successful creates allocate 50 distinct consecutive issue numbers. Replaying a committed request creates no duplicate rows or history. A stale move anchor produces a recoverable conflict.
 
 ### M2 — Issues, All issues and My work
 
@@ -272,7 +272,7 @@ Test both fixtures and generate random event sequences. After each mutation, the
 
 Close these findings with implementation and test evidence, not just a design decision. IDs correspond to the independent review.
 
-- [ ] **P0-1 · M1:** Workspace-bound access, private projects, one lead authority and permissions tested across users and workspaces.
+- [x] **P0-1 · M1:** Workspace-bound access, private projects, one lead authority and permissions tested across users and workspaces.
 - [ ] **P0-2 · M0–M4:** Fixtures and migrations ordered correctly; no early UI depends on later tables; every eligible write emits the required events.
 - [ ] **P0-3 · M1 onward:** Scoped retry handling and stale anchors tested. Extend replay coverage to completion, comments and worklogs as they land.
 - [ ] **P1-1 · M2–M4:** Delete, column reassignment, sprint close and restore preserve references and frozen reports.
