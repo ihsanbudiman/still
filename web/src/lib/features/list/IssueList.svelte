@@ -1,0 +1,597 @@
+<script lang="ts">
+  import { goto } from '$app/navigation';
+  import { page } from '$app/state';
+  import { createMutation, createQuery } from '@tanstack/svelte-query';
+  import {
+    Calendar,
+    ChevronLeft,
+    ChevronRight,
+    CircleDot,
+    Flag,
+    List,
+    Plus,
+    SearchX,
+    Trash2,
+    User,
+    X
+  } from '@lucide/svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
+  import {
+    ApiError,
+    bulkIssues,
+    deleteIssue,
+    duplicateIssue,
+    editIssue,
+    getIssueView,
+    type BatchResult,
+    type Issue,
+    type IssueOptions,
+    type IssueRef
+  } from '$lib/api/client';
+  import { Button } from '$lib/components/ui/button';
+  import { failure, newRetryKey, retryable } from '$lib/state/requests';
+  import { useSession } from '$lib/state/session';
+  import { focusWhenScrollable } from '$lib/scrollable';
+  import {
+    loadHidden,
+    patch,
+    preferenceKey,
+    presetName,
+    readGroup,
+    sortBy,
+    viewParams,
+    withPreset,
+    type ListColumn,
+    type Sort
+  } from './filters';
+  import {
+    batch,
+    fieldNames,
+    selectable,
+    selectionLimit,
+    visibleRows,
+    type Action,
+    type Picker,
+    type Target
+  } from './rows';
+  import ListToolbar from './ListToolbar.svelte';
+  import IssueTable from './IssueTable.svelte';
+  import IssueActions from './IssueActions.svelte';
+
+  let {
+    options,
+    openIssue,
+    createIssue,
+    refresh,
+    deleted
+  }: {
+    options: IssueOptions;
+    openIssue: (key: string) => void;
+    createIssue?: (parent?: IssueRef) => void;
+    refresh: () => Promise<void>;
+    deleted: (result: BatchResult) => void;
+  } = $props();
+  const session = useSession();
+  const canWrite = $derived(session.me.permissions.includes('issue.write'));
+  // Like the Board, the shell is keyed by project. Keep callbacks bound to the
+  // originating project even if a request completes after a navigation.
+  const { project, invalidate, notifyDeleted } = untrack(() => ({
+    project: options.project,
+    invalidate: refresh,
+    notifyDeleted: deleted
+  }));
+  const scope = [...session.scope];
+  const storage = preferenceKey(scope, project.id);
+  let hidden = $state(loadHidden(storage));
+  function toggleColumn(key: ListColumn) {
+    hidden = hidden.includes(key) ? hidden.filter((c) => c !== key) : [...hidden, key];
+    try {
+      localStorage.setItem(storage, JSON.stringify(hidden));
+    } catch {
+      /* Local changes still apply. */
+    }
+  }
+  const panelKey = $derived(page.state.issuePanelKey ?? page.url.searchParams.get('issue'));
+  const params = $derived(viewParams(page.url.searchParams));
+  const queryString = $derived(params.toString());
+  const view = createQuery(() => {
+    const search = queryString;
+    return {
+      queryKey: [...scope, 'issueView', project.id, search],
+      queryFn: ({ signal }) => getIssueView(project.key, new URLSearchParams(search), signal)
+    };
+  });
+  const data = $derived(view.isError && !retryable(view.error) ? undefined : view.data);
+  let region = $state<HTMLDivElement>();
+  let input = $state<HTMLInputElement>();
+  let target = $state.raw<Target>();
+  let feedback = $state('');
+  let duplicate = $state('');
+  let restoreRow = $state('');
+  const collapsed = new SvelteSet<string>();
+  const selected = new SvelteSet<string>();
+  const entries = $derived(visibleRows(data?.rows ?? [], readGroup(params), collapsed));
+  const available = $derived(selectable(entries));
+  const active = $derived(available.filter((issue) => selected.has(issue.id)));
+  const tooMany = $derived(available.length > selectionLimit);
+  const bulkActions = [
+    { picker: 'columnId', label: 'Status', icon: CircleDot },
+    { picker: 'priority', label: 'Priority', icon: Flag },
+    { picker: 'assigneeId', label: 'Assignee', icon: User },
+    { picker: 'dueDate', label: 'Due date', icon: Calendar },
+    { picker: 'delete', label: 'Delete', icon: Trash2 }
+  ] as const;
+
+  let restoreControl = $state<{ query: string; control: Sort | 'page' }>();
+  function update(next: URLSearchParams, control?: Sort | 'page') {
+    restoreControl = control ? { query: viewParams(next).toString(), control } : undefined;
+    const url = new URL(page.url);
+    url.search = next.toString();
+    void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+  }
+  function goToPage(number: number) {
+    update(patch(params, { page: String(number) }), 'page');
+  }
+  $effect(() => {
+    // A server sort or page change can replace the entire table. Don't steal
+    // focus if the user has already moved on while the request was in flight.
+    if (!restoreControl || restoreControl.query !== queryString || view.isPending) return;
+    const { control } = restoreControl;
+    restoreControl = undefined;
+    if (document.activeElement !== document.body || panelKey) return;
+    const header = region?.querySelector<HTMLButtonElement>(`[data-sort="${control}"]`);
+    if (header) header.focus({ preventScroll: true });
+    else focusFirst();
+  });
+  $effect(() => {
+    queryString;
+    untrack(() => {
+      collapsed.clear();
+      selected.clear();
+      region?.scrollTo(0, 0);
+    });
+  });
+  $effect(() => {
+    // Never submit a collapsed, filtered-out or newly contextual row.
+    const visible = new Set(available.map((issue) => issue.id));
+    for (const id of selected) if (!visible.has(id)) selected.delete(id);
+    if (
+      target &&
+      (!target.anchor.isConnected ||
+        (target.bulk && target.issues.some((issue) => !visible.has(issue.id))))
+    ) {
+      target = undefined;
+      feedback = 'The visible issues changed. Review your selection.';
+    }
+  });
+  function select(id: string) {
+    if (selected.has(id)) selected.delete(id);
+    else if (selected.size < selectionLimit && available.some((issue) => issue.id === id))
+      selected.add(id);
+    else if (selected.size >= selectionLimit) feedback = 'Select up to 200 issues at once.';
+  }
+  function selectAll() {
+    if (tooMany) return;
+    if (selected.size === available.length) selected.clear();
+    else for (const issue of available) selected.add(issue.id);
+  }
+  function close() {
+    const previous = target?.anchor;
+    target = undefined;
+    void tick().then(() => {
+      if (previous?.isConnected && !previous.disabled) previous.focus({ preventScroll: true });
+      else focusFirst();
+    });
+  }
+  function focusFirst(key?: string) {
+    const requested = key
+      ? region?.querySelector<HTMLButtonElement>(`[data-issue-key="${CSS.escape(key)}"]`)
+      : null;
+    const first = region?.querySelector<HTMLButtonElement>('[data-issue-key]');
+    const next = requested ?? first ?? input;
+    next?.focus({ preventScroll: true });
+    next?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  function edit(anchor: HTMLButtonElement, issue: Issue, picker: Picker) {
+    if (save.isPending) return;
+    if (target?.anchor === anchor) return close();
+    target = { anchor, issues: [issue], picker, bulk: false };
+  }
+  function bulk(anchor: HTMLElement, picker: Picker) {
+    if (!(anchor instanceof HTMLButtonElement) || !active.length || active.length > selectionLimit)
+      return;
+    if (save.isPending) return;
+    if (target?.anchor === anchor) return close();
+    target = { anchor, issues: active, picker, bulk: true };
+  }
+
+  type Attempt = { issues: Issue[]; bulk: boolean; action: Action; retryKey: string };
+  let failed = $state.raw<{ attempt: Attempt; error: unknown }>();
+  let mounted = true;
+  onDestroy(() => {
+    mounted = false;
+  });
+  const save = createMutation(() => ({
+    mutationFn: async ({ action, issues, bulk, retryKey }: Attempt) => {
+      const first = issues[0];
+      if (action.kind === 'duplicate') return duplicateIssue(first.id, retryKey);
+      const input = batch(issues, action.kind === 'edit' ? action.change : undefined);
+      if (bulk) return bulkIssues(project.key, input, retryKey);
+      if (action.kind === 'delete') return deleteIssue(first.id, retryKey);
+      return editIssue(first.id, input.items[0].edit!, retryKey);
+    },
+    onError: (error, attempt) => {
+      failed = { error, attempt };
+    },
+    onSuccess: async (result, attempt) => {
+      if (attempt.bulk) selected.clear();
+      failed = undefined;
+      if (attempt.action.kind === 'delete' && 'affectedCount' in result) {
+        notifyDeleted(result);
+        return;
+      }
+      if (attempt.action.kind === 'duplicate' && 'key' in result) {
+        duplicate = result.key;
+        feedback = `Created ${result.key}.`;
+      } else
+        feedback = attempt.bulk
+          ? `${attempt.issues.length} ${attempt.issues.length === 1 ? 'issue' : 'issues'} updated.`
+          : `${attempt.issues[0].key} updated.`;
+      await invalidate();
+    },
+    onSettled: async () => {
+      await tick();
+      if (
+        mounted &&
+        document.activeElement === document.body &&
+        !panelKey &&
+        !document.querySelector('[role="dialog"]')
+      )
+        focusFirst(restoreRow);
+    }
+  }));
+  function run(attempt: Attempt) {
+    if (!canWrite || save.isPending) return;
+    failed = undefined;
+    restoreRow = attempt.issues[0].key;
+    feedback = duplicate = '';
+    save.mutate(attempt);
+  }
+  function submit(action: Action) {
+    if (!target) return;
+    const { issues, bulk } = target;
+    close();
+    run({ issues, bulk, action, retryKey: newRetryKey() });
+  }
+  function proposal(attempt: Attempt) {
+    const { issues, action } = attempt;
+    const subject = issues.length === 1 ? issues[0].key : `${issues.length} issues`;
+    if (action.kind !== 'edit') return `${subject} · ${action.kind}`;
+    const { field, value } = action.change;
+    const name =
+      field === 'columnId'
+        ? options.columns.find((c) => c.id === value)?.name
+        : field === 'assigneeId'
+          ? options.people.find((p) => p.id === value)?.name
+          : value;
+    return `${subject} · ${fieldNames[field]} → ${name ?? value ?? 'Clear'}`;
+  }
+  const conflict = $derived(failed?.error instanceof ApiError && failed.error.status === 409);
+  let refreshed = $state.raw<Attempt>();
+  async function reload(attempt: Attempt) {
+    const latest = await view.refetch();
+    if (latest.isSuccess) refreshed = attempt;
+  }
+  function latestIssues(attempt: Attempt) {
+    const latest = new Map(available.map((issue) => [issue.id, issue]));
+    return attempt.issues.flatMap(({ id }) => latest.get(id) ?? []);
+  }
+
+  function keyboard(event: KeyboardEvent) {
+    if (
+      event.isComposing ||
+      event.defaultPrevented ||
+      event.repeat ||
+      event.metaKey ||
+      event.altKey ||
+      event.ctrlKey ||
+      panelKey ||
+      target ||
+      document.querySelector('[role="dialog"],[role="menu"],[role="listbox"]')
+    )
+      return;
+    const element = event.target;
+    if (
+      !(element instanceof HTMLElement) ||
+      element.isContentEditable ||
+      element.closest(
+        'textarea,select,input:not([type="checkbox"]),[role="combobox"],[role="textbox"]'
+      )
+    )
+      return;
+    const key = event.key.toLowerCase();
+    if (key === 'escape' && selected.size) selected.clear();
+    else if (element.closest('input')) return;
+    else if (key === '/') input?.focus();
+    else if (key === 'j' || key === 'k') {
+      const rows = Array.from(
+        region?.querySelectorAll<HTMLButtonElement>('[data-issue-key]') ?? []
+      );
+      const current = rows.findIndex((row) => row === element);
+      const next = rows[Math.max(0, Math.min(rows.length - 1, current + (key === 'j' ? 1 : -1)))];
+      next?.focus({ preventScroll: true });
+      next?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    } else if (key === 'x' && canWrite && !save.isPending && element.dataset.issueKey) {
+      const issue = available.find((issue) => issue.key === element.dataset.issueKey);
+      if (issue) select(issue.id);
+    } else return; // Enter natively activates the focused issue button.
+    event.preventDefault();
+  }
+</script>
+
+<svelte:window onkeydown={keyboard} />
+<ListToolbar
+  {options}
+  userId={session.me.user.id}
+  {params}
+  {update}
+  {hidden}
+  {toggleColumn}
+  bind:input
+/>
+{#if save.isPending}
+  <p role="status" class="message">Saving…</p>
+{:else if failed}
+  {const attempt = $derived(failed.attempt)}
+  <div role="alert" class="message">
+    <span>{proposal(attempt)} · {failure(failed.error)}</span>
+    {#if retryable(failed.error)}
+      <Button variant="outline" onclick={() => run(attempt)}>Retry</Button>
+    {:else if conflict}
+      <Button variant="outline" disabled={view.isFetching} onclick={() => reload(attempt)}>
+        Refresh issues
+      </Button>
+      {#if refreshed === attempt && attempt.action.kind === 'edit'}
+        {const latest = $derived(latestIssues(attempt))}
+        {#if latest.length === attempt.issues.length}
+          <Button
+            variant="outline"
+            onclick={() => run({ ...attempt, issues: latest, retryKey: newRetryKey() })}
+          >
+            Apply to latest
+          </Button>
+        {:else}<span>Some issues are no longer visible.</span>{/if}
+      {/if}
+    {/if}
+    <Button variant="ghost" onclick={() => (failed = undefined)}>Dismiss</Button>
+  </div>
+{:else if feedback}
+  <div role="status" class="message">
+    {feedback}
+    {#if duplicate}<Button variant="outline" size="sm" onclick={() => openIssue(duplicate)}>
+        Open issue
+      </Button>{/if}
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label="Dismiss"
+      onclick={() => (feedback = duplicate = '')}
+    >
+      <X />
+    </Button>
+  </div>
+{/if}
+{#if view.isError}
+  <div role="alert" class="message">
+    {data ? 'Could not refresh issues.' : 'Could not load issues.'}
+    {failure(view.error)}
+    <Button variant="outline" disabled={view.isFetching} onclick={() => view.refetch()}>
+      Retry
+    </Button>
+    <Button variant="ghost" onclick={() => update(new URLSearchParams())}>Reset view</Button>
+  </div>
+{/if}
+{#if canWrite && tooMany}<p class="message">
+    Select up to 200 matching issues individually, or narrow your filters.
+  </p>{/if}
+<div
+  bind:this={region}
+  {@attach focusWhenScrollable}
+  role="region"
+  aria-label="Issue list"
+  aria-busy={view.isFetching}
+  class="flex-1 min-h-0 overflow-auto scroll-pt-9 outline-offset-[-2px]"
+>
+  {#if data && entries.length}
+    <IssueTable
+      {entries}
+      {options}
+      {params}
+      {collapsed}
+      {selected}
+      matches={available.length}
+      {hidden}
+      {panelKey}
+      sort={(key) => update(sortBy(params, key), key)}
+      collapse={(id) => (collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id))}
+      {select}
+      {selectAll}
+      {openIssue}
+      {canWrite}
+      create={canWrite && createIssue ? () => createIssue?.() : undefined}
+      {edit}
+      busy={save.isPending}
+    />
+  {:else if data}
+    <section aria-live="polite" class="grid justify-items-center gap-1 px-5 py-14 text-center">
+      <span
+        class="grid place-items-center mb-2.5 size-11 rounded-xl shadow-raised text-muted-foreground"
+      >
+        {#if data.projectTotal}<SearchX />{:else}<List />{/if}
+      </span>
+      {#if !data.projectTotal}
+        <h2 class="text-sm font-semibold">No issues yet</h2>
+        {#if createIssue && canWrite}<Button
+            variant="outline"
+            class="mt-3"
+            onclick={() => createIssue?.()}
+          >
+            <Plus />New issue
+          </Button>{/if}
+      {:else if data.total && data.page > data.pageCount}
+        <h2 class="text-sm font-semibold">This page is empty</h2>
+        <Button variant="outline" class="mt-3" onclick={() => goToPage(data.pageCount)}>
+          Go to last page
+        </Button>
+      {:else}
+        <h2 class="text-sm font-semibold">No issues match</h2>
+        <p class="text-muted-foreground">Try another search, or remove a filter.</p>
+        {#if presetName(params) !== 'Default view'}
+          <Button
+            variant="outline"
+            class="mt-3"
+            onclick={() => {
+              update(withPreset(params, 'Default view'));
+              input?.focus();
+            }}
+          >
+            Clear filters
+          </Button>
+        {/if}
+        {#if readGroup(params) !== 'parent'}<Button
+            variant="ghost"
+            onclick={() => update(patch(params, { group: 'parent' }))}
+          >
+            Show epics in parent view
+          </Button>{/if}
+      {/if}
+    </section>
+  {:else if view.isPending}
+    <p role="status" class="p-5 text-center text-muted-foreground">Loading issues…</p>
+  {/if}
+</div>
+{#if canWrite && active.length}
+  <div class="bulk" role="group" aria-label="Bulk actions">
+    <span class="px-2 font-medium">{active.length} selected</span>
+    {#each bulkActions as action}
+      <Button
+        variant="ghost"
+        disabled={save.isPending}
+        class="px-2"
+        aria-label={action.label}
+        title={action.label}
+        aria-haspopup="dialog"
+        onclick={(e) => bulk(e.currentTarget, action.picker)}
+      >
+        <action.icon /><span class="action-label">{action.label}</span>
+      </Button>
+    {/each}
+    <Button
+      variant="ghost"
+      size="icon"
+      aria-label="Clear selection"
+      onclick={() => {
+        selected.clear();
+        focusFirst();
+      }}
+    >
+      <X />
+    </Button>
+  </div>
+{/if}
+{#if data}
+  <footer>
+    <div role="status" class="flex gap-3 tabular-nums">
+      <span>{data.total} {data.total === 1 ? 'issue' : 'issues'}</span>
+      <span>{data.points} {data.points === 1 ? 'point' : 'points'}</span>
+      <span>{data.done} done</span>
+    </div>
+    {#if data.pageCount > 1 || data.page > 1}
+      <nav aria-label="Issue pages" class="flex items-center gap-1 ml-auto">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Previous page"
+          disabled={data.page <= 1}
+          onclick={() => goToPage(data.page - 1)}
+        >
+          <ChevronLeft />
+        </Button>
+        <span>Page {data.page} of {Math.max(1, data.pageCount)}</span>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Next page"
+          disabled={data.page >= data.pageCount}
+          onclick={() => goToPage(data.page + 1)}
+        >
+          <ChevronRight />
+        </Button>
+      </nav>
+    {/if}
+  </footer>
+{/if}
+{#if target && data && !panelKey}
+  {#key target}
+    <IssueActions
+      {target}
+      {options}
+      userId={session.me.user.id}
+      canWrite={canWrite && !save.isPending}
+      {openIssue}
+      {createIssue}
+      {close}
+      {submit}
+      feedback={(message) => {
+        duplicate = '';
+        feedback = message;
+      }}
+    />
+  {/key}
+{/if}
+
+<style>
+  footer,
+  .bulk,
+  .message {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    flex: none;
+  }
+  footer {
+    gap: 4px;
+    min-height: 34px;
+    border-top: 1px solid var(--border);
+    padding: 3px 12px;
+    font-size: 12px;
+    color: var(--muted-foreground);
+    white-space: nowrap;
+  }
+  .message {
+    gap: 6px;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--border);
+    overflow-wrap: anywhere;
+  }
+  .bulk {
+    align-self: center;
+    max-width: calc(100% - 16px);
+    margin: 8px auto;
+    gap: 2px;
+    padding: 5px;
+    border-radius: 11px;
+    background: var(--popover);
+    box-shadow: var(--popup);
+    z-index: 2;
+  }
+  @container (max-width:620px) {
+    .action-label {
+      display: none;
+    }
+    .bulk {
+      justify-content: center;
+    }
+  }
+</style>
