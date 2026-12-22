@@ -1,6 +1,7 @@
 package files
 
 import (
+	"context"
 	"errors"
 	"testing"
 )
@@ -64,17 +65,77 @@ func TestReauthorizeAfterStorageIO(t *testing.T) {
 	s.check(`SELECT count(*)=2 FROM attachments WHERE state='staged'`)
 }
 
+func TestPutCreatesObjectAfterCleanup(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+	}{
+		{"success", 404},
+		{"uncertain", 503},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := setup(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			s.store.put = func() error {
+				s.duringTransfer()
+				if len(s.store.objects) != 0 {
+					t.Fatal("object already exists before cleanup")
+				}
+				s.exec(`UPDATE attachments SET cleanup_at=now()-interval '1 second'`)
+				s.cleanup(true)
+				s.check(`SELECT NOT EXISTS (SELECT FROM attachments)`)
+				if tc.status == 503 {
+					cancel() // Compensation must outlive the disconnected client.
+					return context.Canceled
+				}
+				return nil
+			}
+			data := []byte("private")
+			r := multipartRequest(t, s.issue, "note.txt", "", data, false)
+			s.send("owner", "upload", r.WithContext(ctx), tc.status)
+			if len(s.store.objects) != 1 {
+				t.Fatal("missing late object")
+			}
+			s.check(`SELECT state='staged' AND attempts>0 AND cleanup_at>now()
+				AND NOT EXISTS (SELECT FROM idempotency_keys) FROM attachments`)
+			s.cleanup(false)
+
+			// Retrying publishes a different stage. Neither replay nor the
+			// compensating delete may affect that published object.
+			s.store.put = nil
+			a := s.upload(s.issue, "upload", "note.txt", data, 201)
+			if s.upload(s.issue, "upload", "note.txt", data, 201) != a || s.store.puts != 2 {
+				t.Fatal("retry was not replayed")
+			}
+			s.exec(`UPDATE attachments SET cleanup_at=now()-interval '1 second' WHERE state='staged'`)
+			s.cleanup(true)
+			s.cleanup(false)
+			if len(s.store.objects) != 1 || s.store.deletes != 2 {
+				t.Fatal("late object was not cleaned up")
+			}
+			s.request("viewer", "GET", "/api/v1/attachments/"+a.Id+"/content", "", 200)
+			s.check(`SELECT count(*)=1 AND bool_and(state='ready') FROM attachments`)
+		})
+	}
+}
+
 func TestAbandonedStageLeaseRecovery(t *testing.T) {
 	s := setup(t)
 	// Simulate a suspended uploader resuming after a cleanup worker claimed
 	// its expired stage. The lease renewal must not reopen publication.
+	var stale lease
 	s.store.put = func() error {
 		s.exec(`UPDATE attachments SET cleanup_at=now()-interval '1 second'`)
-		_, err := claim(t.Context(), s.pool)
+		var err error
+		stale, err = claim(t.Context(), s.pool)
 		return err
 	}
 	s.upload(s.doc, "upload", "note.txt", []byte("private"), 404)
-	s.check(`SELECT state='staged' AND attempts=1 AND cleanup_at>now() FROM attachments`)
+	s.check(`SELECT state='staged' AND attempts=2 AND cleanup_at>now() FROM attachments`)
+	if err := stale.remove(t.Context(), s.pool, s.store); err != nil || s.store.deletes != 0 {
+		t.Fatal("late PUT did not invalidate the lease")
+	}
 	s.exec(`UPDATE attachments SET cleanup_at=now()-interval '1 second'`)
 	s.cleanup(true)
 	s.store.deletes = 0
@@ -94,7 +155,7 @@ func TestAbandonedStageLeaseRecovery(t *testing.T) {
 	expire()
 	s.store.remove = func() error { s.duringTransfer(); return errors.New("private failure") }
 	s.cleanup(true)
-	s.check(`SELECT state='staged' AND attempts=2 AND cleanup_at>now() AND cleanup_at<=now()+interval '1 hour' FROM attachments`)
+	s.check(`SELECT state='staged' AND attempts=3 AND cleanup_at>now() AND cleanup_at<=now()+interval '1 hour' FROM attachments`)
 	s.cleanup(false)
 	s.store.remove = nil
 	if err := first.remove(t.Context(), s.pool, s.store); err != nil || s.store.deletes != 1 {

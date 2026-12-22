@@ -30,11 +30,14 @@ type fakeStore struct {
 
 func (f *fakeStore) Put(_ context.Context, key string, data []byte) error {
 	f.puts++
-	f.objects[key] = bytes.Clone(data)
+	// Delay object creation until after the hook. Even a failed response
+	// can mean the store accepted the bytes.
+	var err error
 	if f.put != nil {
-		return f.put()
+		err = f.put()
 	}
-	return nil
+	f.objects[key] = bytes.Clone(data)
+	return err
 }
 
 func (f *fakeStore) Get(_ context.Context, key string) (io.ReadCloser, error) {
@@ -147,6 +150,50 @@ func (s *site) upload(path, key, name string, data []byte, status int) api.Attac
 		}
 	}
 	return a
+}
+
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	read, write time.Time
+}
+
+func (w *deadlineRecorder) SetReadDeadline(d time.Time) error  { w.read = d; return nil }
+func (w *deadlineRecorder) SetWriteDeadline(d time.Time) error { w.write = d; return nil }
+
+type wrappedWriter struct{ http.ResponseWriter }
+
+func (w wrappedWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func TestFileTransferDeadlines(t *testing.T) {
+	s := setup(t)
+	send := func(r *http.Request, status int) *deadlineRecorder {
+		t.Helper()
+		r.AddCookie(&http.Cookie{Name: auth.CookieName, Value: "owner"})
+		w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+		start := time.Now()
+		s.mux.ServeHTTP(wrappedWriter{w}, r)
+		if w.Code != status {
+			t.Fatalf("%s: got %d, want %d", r.Method, w.Code, status)
+		}
+		if w.write.Before(start.Add(2*transferTimeout)) || w.write.After(time.Now().Add(5*time.Minute)) {
+			t.Fatalf("%s: unexpected write deadline %v", r.Method, w.write)
+		}
+		if r.Method == http.MethodPost {
+			if w.read.Before(start.Add(transferTimeout)) || w.write.Sub(w.read) < transferTimeout {
+				t.Fatalf("unexpected upload deadlines %v, %v", w.read, w.write)
+			}
+		} else if !w.read.IsZero() {
+			t.Fatal("download extended the request body deadline")
+		}
+		return w
+	}
+	r := multipartRequest(t, s.issue, "note.txt", "", []byte("hello"), false)
+	r.Header.Set("Idempotency-Key", "upload")
+	var a api.Attachment
+	if err := json.Unmarshal(send(r, 201).Body.Bytes(), &a); err != nil {
+		t.Fatal(err)
+	}
+	send(httptest.NewRequest("GET", "/api/v1/attachments/"+a.Id+"/content", nil), 200)
 }
 
 type forbiddenBody struct{ t *testing.T }

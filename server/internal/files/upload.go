@@ -15,7 +15,19 @@ import (
 	"still/internal/idempotency"
 )
 
-const transferTimeout = 2 * time.Minute
+const insertStage = `INSERT INTO attachments
+	(workspace_id,project_id,issue_id,doc_id,author_id,name,media_type,size,image,digest,object_key,attempts)
+	VALUES ($1,$2,nullif($3::text,'')::uuid,nullif($4::text,'')::uuid,$5,$6,$7,$8,$9,$10,$11,$12)`
+
+// A cleanup worker can delete a missing object before PUT takes effect.
+// Replace a lost row with a fresh (never publishable) ID, or invalidate an
+// outstanding deletion lease so it cannot erase the cleanup obligation.
+// Leave an uncontested successful upload alone. An uncertain PUT gets a
+// full staging window from its return, even if the client disconnected.
+const reconcileStage = insertStage + `
+	ON CONFLICT (object_key) DO UPDATE SET
+		attempts=attachments.attempts+1,cleanup_at=excluded.cleanup_at
+	WHERE attachments.state='staged' AND (attachments.attempts>0 OR $13)`
 
 func (h handler) upload(w http.ResponseWriter, r *http.Request) {
 	p, ctx := parent(r), r.Context()
@@ -63,20 +75,27 @@ func (h handler) upload(w http.ResponseWriter, r *http.Request) {
 	var stage string
 	if !committed {
 		key := "attachments/" + rand.Text()
-		err = h.pool.QueryRow(ctx, `INSERT INTO attachments
-		(workspace_id,project_id,issue_id,doc_id,author_id,name,media_type,size,image,digest,object_key)
-		VALUES ($1,$2,nullif($3::text,'')::uuid,nullif($4::text,'')::uuid,$5,$6,$7,$8,$9,$10,$11)
-		RETURNING id`, actor.WorkspaceID, value.(string), p.issue, p.doc, actor.UserID, meta.Name, meta.MediaType, meta.Size, meta.Image, meta.Digest[:], key).Scan(&stage)
+		args := []any{actor.WorkspaceID, value.(string), p.issue, p.doc, actor.UserID, meta.Name, meta.MediaType, meta.Size, meta.Image, meta.Digest[:], key}
+		// Start the transfer clock before reserving the one-hour stage. A
+		// suspended uploader must not wake up with a fresh PUT budget.
+		transfer, cancel := context.WithTimeout(ctx, transferTimeout)
+		err = h.pool.QueryRow(transfer, insertStage+" RETURNING id", append(args, 0)...).Scan(&stage)
 		if err != nil {
+			cancel()
 			change.Respond(w, 0, nil, err)
 			return
 		}
-		// The one-hour stage survives process death and uncertain PUT results.
-		// A late or losing writer cannot publish a claimed stage.
-		transfer, cancel := context.WithTimeout(ctx, transferTimeout)
-		err := h.store.Put(transfer, key, data)
+		if transfer.Err() != nil {
+			cancel()
+			unavailable(w)
+			return
+		}
+		putErr := h.store.Put(transfer, key, data)
 		cancel()
-		if err != nil {
+		reconcile, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		_, err = h.pool.Exec(reconcile, reconcileStage, append(args, 1, putErr != nil)...)
+		stop()
+		if putErr != nil || err != nil {
 			unavailable(w)
 			return
 		}

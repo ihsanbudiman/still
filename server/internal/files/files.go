@@ -2,10 +2,12 @@ package files
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -29,10 +31,36 @@ func Register(mux *http.ServeMux, pool *pgxpool.Pool, store Store) {
 	for _, parent := range []string{"issues", "docs"} {
 		path := "/api/v1/" + parent + "/{id}/attachments"
 		mux.HandleFunc("GET "+path, auth.Require(pool, h.list))
-		mux.HandleFunc("POST "+path, auth.Require(pool, h.upload))
+		mux.HandleFunc("POST "+path, auth.Require(pool, transferRoute(h.upload)))
 	}
-	mux.HandleFunc("GET /api/v1/attachments/{id}/content", auth.Require(pool, h.download))
+	mux.HandleFunc("GET /api/v1/attachments/{id}/content", auth.Require(pool, transferRoute(h.download)))
 	mux.HandleFunc("DELETE /api/v1/attachments/{id}", auth.Require(pool, h.remove))
+}
+
+const transferTimeout = 2 * time.Minute
+
+// The server's normal 30s write timeout includes reading the request and
+// waiting for storage. Budget one transfer for each leg plus setup time.
+func transferRoute(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		deadline := start.Add(2*transferTimeout + 30*time.Second)
+		controller := http.NewResponseController(w)
+		// ResponseController follows Unwrap; in-memory recorders have no deadlines.
+		if err := controller.SetWriteDeadline(deadline); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			change.Respond(w, 0, nil, err)
+			return
+		}
+		if r.Method == http.MethodPost {
+			if err := controller.SetReadDeadline(deadline.Add(-transferTimeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+				change.Respond(w, 0, nil, err)
+				return
+			}
+		}
+		ctx, cancel := context.WithDeadline(r.Context(), deadline)
+		defer cancel()
+		next(w, r.WithContext(ctx))
+	}
 }
 
 func unavailable(w http.ResponseWriter) {
