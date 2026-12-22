@@ -5,6 +5,7 @@
   import { Plus } from '@lucide/svelte';
   import { listProjects, type Project } from '$lib/api/client';
   import { validBoardId, viewPath, type View } from '$lib/state/navigation';
+  import { useProjectRechecks } from '$lib/state/project-denial';
   import { failure, retryable } from '$lib/state/requests';
   import RefreshWarning from './RefreshWarning.svelte';
   import { lastProject, useSession } from '$lib/state/session';
@@ -22,6 +23,7 @@
   }: { view: View; projectKey?: string; boardId?: string; directIssue?: string } = $props();
   const session = useSession();
   const client = useQueryClient();
+  const rechecking = useProjectRechecks();
   const projectsKey = [...session.scope, 'projects'];
   const list = createQuery(() => ({
     queryKey: projectsKey,
@@ -54,6 +56,8 @@
   <Notice message={failure(list.error)} retry={() => list.refetch()} signOut={session.signOut} />
 {:else if list.isPending}
   <Notice message="Loading projects…" />
+{:else if project && rechecking.has(project.id)}
+  <Notice message="Checking project access…" />
 {:else if project && boardId !== undefined && !validBoardId(boardId)}
   <Notice
     message="This board is unavailable in this project."
