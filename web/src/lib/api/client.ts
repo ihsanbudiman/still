@@ -467,3 +467,105 @@ export function deleteColumn(
     signal
   });
 }
+
+export type SprintState = Schemas['SprintState'];
+export type SprintTracking = Schemas['SprintTracking'];
+export type Sprint = Schemas['Sprint'];
+export type SprintFields = Schemas['SprintFields'];
+export type SprintUpdate = Schemas['SprintUpdate'];
+export type SprintStart = Schemas['SprintStart'];
+export type SprintComplete = Schemas['SprintComplete'];
+export type SprintDelete = Schemas['SprintDelete'];
+export type PlanIssueInput = Schemas['PlanIssueInput'];
+
+export function createSprint(
+  key: string,
+  input: SprintFields,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<Sprint>('/api/v1/projects/{key}/sprints', {
+    method: 'POST',
+    path: { key },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function updateSprint(
+  key: string,
+  id: string,
+  input: SprintUpdate,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<Sprint>('/api/v1/projects/{key}/sprints/{id}', {
+    method: 'PUT',
+    path: { key, id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function deleteSprint(
+  key: string,
+  id: string,
+  input: SprintDelete,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<BatchResult>('/api/v1/projects/{key}/sprints/{id}', {
+    method: 'DELETE',
+    path: { key, id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function startSprint(
+  id: string,
+  input: SprintStart,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<Sprint>('/api/v1/sprints/{id}/start', {
+    method: 'POST',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function completeSprint(
+  id: string,
+  input: SprintComplete,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<Sprint>('/api/v1/sprints/{id}/complete', {
+    method: 'POST',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function planIssue(
+  id: string,
+  input: PlanIssueInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<Issue>('/api/v1/issues/{id}/plan', {
+    method: 'POST',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}

@@ -124,6 +124,7 @@ const (
 	FieldPriority   FieldChangeField = "priority"
 	FieldReleaseId  FieldChangeField = "releaseId"
 	FieldReporterId FieldChangeField = "reporterId"
+	FieldSprintId   FieldChangeField = "sprintId"
 	FieldStartDate  FieldChangeField = "startDate"
 	FieldTitle      FieldChangeField = "title"
 	FieldType       FieldChangeField = "type"
@@ -149,6 +150,8 @@ func (e FieldChangeField) Valid() bool {
 	case FieldReleaseId:
 		return true
 	case FieldReporterId:
+		return true
+	case FieldSprintId:
 		return true
 	case FieldStartDate:
 		return true
@@ -248,6 +251,45 @@ func (e Priority) Valid() bool {
 	case Lowest:
 		return true
 	case Medium:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SprintState.
+const (
+	SprintActive    SprintState = "active"
+	SprintCompleted SprintState = "completed"
+	SprintPlanned   SprintState = "planned"
+)
+
+// Valid indicates whether the value is a known member of the SprintState enum.
+func (e SprintState) Valid() bool {
+	switch e {
+	case SprintActive:
+		return true
+	case SprintCompleted:
+		return true
+	case SprintPlanned:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SprintTracking.
+const (
+	SprintTracked   SprintTracking = "tracked"
+	SprintUntracked SprintTracking = "untracked"
+)
+
+// Valid indicates whether the value is a known member of the SprintTracking enum.
+func (e SprintTracking) Valid() bool {
+	switch e {
+	case SprintTracked:
+		return true
+	case SprintUntracked:
 		return true
 	default:
 		return false
@@ -538,6 +580,7 @@ type CreateIssueInput struct {
 	Priority    *Priority  `json:"priority,omitempty"`
 	ReleaseId   *string    `json:"releaseId,omitempty"`
 	ReporterId  *string    `json:"reporterId,omitempty"`
+	SprintId    *string    `json:"sprintId,omitempty"`
 	StartDate   *string    `json:"startDate,omitempty"`
 	Title       string     `json:"title"`
 	Type        *IssueType `json:"type,omitempty"`
@@ -675,6 +718,7 @@ type Issue struct {
 	Priority        Priority    `json:"priority"`
 	Release         *Release    `json:"release"`
 	Reporter        Person      `json:"reporter"`
+	SprintId        *string     `json:"sprintId"`
 	StartDate       *string     `json:"startDate"`
 	Title           string      `json:"title"`
 	Type            IssueType   `json:"type"`
@@ -703,6 +747,7 @@ type IssueOptions struct {
 	People          []Person       `json:"people"`
 	Project         Project        `json:"project"`
 	Releases        []Release      `json:"releases"`
+	Sprints         []Sprint       `json:"sprints"`
 	WorkflowVersion int64          `json:"workflowVersion"`
 }
 
@@ -795,6 +840,15 @@ type Person struct {
 	Name string `json:"name"`
 }
 
+// PlanIssueInput defines model for PlanIssueInput.
+type PlanIssueInput struct {
+	BeforeId                *string `json:"beforeId,omitempty"`
+	BeforePositionVersion   *int64  `json:"beforePositionVersion,omitempty"`
+	ExpectedPositionVersion int64   `json:"expectedPositionVersion"`
+	ExpectedSprintId        *string `json:"expectedSprintId"`
+	SprintId                *string `json:"sprintId"`
+}
+
 // Priority defines model for Priority.
 type Priority string
 
@@ -828,6 +882,75 @@ type SaveBodyInput struct {
 
 // ScalarValue defines model for ScalarValue.
 type ScalarValue = json.RawMessage
+
+// Sprint defines model for Sprint.
+type Sprint struct {
+	BaselineAt     *time.Time     `json:"baselineAt"`
+	CompletedAt    *time.Time     `json:"completedAt"`
+	EndDate        *string        `json:"endDate"`
+	Goal           string         `json:"goal"`
+	Id             string         `json:"id"`
+	Name           string         `json:"name"`
+	NonWorkingDays []int          `json:"nonWorkingDays"`
+	StartDate      *string        `json:"startDate"`
+	StartedAt      *time.Time     `json:"startedAt"`
+	State          SprintState    `json:"state"`
+	Timezone       string         `json:"timezone"`
+	Tracking       SprintTracking `json:"tracking"`
+	Version        int64          `json:"version"`
+}
+
+// SprintComplete defines model for SprintComplete.
+type SprintComplete struct {
+	CarryToSprintId         *string `json:"carryToSprintId"`
+	ExpectedProjectRevision int64   `json:"expectedProjectRevision"`
+	ExpectedVersion         int64   `json:"expectedVersion"`
+}
+
+// SprintDelete defines model for SprintDelete.
+type SprintDelete struct {
+	ExpectedProjectRevision int64 `json:"expectedProjectRevision"`
+	ExpectedVersion         int64 `json:"expectedVersion"`
+}
+
+// SprintFields defines model for SprintFields.
+type SprintFields struct {
+	EndDate        *string `json:"endDate"`
+	Goal           string  `json:"goal"`
+	Name           string  `json:"name"`
+	NonWorkingDays []int   `json:"nonWorkingDays"`
+	StartDate      *string `json:"startDate"`
+	Timezone       string  `json:"timezone"`
+}
+
+// SprintStart defines model for SprintStart.
+type SprintStart struct {
+	EndDate                 *string `json:"endDate"`
+	ExpectedProjectRevision int64   `json:"expectedProjectRevision"`
+	ExpectedVersion         int64   `json:"expectedVersion"`
+	Goal                    string  `json:"goal"`
+	Name                    string  `json:"name"`
+	NonWorkingDays          []int   `json:"nonWorkingDays"`
+	StartDate               *string `json:"startDate"`
+	Timezone                string  `json:"timezone"`
+}
+
+// SprintState defines model for SprintState.
+type SprintState string
+
+// SprintTracking defines model for SprintTracking.
+type SprintTracking string
+
+// SprintUpdate defines model for SprintUpdate.
+type SprintUpdate struct {
+	EndDate         *string `json:"endDate"`
+	ExpectedVersion int64   `json:"expectedVersion"`
+	Goal            string  `json:"goal"`
+	Name            string  `json:"name"`
+	NonWorkingDays  []int   `json:"nonWorkingDays"`
+	StartDate       *string `json:"startDate"`
+	Timezone        string  `json:"timezone"`
+}
 
 // UpdateBoardInput defines model for UpdateBoardInput.
 type UpdateBoardInput struct {
@@ -955,6 +1078,12 @@ type MoveIssueParams struct {
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
 
+// PlanIssueParams defines parameters for PlanIssue.
+type PlanIssueParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
 // CreateProjectParams defines parameters for CreateProject.
 type CreateProjectParams struct {
 	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
@@ -1013,6 +1142,7 @@ type GetIssueViewParams struct {
 	Reporter  *[]string                    `form:"reporter,omitempty" json:"reporter,omitempty"`
 	Label     *[]string                    `form:"label,omitempty" json:"label,omitempty"`
 	Release   *[]string                    `form:"release,omitempty" json:"release,omitempty"`
+	Sprint    *[]string                    `form:"sprint,omitempty" json:"sprint,omitempty"`
 	Flagged   *bool                        `form:"flagged,omitempty" json:"flagged,omitempty"`
 	Group     *GetIssueViewParamsGroup     `form:"group,omitempty" json:"group,omitempty"`
 	Sort      *GetIssueViewParamsSort      `form:"sort,omitempty" json:"sort,omitempty"`
@@ -1054,12 +1184,42 @@ type CreateReleaseParams struct {
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
 
+// CreateSprintParams defines parameters for CreateSprint.
+type CreateSprintParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// DeleteSprintParams defines parameters for DeleteSprint.
+type DeleteSprintParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// UpdateSprintParams defines parameters for UpdateSprint.
+type UpdateSprintParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
 // SearchIssuesParams defines parameters for SearchIssues.
 type SearchIssuesParams struct {
 	Q       *string      `form:"q,omitempty" json:"q,omitempty"`
 	Project *string      `form:"project,omitempty" json:"project,omitempty"`
 	Type    *[]IssueType `form:"type,omitempty" json:"type,omitempty"`
 	Limit   *int         `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// CompleteSprintParams defines parameters for CompleteSprint.
+type CompleteSprintParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// StartSprintParams defines parameters for StartSprint.
+type StartSprintParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
 
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
@@ -1091,6 +1251,9 @@ type DuplicateIssueJSONRequestBody = EmptyAction
 
 // MoveIssueJSONRequestBody defines body for MoveIssue for application/json ContentType.
 type MoveIssueJSONRequestBody = MoveIssueInput
+
+// PlanIssueJSONRequestBody defines body for PlanIssue for application/json ContentType.
+type PlanIssueJSONRequestBody = PlanIssueInput
 
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = CreateProjectInput
@@ -1127,3 +1290,18 @@ type CreateLabelJSONRequestBody = CreateLabelInput
 
 // CreateReleaseJSONRequestBody defines body for CreateRelease for application/json ContentType.
 type CreateReleaseJSONRequestBody = CreateReleaseInput
+
+// CreateSprintJSONRequestBody defines body for CreateSprint for application/json ContentType.
+type CreateSprintJSONRequestBody = SprintFields
+
+// DeleteSprintJSONRequestBody defines body for DeleteSprint for application/json ContentType.
+type DeleteSprintJSONRequestBody = SprintDelete
+
+// UpdateSprintJSONRequestBody defines body for UpdateSprint for application/json ContentType.
+type UpdateSprintJSONRequestBody = SprintUpdate
+
+// CompleteSprintJSONRequestBody defines body for CompleteSprint for application/json ContentType.
+type CompleteSprintJSONRequestBody = SprintComplete
+
+// StartSprintJSONRequestBody defines body for StartSprint for application/json ContentType.
+type StartSprintJSONRequestBody = SprintStart

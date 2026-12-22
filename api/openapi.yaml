@@ -228,6 +228,7 @@ paths:
         - { name: reporter, in: query, schema: { type: array, items: { type: string } } }
         - { name: label, in: query, schema: { type: array, items: { type: string } } }
         - { name: release, in: query, schema: { type: array, items: { type: string } } }
+        - { name: sprint, in: query, schema: { type: array, items: { type: string } } }
         - { name: flagged, in: query, schema: { type: boolean } }
         - { name: group, in: query, schema: { type: string, enum: [parent, status, priority, assignee] } }
         - { name: sort, in: query, schema: { type: string, enum: [rank, key, title, status, priority, assignee, points, dueDate, updatedAt, createdAt] } }
@@ -645,6 +646,121 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/DeletedColumn' }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/sprints:
+    post:
+      operationId: createSprint
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SprintFields' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Sprint' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/sprints/{id}:
+    put:
+      operationId: updateSprint
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SprintUpdate' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Sprint' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteSprint
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SprintDelete' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BatchResult' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/sprints/{id}/start:
+    post:
+      operationId: startSprint
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SprintStart' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Sprint' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/sprints/{id}/complete:
+    post:
+      operationId: completeSprint
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SprintComplete' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Sprint' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/issues/{id}/plan:
+    post:
+      operationId: planIssue
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PlanIssueInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Issue' }
+        default: { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     session:
@@ -787,7 +903,7 @@ components:
       enum: [lowest, low, medium, high, highest]
     Issue:
       type: object
-      required: [id, key, number, title, description, type, priority, columnId, assignee, positionVersion, doneAt, reporter, parent, labels, release, points, startDate, dueDate, flagged, bodyVersion, createdAt, updatedAt, childCount, childDone]
+      required: [id, key, number, title, description, type, priority, columnId, assignee, positionVersion, doneAt, reporter, parent, labels, release, points, startDate, dueDate, flagged, bodyVersion, createdAt, updatedAt, childCount, childDone, sprintId]
       properties:
         id: { type: string }
         key: { type: string }
@@ -819,6 +935,7 @@ components:
         descendantCount: { type: integer, minimum: 0 }
         childCount: { type: integer, minimum: 0 }
         childDone: { type: integer, minimum: 0 }
+        sprintId: { type: string, nullable: true }
     Board:
       type: object
       required: [id, name, kind, project, columns, cards, people, isDefault, version, scope, scopeAvailable, workflowVersion]
@@ -857,6 +974,7 @@ components:
         dueDate: { type: string, nullable: true, x-omitempty: true }
         points: { type: integer, nullable: true, minimum: 0, maximum: 1000000, x-omitempty: true }
         flagged: { type: boolean }
+        sprintId: { type: string, nullable: true, x-omitempty: true }
     MoveIssueInput:
       type: object
       additionalProperties: false
@@ -916,7 +1034,7 @@ components:
     IssueOptions:
       type: object
       additionalProperties: false
-      required: [project, columns, people, labels, releases, myWorkCount, boards, workflowVersion]
+      required: [project, columns, people, labels, releases, myWorkCount, boards, workflowVersion, sprints]
       properties:
         project: { $ref: '#/components/schemas/Project' }
         columns: { type: array, items: { $ref: '#/components/schemas/Column' } }
@@ -926,6 +1044,7 @@ components:
         myWorkCount: { type: integer, minimum: 0 }
         boards: { type: array, items: { $ref: '#/components/schemas/BoardSummary' } }
         workflowVersion: { type: integer, format: int64, minimum: 1 }
+        sprints: { type: array, items: { $ref: '#/components/schemas/Sprint' } }
     IssueRow:
       type: object
       additionalProperties: false
@@ -953,7 +1072,7 @@ components:
       additionalProperties: false
       required: [field, expected, value]
       properties:
-        field: { type: string, enum: [title, type, priority, columnId, assigneeId, reporterId, parentId, startDate, dueDate, points, releaseId, flagged], x-enum-varnames: [FieldTitle, FieldType, FieldPriority, FieldColumnId, FieldAssigneeId, FieldReporterId, FieldParentId, FieldStartDate, FieldDueDate, FieldPoints, FieldReleaseId, FieldFlagged] }
+        field: { type: string, enum: [title, type, priority, columnId, assigneeId, reporterId, parentId, startDate, dueDate, points, releaseId, flagged, sprintId], x-enum-varnames: [FieldTitle, FieldType, FieldPriority, FieldColumnId, FieldAssigneeId, FieldReporterId, FieldParentId, FieldStartDate, FieldDueDate, FieldPoints, FieldReleaseId, FieldFlagged, FieldSprintId] }
         expected: { $ref: '#/components/schemas/ScalarValue' }
         value: { $ref: '#/components/schemas/ScalarValue' }
     EditIssueInput:
@@ -1174,3 +1293,84 @@ components:
         field: { type: string, enum: [assigneeId, parentId], x-enum-varnames: [LaneAssignee, LaneParent] }
         expected: { type: string, nullable: true }
         value: { type: string, nullable: true }
+    SprintState: { type: string, enum: [planned, active, completed], x-enum-varnames: [SprintPlanned, SprintActive, SprintCompleted] }
+    SprintTracking: { type: string, enum: [tracked, untracked], x-enum-varnames: [SprintTracked, SprintUntracked] }
+    Sprint:
+      type: object
+      additionalProperties: false
+      required: [id, name, goal, startDate, endDate, timezone, nonWorkingDays, state, version, tracking, startedAt, baselineAt, completedAt]
+      properties:
+        id: { type: string }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        goal: { type: string, maxLength: 2000 }
+        startDate: { type: string, nullable: true }
+        endDate: { type: string, nullable: true }
+        timezone: { type: string, minLength: 1, maxLength: 100 }
+        nonWorkingDays: { type: array, maxItems: 7, uniqueItems: true, items: { type: integer, minimum: 1, maximum: 7 } }
+        state: { $ref: '#/components/schemas/SprintState' }
+        version: { type: integer, format: int64, minimum: 1 }
+        tracking: { $ref: '#/components/schemas/SprintTracking' }
+        startedAt: { type: string, format: date-time, nullable: true }
+        baselineAt: { type: string, format: date-time, nullable: true }
+        completedAt: { type: string, format: date-time, nullable: true }
+    SprintFields:
+      type: object
+      additionalProperties: false
+      required: [name, goal, startDate, endDate, timezone, nonWorkingDays]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        goal: { type: string, maxLength: 2000 }
+        startDate: { type: string, nullable: true }
+        endDate: { type: string, nullable: true }
+        timezone: { type: string, minLength: 1, maxLength: 100 }
+        nonWorkingDays: { type: array, maxItems: 7, uniqueItems: true, items: { type: integer, minimum: 1, maximum: 7 } }
+    SprintUpdate:
+      type: object
+      additionalProperties: false
+      required: [name, goal, startDate, endDate, timezone, nonWorkingDays, expectedVersion]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        goal: { type: string, maxLength: 2000 }
+        startDate: { type: string, nullable: true }
+        endDate: { type: string, nullable: true }
+        timezone: { type: string, minLength: 1, maxLength: 100 }
+        nonWorkingDays: { type: array, maxItems: 7, uniqueItems: true, items: { type: integer, minimum: 1, maximum: 7 } }
+        expectedVersion: { type: integer, format: int64, minimum: 1 }
+    SprintStart:
+      type: object
+      additionalProperties: false
+      required: [name, goal, startDate, endDate, timezone, nonWorkingDays, expectedVersion, expectedProjectRevision]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        goal: { type: string, maxLength: 2000 }
+        startDate: { type: string, nullable: true }
+        endDate: { type: string, nullable: true }
+        timezone: { type: string, minLength: 1, maxLength: 100 }
+        nonWorkingDays: { type: array, maxItems: 7, uniqueItems: true, items: { type: integer, minimum: 1, maximum: 7 } }
+        expectedVersion: { type: integer, format: int64, minimum: 1 }
+        expectedProjectRevision: { type: integer, format: int64, minimum: 1 }
+    SprintComplete:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, expectedProjectRevision, carryToSprintId]
+      properties:
+        expectedVersion: { type: integer, format: int64, minimum: 1 }
+        expectedProjectRevision: { type: integer, format: int64, minimum: 1 }
+        carryToSprintId: { type: string, nullable: true }
+    SprintDelete:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, expectedProjectRevision]
+      properties:
+        expectedVersion: { type: integer, format: int64, minimum: 1 }
+        expectedProjectRevision: { type: integer, format: int64, minimum: 1 }
+    PlanIssueInput:
+      type: object
+      additionalProperties: false
+      required: [expectedPositionVersion, expectedSprintId, sprintId]
+      properties:
+        expectedPositionVersion: { type: integer, format: int64, minimum: 1 }
+        expectedSprintId: { type: string, nullable: true }
+        sprintId: { type: string, nullable: true }
+        beforeId: { type: string }
+        beforePositionVersion: { type: integer, format: int64, minimum: 1 }

@@ -535,6 +535,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{key}/sprints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createSprint"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{key}/sprints/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateSprint"];
+        post?: never;
+        delete: operations["deleteSprint"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sprints/{id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["startSprint"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sprints/{id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["completeSprint"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/issues/{id}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["planIssue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -644,6 +724,7 @@ export interface components {
             descendantCount?: number;
             childCount: number;
             childDone: number;
+            sprintId: string | null;
         };
         Board: {
             id: string;
@@ -679,6 +760,7 @@ export interface components {
             dueDate?: string | null;
             points?: number | null;
             flagged?: boolean;
+            sprintId?: string | null;
         };
         /** @description Omit both anchor fields to append. Provide both to place immediately before a versioned card in the target column. */
         MoveIssueInput: {
@@ -732,6 +814,7 @@ export interface components {
             boards: components["schemas"]["BoardSummary"][];
             /** Format: int64 */
             workflowVersion: number;
+            sprints: components["schemas"]["Sprint"][];
         };
         IssueRow: {
             issue: components["schemas"]["Issue"];
@@ -753,7 +836,7 @@ export interface components {
         ScalarValue: (string | null) | number | boolean;
         FieldChange: {
             /** @enum {string} */
-            field: "title" | "type" | "priority" | "columnId" | "assigneeId" | "reporterId" | "parentId" | "startDate" | "dueDate" | "points" | "releaseId" | "flagged";
+            field: "title" | "type" | "priority" | "columnId" | "assigneeId" | "reporterId" | "parentId" | "startDate" | "dueDate" | "points" | "releaseId" | "flagged" | "sprintId";
             expected: components["schemas"]["ScalarValue"];
             value: components["schemas"]["ScalarValue"];
         };
@@ -921,6 +1004,81 @@ export interface components {
             field: "assigneeId" | "parentId";
             expected: string | null;
             value: string | null;
+        };
+        /** @enum {string} */
+        SprintState: "planned" | "active" | "completed";
+        /** @enum {string} */
+        SprintTracking: "tracked" | "untracked";
+        Sprint: {
+            id: string;
+            name: string;
+            goal: string;
+            startDate: string | null;
+            endDate: string | null;
+            timezone: string;
+            nonWorkingDays: number[];
+            state: components["schemas"]["SprintState"];
+            /** Format: int64 */
+            version: number;
+            tracking: components["schemas"]["SprintTracking"];
+            /** Format: date-time */
+            startedAt: string | null;
+            /** Format: date-time */
+            baselineAt: string | null;
+            /** Format: date-time */
+            completedAt: string | null;
+        };
+        SprintFields: {
+            name: string;
+            goal: string;
+            startDate: string | null;
+            endDate: string | null;
+            timezone: string;
+            nonWorkingDays: number[];
+        };
+        SprintUpdate: {
+            name: string;
+            goal: string;
+            startDate: string | null;
+            endDate: string | null;
+            timezone: string;
+            nonWorkingDays: number[];
+            /** Format: int64 */
+            expectedVersion: number;
+        };
+        SprintStart: {
+            name: string;
+            goal: string;
+            startDate: string | null;
+            endDate: string | null;
+            timezone: string;
+            nonWorkingDays: number[];
+            /** Format: int64 */
+            expectedVersion: number;
+            /** Format: int64 */
+            expectedProjectRevision: number;
+        };
+        SprintComplete: {
+            /** Format: int64 */
+            expectedVersion: number;
+            /** Format: int64 */
+            expectedProjectRevision: number;
+            carryToSprintId: string | null;
+        };
+        SprintDelete: {
+            /** Format: int64 */
+            expectedVersion: number;
+            /** Format: int64 */
+            expectedProjectRevision: number;
+        };
+        PlanIssueInput: {
+            /** Format: int64 */
+            expectedPositionVersion: number;
+            expectedSprintId: string | null;
+            sprintId: string | null;
+            beforeId?: string;
+            /** Format: int64 */
+            beforePositionVersion?: number;
         };
     };
     responses: {
@@ -1324,6 +1482,7 @@ export interface operations {
                 reporter?: string[];
                 label?: string[];
                 release?: string[];
+                sprint?: string[];
                 flagged?: boolean;
                 group?: "parent" | "status" | "priority" | "assignee";
                 sort?: "rank" | "key" | "title" | "status" | "priority" | "assignee" | "points" | "dueDate" | "updatedAt" | "createdAt";
@@ -1994,6 +2153,188 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeletedColumn"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createSprint: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SprintFields"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Sprint"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateSprint: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                key: components["parameters"]["ProjectKey"];
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SprintUpdate"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Sprint"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteSprint: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                key: components["parameters"]["ProjectKey"];
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SprintDelete"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    startSprint: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SprintStart"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Sprint"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    completeSprint: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SprintComplete"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Sprint"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    planIssue: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanIssueInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Issue"];
                 };
             };
             default: components["responses"]["Error"];
