@@ -81,7 +81,7 @@ Run `make test-cache` for the disposable Valkey check. It warms project configur
 
 Run `make test-policy` for mandatory enrollment on a separate temporary workspace. `make test-restore` uses loopback port 18793 and restores a named PostgreSQL point in time, matching private files and an empty cache on new disposable volumes.
 
-Run `make test-scale` for the optional [10,000-issue workload](docs/quality/README.md#m7). It measures API percentiles, checks both burndown units against 10,000 changes, verifies oversized history snapshots and exercises browser navigation beyond the first visible cards.
+Run `make test-scale` for the optional [10,000-issue workload](docs/quality/README.md#m7). It measures API percentiles, checks both burndown units against 10,000 changes, verifies large document history and upgrade costs, and exercises browser navigation beyond the first visible cards.
 
 Run [the CI script](ci/check.sh) on a clean checkout with those toolchains and a Docker daemon.
 

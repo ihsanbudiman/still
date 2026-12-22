@@ -257,6 +257,14 @@ The [administration and release plan](m7.md) records identity, CSV, recovery, ve
 - Initial browser failures led to handling a new fragment on a previously open password reset form, waiting for the new screen before filling a reused label, and keyboard access to a scrolling settings region. All nine Chromium scenarios and a separate mandatory enrollment run passed. Visual inspection led to a compact settings picker on phones. A 360px dark-mode check confirmed the active section remained visible. On `4277f2c`, independent WebKit QA passed 9/9 plus 1/1 in a fresh mandatory enrollment stack, including eight automated accessibility scans. Dedicated credential tests disable traces and screenshots. No manual screen-reader assessment was performed.
 - Formatting, Svelte and TypeScript checks passed with all 204 frontend unit tests. Staticcheck identified an error name, repeated cache assertions, a first-rune loop and a test status literal. After `7c591b1`, regeneration, module verification, vet and Staticcheck passed.
 
+### Review corrections and regression checks
+
+- Both first-pass reviews requested changes. `0130d26` verifies every enrolled seed before serving, including an already migrated restore. The wrong-key restoration test originally left the throwaway key in the invoking shell. `7c0bf36` confines it to a subprocess. Both key cases then passed on a fresh recovery target.
+- `81b7004` rechecks the captured session in the same read snapshot as the actor, directory or security details, records workspace lock waits and enables verified authenticator replacement. A promotion between middleware and handler now returns 401. Recovery after the last code, expiry, retries and factor attempt limits passed with PostgreSQL and Go’s race detector. `7631e0c` tests tag uniqueness and setup preservation on upgrade.
+- `eede5ae` binds recovery codes to a fresh session check and accounts for a shared cookie changing across tabs. The policy test covers a failed recheck, replacement under mandatory two-step sign-in, a rejected old code, an account switch while the kit is open, and ordinary enrollment. Invitations, join requests and password resets accept internationalized email addresses.
+- `159c437` prevents creation and duplication outside the browser-safe integer range. `ead5e1b` limits imported numbers to 2,147,483,647, prevents unfinished issues from disappearing into completed sprints and previews the first non-Done column for blank statuses.
+- The first full Chromium run passed 206/212. A temporary project sorted ahead of the shared fixture in five tests. One editor missed a changed issue label on draft reopen. `f1f0407` isolates the temporary project and evicts cached content on denied settings reads or writes. `8a58711` refreshes mounted links from the component’s authorized lookup. The focused Chromium run passed 52/52. Four runs each of the late settings denial and draft reopen cases passed, with both immediate and deliberately delayed link responses. Frontend checks passed with zero Svelte warnings and 207 unit tests.
+
 ### Local performance
 
 The [issue view workload](../../server/internal/issues/discovery_load_test.go) and [burndown workload](../../server/internal/issues/report_load_test.go) exercise authenticated HTTP handlers against Docker PostgreSQL. Measurements use a single reader, 30 samples after warmup, a constrained Go process and no browser or HTTP transport time. Results here describe this machine. The ordinary API targets are 200 ms p95 for reads and 300 ms for writes and uncached reports.
@@ -277,4 +285,21 @@ The [issue view workload](../../server/internal/issues/discovery_load_test.go) a
 
 The report had 9,000 starting issues, 10,000 changes in 14 days and 100 events in the first page. Both units agreed byte-for-byte across cache modes. The fallback workload used a missing socket. The separate Docker dependency test exercises real Valkey. In a single Chromium scale run the first visible cards appeared after 447 ms, search found the final card in 136 ms and All issues opened in 180 ms. The Board initially rendered 200 cards.
 
-The [maximum document stress case](../../server/internal/issues/history_load_test.go) took **5.07 seconds** for a single priority edit of 200 issues plus a replay. Every issue contained 20,000 characters over 10,000 lines. The test verified the prior and new document snapshots, one committed revision and an identical receipt. This extreme case still exceeds the ordinary latency budget and holds the project lock longer.
+#### Document history
+
+The first [maximum document stress case](../../server/internal/issues/history_load_test.go) took 5.07 seconds. Each of 200 issues had 20,000 characters over 10,000 lines. Scalar edits copied both rich documents into every history row. With `df7087e`, each document version retains its exact rich body and plain text once. The activity feed reads compact history. The internal `issue_history_full` view reconstructs documents for inspection, without relying on live content. Reading hundreds of expanded historical documents is still expensive.
+
+The paired workload used disposable databases, the same Go concurrency limit and the same three priority changes with different receipt keys. Every replay returned its original response. All 600 history entries retained the expected priority, text and full document. The older build used its original history table for verification.
+
+| Local measurement | Before, `7631e0c` | Versioned documents, `df7087e` |
+|---|---:|---:|
+| Three individual 200-issue edits | 5.292 / 5.258 / 5.316 s | 67 / 63 / 65 ms |
+| Replay range | 6–7 ms | 8–10 ms |
+| Populate the 200 issues | 403 ms | 438 ms |
+| History and document storage before edits, including indexes | 0.03 MB | 2.70 MB |
+| Growth for 600 edits | 16.91 MB | 1.43 MB |
+| One maximum document replacement | 186 ms | 164 ms |
+| Apply 200 CSV rows, 1,000 characters each | 40 ms | 46 ms |
+| Ordinary 200-issue edit p95, 30 samples on 10,000 issues | 71.7 ms | 50.6 ms |
+
+The [populated schema-8 upgrade](../../server/db/issue_documents_load_test.go) took 84 ms for 10,000 issues, including 200 maximum multiline documents, and the new table and indexes used 4.73 MB. These synthetic documents compress well. The individual timings are observations on a local Docker host. Capacity planning needs representative text, concurrent users and the deployment’s actual storage. See the [upgrade and recovery notes](../operations/restore.md#issue-history-and-schema-upgrades).
