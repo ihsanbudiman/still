@@ -126,7 +126,7 @@
         : createBoard(key, data, token);
     });
     if (result && active && board.id === id) {
-      close();
+      await close();
       if (creating || deleting) selectBoard(deleting ? defaultBoardId : result.id);
     }
     if (result) await updates.configured(result);

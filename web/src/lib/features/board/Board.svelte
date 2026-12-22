@@ -242,6 +242,7 @@
 
 <div
   bind:this={viewport}
+  data-board-id={board.id}
   {@attach focusWhenScrollable}
   class="board"
   role="region"

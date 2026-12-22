@@ -146,7 +146,7 @@
       // A reorder should restore focus after the keyed controls have moved.
       // For removal, focus the destination while the source is still mounted.
       settling = true;
-      if (!moving && active) close(deleting ? destination : undefined);
+      if (!moving && active) await close(deleting ? destination : undefined);
       try {
         await updates.workflow(expectedWorkflowVersion, result, columns);
         await origin.refresh();

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import {
     ApiError,
@@ -11,6 +11,7 @@
     type Project
   } from '$lib/api/client';
   import { confirmMove, type Move } from '$lib/features/board/move';
+  import { recoveryFocus, reveal } from '$lib/features/board/focus';
   import { scopeIdentity } from '$lib/features/board/filters';
   import { viewPath, type View } from '$lib/state/navigation';
   import { failure, retryable } from '$lib/state/requests';
@@ -81,23 +82,55 @@
         (selection && selection.version > query.data.version) ||
         options.data.workflowVersion > query.data.workflowVersion)
   );
-  // Preserve the rendered cells, focused controls and editors during a
-  // compatible refresh. Immediately discard cards if eligibility changes.
-  const changed = $derived(
-    directoryCurrent &&
-      selection &&
-      query.data &&
-      options.data &&
-      (scopeIdentity(selection) !== scopeIdentity(query.data) ||
-        (!query.isFetching &&
-          (selection.version !== query.data.version ||
-            selection.scopeLabel !== query.data.scopeLabel ||
-            (options.data.workflowVersion > query.data.workflowVersion &&
-              (query.isError || options.data.project.revision > query.data.project.revision)) ||
-            (query.isError &&
-              selection.scope.kind !== 'all' &&
-              options.data.project.revision > query.data.project.revision))))
-  );
+  // A split rename or reorder can keep the rendered cells and editors.
+  // Missing columns, changed categories and previously failed reads cannot
+  // safely use the old cards, including while a retry is in progress.
+  const changed = $derived.by(() => {
+    const cards = query.data,
+      directory = options.data;
+    if (!directoryCurrent || !selection || !cards || !directory) return false;
+    if (scopeIdentity(selection) !== scopeIdentity(cards)) return true;
+    const newerWorkflow = directory.workflowVersion > cards.workflowVersion;
+    if (
+      newerWorkflow &&
+      cards.columns.some(
+        (c) => directory.columns.find((next) => next.id === c.id)?.category !== c.category
+      )
+    )
+      return true;
+    if (query.isFetching && !query.isError) return false;
+    return (
+      selection.version !== cards.version ||
+      selection.scopeLabel !== cards.scopeLabel ||
+      newerWorkflow ||
+      (query.isError &&
+        selection.scope.kind !== 'all' &&
+        directory.project.revision > cards.project.revision)
+    );
+  });
+
+  // A different scope needs a complete read, which temporarily unmounts
+  // the grid. Keep the user's keyboard destination across the loading UI.
+  let resumeFocus: (() => HTMLElement | null) | undefined;
+  $effect.pre(() => {
+    if (view !== 'board') {
+      resumeFocus = undefined;
+      return;
+    }
+    if (changed && selection?.scopeAvailable) {
+      resumeFocus ??= recoveryFocus();
+    } else if (resumeFocus) {
+      const target = resumeFocus;
+      resumeFocus = undefined;
+      void tick().then(() => {
+        if (
+          document.activeElement === document.body &&
+          !document.querySelector('[role="dialog"],[role="menu"]')
+        )
+          reveal(target());
+      });
+    }
+  });
   const board = $derived.by((): Board | undefined => {
     if (needsBoard && query.data) {
       if (changed && selection && options.data) {

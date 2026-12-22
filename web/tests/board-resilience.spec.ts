@@ -10,6 +10,7 @@ import {
   item,
   namedBoard,
   submitDialog,
+  switcher,
   type Sample
 } from './board-fixtures';
 import type { Page, Route } from '@playwright/test';
@@ -246,7 +247,18 @@ test('deleting a populated column cannot revive an older workflow when both read
   await expect(button(page, 'Add issue to ' + source.name)).toHaveCount(0);
   await expect(button(page, 'Options for the ' + source.name + ' column')).toHaveCount(0);
   await page.unroute('**/boards/*/cards', busy);
+  const hold = await delayCards(page);
   await button(page, 'Retry').click();
+  await hold.started;
+  try {
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Loading current board' })
+    ).toBeVisible();
+    await expect(button(page, 'Add issue to ' + source.name)).toHaveCount(0);
+    await expect(page.locator('[data-column-header]')).toHaveCount(0);
+  } finally {
+    hold.release();
+  }
   await expect(button(page, 'Options for the Review now column')).toBeVisible();
   await expect(card(page, issue.key)).toBeVisible();
   expect((await p.get(issue.number)).columnId).toBe(destination.id);
@@ -283,4 +295,51 @@ test('history Forward cannot reopen a deleted detail for editing when its lookup
   await button(page, 'Undo').click();
   await card(page, issue.key).click();
   await expect(button(panel, 'Delete issue')).toBeEnabled();
+});
+
+async function delayCards(page: Page) {
+  const seen = Promise.withResolvers<void>();
+  const wait = Promise.withResolvers<void>();
+  await page.route(
+    '**/boards/*/cards',
+    async (route) => {
+      const response = await route.fetch();
+      seen.resolve();
+      await wait.promise;
+      await route.fulfill({ response });
+    },
+    { times: 1 }
+  );
+  return { started: seen.promise, release: wait.resolve };
+}
+
+test('changing scope by keyboard restores focus to the switcher after the complete snapshot arrives', async ({
+  page
+}) => {
+  const p = await newProject(page.request);
+  const task = await p.create('In full scope');
+  const bug = await p.create('Initial bug', { type: 'bug' });
+  const view = await namedBoard(page, p, 'Dispatch', { kind: 'type', type: 'bug' });
+  await page.goto(boardURL(p, view.id));
+  await expect(card(page, bug.key)).toBeVisible();
+  const switchBoard = switcher(page, view.name);
+  await switchBoard.press('Enter');
+  await item(page, 'Board settings').press('Enter');
+  const dialog = page.getByRole('dialog');
+  await combo(dialog, 'Scope').selectOption('all');
+  const hold = await delayCards(page);
+  await button(dialog, 'Save').press('Enter');
+  await hold.started;
+  try {
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Loading current board' })
+    ).toBeVisible();
+    await expect(page.locator('[data-column-header]')).toHaveCount(0);
+  } finally {
+    hold.release();
+  }
+  await expect(card(page, task.key)).toBeVisible();
+  await expect(switchBoard).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(item(page, 'Board settings')).toBeVisible();
 });

@@ -52,3 +52,28 @@ export async function preserveFocus(board: HTMLElement) {
     : target;
   reveal(button ?? board.querySelector<HTMLElement>('.summary button'));
 }
+
+export function recoveryFocus() {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || !active.closest('[data-board-id]')) return;
+  const id = active.closest<HTMLElement>('[data-board-id]')?.dataset.boardId;
+  if (!id) return;
+  const column = active.closest<HTMLElement>('[data-column-header]')?.dataset.columnHeader;
+  const control = active.matches('[data-add-issue]')
+    ? '[data-add-issue]'
+    : '[aria-haspopup="menu"]';
+  const issue = active.closest<HTMLElement>('[data-issue-key]')?.dataset.issueKey;
+  return () => {
+    const board = document.querySelector<HTMLElement>('[data-board-id="' + CSS.escape(id) + '"]');
+    const original = column
+      ? '[data-column-header="' + CSS.escape(column) + '"] ' + control
+      : issue
+        ? '[data-issue-key="' + CSS.escape(issue) + '"]'
+        : undefined;
+    return (
+      (original && board?.querySelector<HTMLElement>(original)) ||
+      board?.querySelector<HTMLElement>('.summary [aria-haspopup="menu"]') ||
+      null
+    );
+  };
+}
