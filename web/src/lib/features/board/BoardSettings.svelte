@@ -9,12 +9,15 @@
     deleteBoard,
     updateBoard,
     type BoardKind,
+    type BoardSummary,
+    type DeletedBoard,
     type BoardScope,
     type Board,
     type IssueOptions,
     type IssueRef
   } from '$lib/api/client';
   import { useWrite } from '../issues/write';
+  import { useBoardUpdates } from '$lib/state/board-updates';
   import { failure } from '$lib/state/requests';
   import ParentPicker from '../issues/ParentPicker.svelte';
   import BoardDialog from './BoardDialog.svelte';
@@ -54,7 +57,8 @@
   const creating = origin.action === 'add' || origin.action === 'duplicate';
   const deleting = origin.action === 'delete';
   const isDefault = !creating && origin.board.isDefault;
-  const { draft, save } = useWrite<never, { id: string }>(
+  const updates = useBoardUpdates(origin.project.id);
+  const { draft, save } = useWrite<never, BoardSummary | DeletedBoard>(
     origin.project.id,
     'board',
     origin.board.id,
@@ -125,6 +129,7 @@
       close();
       if (creating || deleting) selectBoard(deleting ? defaultBoardId : result.id);
     }
+    if (result) await updates.configured(result);
     if (result || draft.conflict || unavailable(draft.error)) await origin.refresh();
   }
 </script>

@@ -3,7 +3,7 @@
   import { focusWhenScrollable } from '$lib/scrollable';
   import { Flag, Maximize2, X } from '@lucide/svelte';
   import { Dialog } from 'bits-ui';
-  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import { createQuery } from '@tanstack/svelte-query';
   import {
     getIssue,
     type Board,
@@ -14,6 +14,7 @@
   } from '$lib/api/client';
   import { failure, retryable } from '$lib/state/requests';
   import RefreshWarning from '$lib/components/RefreshWarning.svelte';
+  import { useBoardUpdates } from '$lib/state/board-updates';
   import { useSession } from '$lib/state/session';
   import { parseIssueKey } from '$lib/state/navigation';
   import { Button } from '$lib/components/ui/button';
@@ -65,7 +66,6 @@
   } = $props();
 
   const session = useSession();
-  const client = useQueryClient();
   const writable = $derived(session.me.permissions.includes('issue.write'));
   // The shell keys this instance on project and issue. Keep completions in
   // the originating namespace even after navigating to another project.
@@ -74,6 +74,7 @@
   const valid = $derived(
     !!parsed && parsed.project === projectKey && projectId === options.project.id
   );
+  const updates = useBoardUpdates(projectId);
   const queryKey = [...session.scope, 'issue', projectId, parsed?.number];
   const card = $derived(board.cards.find((item) => item.key === parsed?.key));
   const lookup = createQuery(() => ({
@@ -118,19 +119,7 @@
 
   async function saved(result: Issue) {
     if (result.key !== parsed?.key || result.number !== parsed?.number) return;
-    await client.cancelQueries({ queryKey });
-    client.setQueryData<Issue>(queryKey, (cached) => {
-      if (
-        !cached ||
-        cached.id !== result.id ||
-        !result.body ||
-        cached.bodyVersion > result.bodyVersion ||
-        cached.positionVersion > result.positionVersion ||
-        Date.parse(cached.updatedAt) > Date.parse(result.updatedAt)
-      )
-        return cached;
-      return result;
-    });
+    await updates.edited(result);
     await refresh();
   }
   function restoreCard(event: Event) {

@@ -11,7 +11,7 @@
   import IssueCard from './IssueCard.svelte';
   import IssueType from './IssueType.svelte';
   import StatusMark from './StatusMark.svelte';
-  import { filterQuery, type BoardGroup, type Filters } from './filters';
+  import { filterQuery, scopeIdentity, type BoardGroup, type Filters } from './filters';
   import { boardDisplay, chunk, dropAnchor, laneEnd, type ColumnStats, type Lane } from './lanes';
   import { label } from './options';
   import { type Move, placement, nextIssue, laneId } from './move';
@@ -77,7 +77,8 @@
 
   // Render complete rows and independently expand each cell in 50-card slices.
   // A filter/board change starts a fresh window, never an incomplete search.
-  const view = $derived([board.id, board.version, group, filterQuery(filters)].join(':'));
+  const view = $derived([board.id, scopeIdentity(board), group, filterQuery(filters)].join(':'));
+  const dragView = $derived(view + ':' + board.version);
   let expanded = $state.raw<{ view: string; sizes: Record<string, number>; rows: number }>();
   const windowSize = $derived(
     expanded?.view === view
@@ -122,7 +123,7 @@
     target = undefined;
   }
   function dragOver(event: DragEvent, cell: string, column: Column, row: Lane, cards: Issue[]) {
-    if (!dragged || !move || pending || dragged.view !== view) return;
+    if (!dragged || !move || pending || dragged.view !== dragView) return;
     event.preventDefault();
     if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
     const buttons = (event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(
@@ -138,7 +139,7 @@
     const { issue, view: from } = dragged;
     const { request } = target;
     end();
-    if (!move || pending || from !== view) return;
+    if (!move || pending || from !== dragView) return;
     if (firstNext && firstNext.id === request.input.beforeId) expand(cell);
     if (
       issue.columnId !== request.input.columnId ||
@@ -332,7 +333,7 @@
                     completed={column.category === 'done'}
                     {open}
                     draggable={!!move && !pending}
-                    start={(issue) => (dragged = { issue, view })}
+                    start={(issue) => (dragged = { issue, view: dragView })}
                     {end}
                   />
                 </CardActions>

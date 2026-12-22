@@ -11,6 +11,7 @@
     type Project
   } from '$lib/api/client';
   import { confirmMove, type Move } from '$lib/features/board/move';
+  import { scopeIdentity } from '$lib/features/board/filters';
   import { viewPath, type View } from '$lib/state/navigation';
   import { failure, retryable } from '$lib/state/requests';
   import RefreshWarning from './RefreshWarning.svelte';
@@ -78,18 +79,21 @@
       options.data.project.revision >= query.data.project.revision
   );
   const selection = $derived(options.data?.boards.find((b) => b.id === selectedId));
+  // Preserve the rendered cells, focused controls and editors during a
+  // compatible refresh. Immediately discard cards if eligibility changes.
   const changed = $derived(
     directoryCurrent &&
       selection &&
       query.data &&
       options.data &&
-      (selection.version !== query.data.version ||
-        selection.scopeAvailable !== query.data.scopeAvailable ||
-        selection.scopeLabel !== query.data.scopeLabel ||
-        options.data.workflowVersion !== query.data.workflowVersion ||
-        (query.isError &&
-          selection.scope.kind !== 'all' &&
-          options.data.project.revision > query.data.project.revision))
+      (scopeIdentity(selection) !== scopeIdentity(query.data) ||
+        (!query.isFetching &&
+          (selection.version !== query.data.version ||
+            selection.scopeLabel !== query.data.scopeLabel ||
+            options.data.workflowVersion !== query.data.workflowVersion ||
+            (query.isError &&
+              selection.scope.kind !== 'all' &&
+              options.data.project.revision > query.data.project.revision))))
   );
   const board = $derived.by((): Board | undefined => {
     if (needsBoard && query.data) {

@@ -74,6 +74,7 @@
   let destination = $state('');
   let impact = $state.raw<ColumnImpact>();
   let renewed = $state(false);
+  let settling = $state(false);
   const preview = createMutation(() => ({ mutationFn: () => getColumnImpact(project.key, id) }));
   const needsPreview = changing || deleting;
   const populated = $derived(deleting && impact && needsDestination(impact));
@@ -132,14 +133,23 @@
   }
   async function submit() {
     const data = input;
-    if (!data || disabled || draft.pending) return;
+    if (!data || disabled || draft.pending || settling) return;
     const { key } = project;
     const result = await save(data, (token) => {
       if ('columnIds' in data) return orderColumns(key, data, token);
       if (!('name' in data)) return deleteColumn(key, id, data, token);
       return adding ? createColumn(key, data, token) : updateColumn(key, id, data, token);
     });
-    if (result) {
+    if (result && moving) {
+      // Firefox can blur a focused button when its column is reordered.
+      // Keep the dialog locked until the new order has been reconciled.
+      settling = true;
+      try {
+        await origin.refresh();
+      } finally {
+        if (active) close();
+      }
+    } else if (result) {
       if (active) close(deleting ? destination : undefined);
       await origin.refresh();
     } else if (draft.conflict) {
@@ -162,7 +172,7 @@
   title={titles[action]}
   close={cancel}
   {submit}
-  locked={draft.pending}
+  locked={draft.pending || settling}
   {disabled}
   destructive={deleting}
   label={retry ? 'Retry' : adding || changing || deleting || moving ? titles[action] : 'Save'}

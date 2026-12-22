@@ -141,7 +141,10 @@
   const origin = untrack(() => ({ confirmed, refresh }));
   const display = $derived(moves.optimistic ? projectMove(board, moves.optimistic) : board);
   const count = $derived(
-    view === 'board' && board.isDefault && boardReady
+    view === 'board' &&
+      board.isDefault &&
+      boardReady &&
+      (moves.optimistic || board.project.revision >= options.project.revision)
       ? filterIssues(display, mine, userId).length
       : options.myWorkCount
   );

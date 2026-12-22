@@ -13,6 +13,18 @@ export type Filters = {
 
 export const mine: Filters = { assignee: 'me', status: 'open', sprint: 'all' };
 
+// A rename or a different board kind does not change the saved card set.
+export function scopeIdentity({ scope, scopeAvailable }: Pick<Board, 'scope' | 'scopeAvailable'>) {
+  return [
+    scopeAvailable,
+    scope.kind,
+    scope.type,
+    scope.epicId,
+    scope.assigneeId,
+    scope.labelId
+  ].join(':');
+}
+
 export function parseFilters(params: URLSearchParams): Filters {
   const assignee = params.get('assignee');
   return {

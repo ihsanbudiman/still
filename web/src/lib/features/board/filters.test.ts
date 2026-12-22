@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Board, Issue } from '$lib/api/client';
-import { filterIssues, filterQuery, inScope, mine, parseFilters } from './filters';
+import { configuredBoard, currentEdit, editedBoard } from '$lib/state/board-updates';
+import { filterIssues, filterQuery, inScope, mine, parseFilters, scopeIdentity } from './filters';
 import { boardDisplay, chunk, columnOrder, dropAnchor, laneEnd } from './lanes';
 import { confirmMove, nextIssue, placement, projectMove } from './move';
 
@@ -397,5 +398,54 @@ describe('versioned placement', () => {
     expect(columnOrder(columns, 'queue', 'queue')).toBeUndefined();
     expect(columnOrder(columns, 'unknown', 'closed')).toBeUndefined();
     expect(columns[0].id).toBe('queue');
+  });
+});
+
+describe('confirmed writes and split refreshes', () => {
+  it('keeps eligible cards on a rename and drops stale targets and out-of-scope cards after a scope change', () => {
+    const old: Board = {
+      ...board,
+      isDefault: false,
+      scope: { kind: 'assignee', assigneeId: me.id },
+      scopeLabel: me.name,
+      cards: [item, third]
+    };
+    const renamed = { ...old, name: 'Another name', version: 2 };
+    expect(scopeIdentity(renamed)).toBe(scopeIdentity(old));
+    const { id, name, kind, isDefault, scopeAvailable } = old;
+    const next = configuredBoard(old, {
+      id,
+      name,
+      kind,
+      isDefault,
+      scopeAvailable,
+      version: 3,
+      scope: { kind: 'type', type: 'task' }
+    });
+    expect(next.cards).toEqual([]);
+    expect(next.scopeLabel).toBeUndefined();
+    expect(scopeIdentity(next)).not.toBe(scopeIdentity(old));
+    expect(configuredBoard(next, renamed)).toBe(next);
+    expect(configuredBoard(next, { ...renamed, id: 'elsewhere', version: 4 })).toBe(next);
+    expect(old.cards).toEqual([item, third]);
+  });
+  it('never replays a prior edit over newer work, even within a millisecond', () => {
+    const saved = { ...item, updatedAt: '2026-12-20T08:00:00.001156Z', title: 'Saved' };
+    expect(currentEdit(item, saved)).toBe(true);
+    expect(currentEdit({ ...item, updatedAt: '2026-12-20T08:00:00.001157Z' }, saved)).toBe(false);
+    expect(currentEdit({ ...item, positionVersion: 3 }, saved)).toBe(false);
+    expect(currentEdit({ ...item, bodyVersion: 2 }, saved)).toBe(false);
+    expect(currentEdit({ ...item, key: 'ZZ-1' }, saved)).toBe(false);
+    expect(editedBoard(board, saved).cards).toEqual([saved, second, third]);
+    expect(editedBoard(board, { ...saved, id: 'unseen' })).toBe(board);
+    const scoped: Board = {
+      ...board,
+      isDefault: false,
+      scope: { kind: 'assignee', assigneeId: me.id },
+      cards: [item, third]
+    };
+    expect(editedBoard(scoped, { ...saved, assignee: other }).cards).toEqual([third]);
+    const moved = { ...saved, columnId: 'closed', positionVersion: 3 };
+    expect(editedBoard(board, moved).cards).toEqual([second, third, moved]);
   });
 });
