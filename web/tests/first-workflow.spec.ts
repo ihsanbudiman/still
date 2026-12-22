@@ -17,7 +17,7 @@ async function snapshot(request: APIRequestContext, project: Project): Promise<B
   return response.json();
 }
 
-async function projectWithCards(request: APIRequestContext) {
+async function projectWithCards(request: APIRequestContext, assigned = false) {
   await loginAPI(request, 'admin');
   const me: Me = await (await request.get('/api/v1/me')).json();
   const key = newKey();
@@ -36,7 +36,7 @@ async function projectWithCards(request: APIRequestContext) {
   for (const title of ['First card', 'Second card', 'Third card']) {
     const created = await request.post('/api/v1/projects/' + key + '/issues', {
       headers: headers(),
-      data: { title, columnId: board.columns[0].id }
+      data: { title, columnId: board.columns[0].id, assigneeId: assigned ? me.user.id : undefined }
     });
     expect(created.status()).toBe(201);
   }
@@ -111,7 +111,10 @@ test('first administrator signs in, makes a private project, creates and moves t
   await expect(card(column(page, 'In progress'), key + '-1')).toBeVisible();
   await expect(card(column(page, 'To do'), key + '-2')).toBeVisible();
   await page.goto('/issue/' + key + '-1');
-  await expect(page.getByText('Set up notebooks', { exact: true }).first()).toBeVisible();
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(key + '-1');
+  await expect(dialog).toContainText('Set up notebooks');
+  await expect(dialog).toContainText('A synthetic description.');
   await page.goto('/p/' + key);
   await expect(card(page, key + '-2')).toBeVisible();
   await page
@@ -267,4 +270,152 @@ test('incorrect credentials stay generic and external return destinations are di
   await loginUI(page, 'viewer');
   await expect(page).toHaveURL((url) => url.origin === origin && url.pathname === '/');
   await expect(card(page, 'WR-11')).toBeVisible();
+});
+
+async function moveFromPanel(page: Page, destination: string) {
+  const dialog = page.getByRole('dialog');
+  await dialog
+    .getByRole('combobox', { name: 'Move to', exact: true })
+    .selectOption({ label: destination });
+  await dialog.getByRole('button', { name: 'Move issue', exact: true }).click();
+}
+
+test('a delayed failure stays with the original card when another panel is open', async ({
+  page
+}) => {
+  const { project, cards } = await projectWithCards(page.request);
+  const [first, second] = cards;
+  const path = '/api/v1/issues/' + first.id + '/move';
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const retryKeys: string[] = [];
+  await page.route('**' + path, async (route) => {
+    retryKeys.push(route.request().headers()['idempotency-key']);
+    if (retryKeys.length > 1) return route.continue();
+    await gate;
+    await route.fulfill({
+      status: 503,
+      json: { code: 'unavailable', message: 'Please try again.' }
+    });
+  });
+  await page.goto('/p/' + project.key + '/board');
+  await card(page, first.key).click();
+  const posted = page.waitForRequest((req) => req.url().endsWith(path));
+  const failed = page.waitForResponse((res) => res.url().endsWith(path) && res.status() === 503);
+  const dialog = page.getByRole('dialog');
+  try {
+    await moveFromPanel(page, 'In progress');
+    await posted;
+    await page.keyboard.press('Escape');
+    await expect(dialog).not.toBeVisible();
+    await card(page, second.key).click();
+    await expect(dialog).toContainText(second.title);
+  } finally {
+    release();
+  }
+  await failed;
+  await expect(dialog.getByRole('combobox', { name: 'Move to', exact: true })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
+  await expect(dialog).not.toContainText('Please try again.');
+  await page.keyboard.press('Escape');
+  const alert = page.getByRole('alert').filter({ hasText: first.key });
+  await expect(alert).toBeVisible();
+  await alert.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(card(column(page, 'In progress'), first.key)).toBeVisible();
+  await expect
+    .poll(
+      async () =>
+        (await snapshot(page.request, project)).cards.find((item) => item.id === first.id)
+          ?.positionVersion
+    )
+    .toBe(2);
+  expect(retryKeys).toHaveLength(2);
+  expect(retryKeys[0]).toBeTruthy();
+  expect(retryKeys[1]).toEqual(retryKeys[0]);
+  expect(
+    (await snapshot(page.request, project)).cards.find((item) => item.id === second.id)
+  ).toEqual(second);
+});
+
+test('a saved move survives an unsuccessful refresh, including the next version', async ({
+  page
+}) => {
+  const { project, cards, columns } = await projectWithCards(page.request);
+  const issue = cards[0];
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/p/' + project.key + '/board');
+  await card(page, issue.key).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText(issue.title);
+  const path = '/api/v1/boards/' + project.defaultBoardId + '/cards';
+  await page.route(
+    '**' + path,
+    (route) =>
+      route.fulfill({ status: 503, json: { code: 'unavailable', message: 'Not available yet.' } }),
+    { times: 1 }
+  );
+  const moved = page.waitForResponse((res) => res.url().endsWith('/move'));
+  const refresh = page.waitForResponse((res) => res.url().endsWith(path) && res.status() === 503);
+  await moveFromPanel(page, 'In progress');
+  expect((await moved).status()).toBe(200);
+  await refresh;
+  const select = dialog.getByRole('combobox', { name: 'Move to', exact: true });
+  await expect(select).toBeEnabled();
+  await expect(dialog.getByRole('alert').filter({ hasText: /refresh/i })).toBeVisible();
+  await expect(dialog).not.toContainText('Could not move');
+  await page.keyboard.press('Escape');
+  await expect(card(column(page, 'In progress'), issue.key)).toBeVisible();
+  await card(page, issue.key).click();
+  await expect(select).toHaveValue(columns[1].id);
+  const next = page.waitForResponse((res) => res.url().endsWith('/move'));
+  await moveFromPanel(page, 'In review');
+  const response = await next;
+  expect(response.request().postDataJSON().expectedPositionVersion).toBe(2);
+  expect(response.status()).toBe(200);
+  await expect(select).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await expect(card(column(page, 'In review'), issue.key)).toBeVisible();
+});
+
+test('a panel URL from home still opens its own project after switching projects', async ({
+  page
+}) => {
+  const { project, cards } = await projectWithCards(page.request);
+  await page.goto('/p/' + project.key + '/board');
+  await expect(card(page, cards[0].key)).toBeVisible();
+  await page.goto('/');
+  await card(page, cards[0].key).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText(cards[0].title);
+  const link = page.url();
+  await page.goto('/p/WR/board');
+  await expect(card(page, 'WR-11')).toBeVisible();
+  await page.goto('/');
+  await expect(card(page, 'WR-11')).toBeVisible();
+  await page.goto(link);
+  await expect(dialog).toContainText(cards[0].key);
+  await expect(dialog).toContainText(cards[0].title);
+  await page.keyboard.press('Escape');
+  await expect(card(page, cards[1].key)).toBeVisible();
+});
+
+test('finishing a My work card restores keyboard focus to the remaining board', async ({
+  page
+}) => {
+  const { project, cards } = await projectWithCards(page.request, true);
+  await page.goto('/p/' + project.key + '/board?assignee=me&status=open&sprint=all');
+  await card(page, cards[0].key).focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog');
+  const moved = page.waitForResponse((res) => res.url().endsWith('/move'));
+  await moveFromPanel(page, 'Done');
+  expect((await moved).status()).toBe(200);
+  await expect(dialog.getByRole('combobox', { name: 'Move to', exact: true })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(card(page, cards[0].key)).toHaveCount(0);
+  await expect(page.locator('[data-issue-key]:focus, #tab-board:focus')).toHaveCount(1);
+  await expect(page.getByRole('link', { name: /My work\s*2/ })).toBeVisible();
 });
