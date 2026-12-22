@@ -5,7 +5,12 @@
     retry,
     home = false,
     signOut
-  }: { message: string; retry?: () => void; home?: boolean; signOut?: () => void } = $props();
+  }: {
+    message: string;
+    retry?: () => void;
+    home?: boolean | string;
+    signOut?: () => void;
+  } = $props();
 </script>
 
 <main class="center-page">
@@ -14,7 +19,9 @@
     <p role={retry || home ? 'alert' : 'status'} class="text-secondary-foreground">{message}</p>
     {#if retry || home || signOut}
       <div class="flex justify-center gap-2">
-        {#if home}<Button variant="outline" href="/">Go home</Button>{/if}
+        {#if home}<Button variant="outline" href={typeof home === 'string' ? home : '/'}>
+            {typeof home === 'string' ? 'Open default board' : 'Go home'}
+          </Button>{/if}
         {#if retry}<Button onclick={retry}>Retry</Button>{/if}
         {#if signOut}<Button variant="ghost" onclick={signOut}>Sign out</Button>{/if}
       </div>

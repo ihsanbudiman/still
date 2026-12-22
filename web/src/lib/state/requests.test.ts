@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { retryKeys } from './requests';
-import { parseIssueKey, returnPath } from './navigation';
+import { boardPath, parseIssueKey, returnPath } from './navigation';
 
 describe('idempotency', () => {
   it('reuses keys only within the same operation for the same target and payload', () => {
@@ -23,7 +23,16 @@ describe('login return paths', () => {
     expect(parseIssueKey('AB-0')).toBeUndefined();
     expect(parseIssueKey('AB-11111111111111111111')).toBeUndefined();
   });
+  it('keeps a named board and its group when returning from sign in', () => {
+    const id = 'ab9236a2-1a2b-4b1f-8a19-5e44b6f8d9a9';
+    const named = boardPath('AB', 'default', id) + '?group=epic&issue=AB-10';
+    expect(named).toBe('/p/AB/board/' + id + '?group=epic&issue=AB-10');
+    expect(returnPath(named)).toBe(named);
+    expect(boardPath('AB', id, id)).toBe('/p/AB/board');
+  });
   it.each([
+    '/p/AB/board/no',
+    '/p/AB/board/ab9236a2-1a2b-4b1f-8a19-5e44b6f8d9a9/extra',
     '//other.invalid',
     '/\\other.invalid',
     'https://other.invalid',

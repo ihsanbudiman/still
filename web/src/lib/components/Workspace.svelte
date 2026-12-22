@@ -14,8 +14,12 @@
   import ProjectBoard from './ProjectBoard.svelte';
   import CreateProject from '$lib/features/projects/CreateProject.svelte';
 
-  let { view, projectKey, directIssue }: { view: View; projectKey?: string; directIssue?: string } =
-    $props();
+  let {
+    view,
+    projectKey,
+    boardId,
+    directIssue
+  }: { view: View; projectKey?: string; boardId?: string; directIssue?: string } = $props();
   const session = useSession();
   const client = useQueryClient();
   const projectsKey = [...session.scope, 'projects'];
@@ -51,9 +55,10 @@
 {:else if list.isPending}
   <Notice message="Loading projects…" />
 {:else if project}
-  {#key project.id}
+  {#key project.id + '/' + (boardId ?? project.defaultBoardId)}
     <ProjectBoard
       {project}
+      {boardId}
       {projects}
       {view}
       {directIssue}

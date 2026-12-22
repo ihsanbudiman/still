@@ -1,94 +1,214 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { Button } from '$lib/components/ui/button';
-  import type { Board, Issue } from '$lib/api/client';
-  import { nextIssue, placement, type Move } from './move';
+  import ParentPicker from '../issues/ParentPicker.svelte';
+  import type { Board, Issue, IssueRef } from '$lib/api/client';
+  import { inScope, type BoardGroup } from './filters';
+  import { epicName, personNames } from './lanes';
+  import { laneId, nextIssue, placement, type Move } from './move';
+  import PlacementSelect from './PlacementSelect.svelte';
+
   let {
     board,
     issue,
     pending,
     move,
-    dismiss
+    dismiss,
+    group = 'none'
   }: {
     board: Board;
     issue: Issue;
     pending: boolean;
     move: (request: Move) => void;
     dismiss: () => void;
+    group?: BoardGroup;
   } = $props();
-  let target = $state<string>();
-  let anchor = $state.raw<Issue | null>();
-  const columnId = $derived(target ?? issue.columnId);
-  const next = $derived(nextIssue(board.cards, issue));
-  const options = $derived(
-    board.cards.filter((item) => item.columnId === columnId && item.id !== issue.id)
+
+  let findingEpic = $state(false);
+  let epicSearch = $state<HTMLDivElement>();
+  let findButton = $state<HTMLButtonElement | null>(null);
+  let found = $state.raw<IssueRef>();
+
+  const source = $derived(laneId(issue, group));
+  const cards = $derived(board.cards.filter((item) => inScope(board, item)));
+  const next = $derived(nextIssue(cards, issue, group));
+  const rows = $derived.by(() => {
+    if (group === 'assignee') {
+      const name = personNames(board.people);
+      return board.people.map((person) => ({ id: person.id, name: name(person) }));
+    }
+    const epics = new Map<string, string>();
+    if (group === 'epic') {
+      if (found) epics.set(found.id, epicName(found));
+      for (const { parent } of cards) {
+        if (parent && !epics.has(parent.id)) epics.set(parent.id, epicName(parent));
+      }
+    }
+    return [...epics].map(([id, name]) => ({ id, name }));
+  });
+
+  // Pin expected IDs and versions when an intent is first edited. A
+  // background read may change independent fields, but must not silently
+  // retarget a move to a different row, position or board configuration.
+  const identity = $derived(
+    JSON.stringify([board.id, board.version, issue.id, issue.positionVersion, group, source])
   );
-  const before = $derived(anchor === undefined ? next : (anchor ?? undefined));
+  let draft = $state.raw<{
+    origin: string;
+    columnId: string;
+    row: string | null;
+    before?: Issue;
+  }>();
+  const columnId = $derived(draft?.columnId ?? issue.columnId);
+  const row = $derived(draft ? draft.row : source);
+  const before = $derived(draft ? draft.before : next);
+  const destinations = $derived(
+    cards.filter(
+      (item) => item.columnId === columnId && item.id !== issue.id && laneId(item, group) === row
+    )
+  );
+  const positions = $derived(
+    destinations.map((item) => ({
+      id: item.id,
+      name: 'Before ' + item.key + ' · ' + item.title
+    }))
+  );
   const invalid = $derived(
-    before &&
-      !options.some(
-        (item) => item.id === before.id && item.positionVersion === before.positionVersion
-      )
+    (draft && draft.origin !== identity) ||
+      !board.columns.some((column) => column.id === columnId) ||
+      !cards.some(
+        (card) =>
+          card.id === issue.id &&
+          card.positionVersion === issue.positionVersion &&
+          laneId(card, group) === source
+      ) ||
+      (row !== null && !rows.some((option) => option.id === row)) ||
+      (before &&
+        !destinations.some(
+          (item) => item.id === before.id && item.positionVersion === before.positionVersion
+        ))
   );
-  const unchanged = $derived(columnId === issue.columnId && before?.id === next?.id);
+  const unchanged = $derived(
+    columnId === issue.columnId && row === source && before?.id === next?.id
+  );
+  const leaves = $derived(row !== source && board.scope.kind === group);
+
+  function change(columnId: string, row: string | null, before?: Issue) {
+    dismiss();
+    draft = { origin: draft?.origin ?? identity, columnId, row, before };
+  }
+
+  async function toggleSearch() {
+    findingEpic = !findingEpic;
+    await tick();
+    if (findingEpic) epicSearch?.querySelector('input')?.focus();
+    else findButton?.focus();
+  }
+
+  function selectEpic(epic: IssueRef | null) {
+    if (!epic || pending || epic.type !== 'epic' || !epic.key.startsWith(board.project.key + '-'))
+      return;
+    found = epic;
+    change(columnId, epic.id);
+    void toggleSearch();
+  }
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (pending || invalid || unchanged) return;
-    move(placement(issue, columnId, before));
+    if (pending || invalid || unchanged || findingEpic) return;
+    const request = placement(issue, columnId, before, board, group, row);
+    if (group === 'epic' && found?.id === row) request.destinationEpic = found;
+    move(request);
   }
 </script>
 
-<form class="mt-4 grid gap-3 rounded-[10px] border p-3" onsubmit={submit}>
-  <label class="field">
+<form class="mt-4 grid grid-cols-1 gap-3 rounded-[10px] border p-3" onsubmit={submit}>
+  <label class="field grid-cols-1">
     Move to
     <select
+      class="min-w-0"
       aria-label="Move to"
       value={columnId}
       disabled={pending}
-      onchange={(event) => {
-        dismiss();
-        target = event.currentTarget.value;
-        anchor = null;
-      }}
+      onchange={(event) => change(event.currentTarget.value, row)}
     >
       {#each board.columns as column (column.id)}
         <option value={column.id}>{column.name}</option>
       {/each}
     </select>
   </label>
-  <label class="field">
-    Position
-    <select
-      aria-label="Position"
+  {#if group !== 'none'}
+    <PlacementSelect
+      label={group === 'assignee' ? 'Assignee row' : 'Epic row'}
+      empty={group === 'assignee' ? 'Unassigned' : 'No epic'}
+      options={rows}
+      value={row ?? ''}
+      disabled={pending}
+      choose={(id) => change(columnId, id || null)}
+    />
+  {/if}
+  {#if group === 'epic'}
+    <div class="min-w-0">
+      <Button
+        variant="ghost"
+        size="sm"
+        class="-mt-1"
+        bind:ref={findButton}
+        aria-expanded={findingEpic}
+        disabled={pending}
+        onclick={toggleSearch}
+      >
+        {findingEpic ? 'Cancel epic search' : 'Find another epic'}
+      </Button>
+      {#if findingEpic}
+        <div bind:this={epicSearch} class="mt-1 rounded-md border p-1">
+          <ParentPicker
+            project={board.project}
+            type={issue.type}
+            current={issue.id}
+            parent={null}
+            choose={selectEpic}
+          />
+        </div>
+      {/if}
+    </div>
+  {/if}
+  {#key columnId + ':' + row}
+    <PlacementSelect
+      label="Position"
+      empty="At end"
+      options={positions}
       value={before?.id ?? ''}
       disabled={pending}
-      onchange={(event) => {
-        dismiss();
-        anchor = options.find((item) => item.id === event.currentTarget.value) ?? null;
-      }}
-    >
-      <option value="">At end</option>
-      {#each options as item (item.id)}
-        <option value={item.id}>Before {item.key} · {item.title}</option>
-      {/each}
-    </select>
-  </label>
-  {#if invalid}
+      choose={(id) =>
+        change(
+          columnId,
+          row,
+          destinations.find((item) => item.id === id)
+        )}
+    />
+  {/key}
+  {#if invalid && !pending}
     <p role="alert">
       The order changed. <button
         class="underline"
         type="button"
         onclick={() => {
-          anchor = undefined;
-          target = undefined;
+          draft = undefined;
           dismiss();
         }}
       >
         Reset position
       </button>
     </p>
+  {:else if leaves}
+    <p class="text-muted-foreground">This issue will leave this board but stay in the project.</p>
   {/if}
-  <Button class="justify-self-end" type="submit" disabled={pending || invalid || unchanged}>
+  <Button
+    class="justify-self-end"
+    type="submit"
+    disabled={pending || invalid || unchanged || findingEpic}
+  >
     {pending ? 'Moving…' : 'Move issue'}
   </Button>
 </form>

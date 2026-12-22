@@ -21,6 +21,8 @@
     create: 'created this issue',
     edit: 'updated this issue',
     move: 'moved this issue',
+    'workflow.reassign': 'moved this issue after a column was deleted',
+    'workflow.recategorize': 'changed the status category',
     body: 'updated the description',
     duplicate: 'duplicated this issue',
     delete: 'deleted this issue',

@@ -21,6 +21,7 @@
     mine,
     filterQuery,
     parseFilters,
+    type BoardGroup,
     type Filters
   } from '$lib/features/board/filters';
   import { createMutation } from '@tanstack/svelte-query';
@@ -39,7 +40,13 @@
   import { failure, retryable } from '$lib/state/requests';
   import type { Attempt, MoveFailure } from '$lib/features/board/move-state.svelte';
   import { projectMove, type Move } from '$lib/features/board/move';
-  import { previousPageMatches, viewPath, views, type View } from '$lib/state/navigation';
+  import {
+    boardPath,
+    previousPageMatches,
+    viewPath,
+    views,
+    type View
+  } from '$lib/state/navigation';
 
   let {
     view,
@@ -68,6 +75,7 @@
   const userId = $derived(session.me.user.id);
   const projectKey = $derived(board.project.key);
   const canWrite = $derived(session.me.permissions.includes('issue.write'));
+  const canManage = $derived(session.me.permissions.includes('board.manage'));
   const current = $derived(views.find((tab) => tab.id === view)!);
   const mobile = new MediaQuery('(max-width: 860px)');
   let collapsed = $state(false);
@@ -78,7 +86,26 @@
     if (!mobile.current) drawer = false;
   });
 
-  let showAssignee = $state(true);
+  const displayKey = untrack(() =>
+    ['still', 'cardAssignees', ...session.scope, board.project.id, board.id].join(':')
+  );
+  function readAssigneePreference() {
+    try {
+      return localStorage.getItem(displayKey) !== 'hidden';
+    } catch {
+      return true;
+    }
+  }
+  let showAssignee = $state(readAssigneePreference());
+  $effect(() => {
+    const value = showAssignee;
+    try {
+      if (value) localStorage.removeItem(displayKey);
+      else localStorage.setItem(displayKey, 'hidden');
+    } catch {
+      // A blocked preference store must not prevent board navigation.
+    }
+  });
   let input = $state<HTMLInputElement>();
   let overlay = $state<'search' | 'create' | 'shortcuts'>();
   let initial = $state<Column>();
@@ -89,8 +116,14 @@
     active = false;
   });
   const filters = $derived(parseFilters(page.url.searchParams));
+  const group = $derived.by((): BoardGroup => {
+    const selected = page.url.searchParams.get('group');
+    if (view === 'board' && (selected === 'assignee' || selected === 'epic')) return selected;
+    return 'none';
+  });
   const isMine = $derived(
     view === 'board' &&
+      board.isDefault &&
       filters.assignee === 'me' &&
       filters.status === 'open' &&
       filters.sprint === 'all' &&
@@ -101,14 +134,14 @@
     directIssue ?? page.state.issuePanelKey ?? page.url.searchParams.get('issue')
   );
 
-  // Workspace keys this subtree by project ID. Capture the same state even
+  // Workspace keys this subtree by project and selected board. Capture the same state even
   // for callbacks that finish after the user navigates to another route.
   const deletions = untrack(() => session.deletionsFor(board.project.id));
   const moves = untrack(() => session.movesFor(board.project.id));
   const origin = untrack(() => ({ confirmed, refresh }));
   const display = $derived(moves.optimistic ? projectMove(board, moves.optimistic) : board);
   const count = $derived(
-    view === 'board' && boardReady
+    view === 'board' && board.isDefault && boardReady
       ? filterIssues(display, mine, userId).length
       : options.myWorkCount
   );
@@ -135,9 +168,20 @@
     moving.mutate(attempt);
   }
 
+  function selectBoard(id: string) {
+    if (!active || id === board.id) return;
+    void goto(boardPath(projectKey, board.project.defaultBoardId, id));
+  }
+  function setGroup(next: BoardGroup) {
+    const url = new URL(page.url);
+    if (next === 'none') url.searchParams.delete('group');
+    else url.searchParams.set('group', next);
+    void goto(url, { keepFocus: true, noScroll: true, replaceState: true });
+  }
   function update(filters: Filters) {
     const url = new URL(page.url);
     url.search = filterQuery(filters);
+    if (group !== 'none') url.searchParams.set('group', group);
     void goto(url, { keepFocus: true, noScroll: true, replaceState: true });
   }
 
@@ -248,7 +292,9 @@
     else if (view === 'board' && key === '/' && input) input.focus();
     else if (view === 'board' && (key === 'j' || key === 'k')) {
       const cards = Array.from(
-        document.querySelectorAll<HTMLButtonElement>('[data-issue-key],[data-more-cards]')
+        document.querySelectorAll<HTMLButtonElement>(
+          '[data-issue-key],[data-more-cards],[data-more-lanes]'
+        )
       );
       const index = cards.findIndex((card) => card === document.activeElement);
       const next = cards[Math.max(0, Math.min(cards.length - 1, index + (key === 'j' ? 1 : -1)))];
@@ -260,7 +306,9 @@
 </script>
 
 <svelte:head>
-  <title>{directIssue ?? current.name} · {board.project.name} · Still</title>
+  <title
+    >{directIssue ?? (view === 'board' ? board.name : current.name)} · {board.project.name} · Still</title
+  >
 </svelte:head>
 <svelte:window onkeydown={keyboard} />
 
@@ -313,6 +361,7 @@
     {#key issueKey}
       <IssuePanel
         {issueKey}
+        {group}
         {options}
         {refresh}
         {openIssue}
@@ -366,6 +415,8 @@
         <ProjectTabs {view} {projectKey} />
         {#if view === 'board'}
           <BoardFilters
+            {group}
+            {setGroup}
             people={board.people}
             {userId}
             {filters}
@@ -410,6 +461,13 @@
           {/if}
           <Board
             board={display}
+            {options}
+            {group}
+            {canManage}
+            {selectBoard}
+            {refresh}
+            {deleted}
+            createRelated={canWrite ? createRelated : undefined}
             {userId}
             {filters}
             {update}

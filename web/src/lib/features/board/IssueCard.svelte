@@ -10,6 +10,8 @@
   import type { Issue } from '$lib/api/client';
   let {
     issue,
+    showEpic = true,
+    completed,
     showAssignee,
     open,
     draggable,
@@ -17,6 +19,8 @@
     end
   }: {
     issue: Issue;
+    showEpic?: boolean;
+    completed: boolean;
     showAssignee: boolean;
     open: (key: string) => void;
     draggable: boolean;
@@ -26,7 +30,7 @@
   const due = $derived(issue.dueDate ? new Date(issue.dueDate + 'T00:00:00') : null);
   const overdue = $derived(
     !!due &&
-      !issue.doneAt &&
+      !completed &&
       new Date(due.getFullYear(), due.getMonth(), due.getDate() + 1) <= new Date()
   );
 </script>
@@ -55,7 +59,7 @@
     open(issue.key);
   }}
 >
-  <span class="flex h-[18px] items-center gap-1.5 text-xs tabular-nums text-muted-foreground">
+  <span class="flex h-[18px] items-center gap-1.5 pr-7 text-xs tabular-nums text-muted-foreground">
     <IssueType type={issue.type} /><span class="sr-only">{issue.type}</span>{issue.key}
     {#if issue.flagged}
       <Flag class="ml-auto size-3.5 text-destructive" fill="currentColor" /><span class="sr-only">
@@ -64,7 +68,7 @@
     {/if}
   </span>
   <span class="text-pretty wrap-anywhere font-medium leading-[1.4]">{issue.title}</span>
-  {#if issue.parent}
+  {#if showEpic && issue.parent}
     <span
       class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
       title={issue.parent.key + ' · ' + issue.parent.title}
@@ -118,6 +122,7 @@
 <style>
   button {
     display: grid;
+    width: 100%;
     scroll-margin: 4px;
     grid-template-columns: minmax(0, 1fr);
     gap: 7px;
@@ -131,6 +136,9 @@
     box-shadow:
       0 0 0 1px var(--input),
       0 3px 8px -2px light-dark(oklch(0.2 0.02 265 / 12%), #0006);
+  }
+  button[draggable='true'] {
+    cursor: grab;
   }
   button[draggable='true']:active {
     cursor: grabbing;

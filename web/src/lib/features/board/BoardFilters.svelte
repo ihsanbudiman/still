@@ -13,7 +13,7 @@
   import Avatar from '$lib/components/Avatar.svelte';
   import Menu from '$lib/components/Menu.svelte';
   import { Button, buttonVariants } from '$lib/components/ui/button';
-  import { mine, type Filters } from './filters';
+  import { mine, type BoardGroup, type Filters } from './filters';
   import { types, label } from './options';
   import type { Person } from '$lib/api/client';
 
@@ -22,17 +22,22 @@
     userId,
     filters,
     update,
+    group,
+    setGroup,
     showAssignee = $bindable(),
     input = $bindable()
   }: {
     people: Person[];
     userId: string;
     filters: Filters;
+    group: BoardGroup;
+    setGroup: (value: BoardGroup) => void;
     update: (filters: Filters) => void;
     showAssignee: boolean;
     input?: HTMLInputElement;
   } = $props();
 
+  let searchWidth = $state(0);
   const any = $derived(filters.assignee || filters.status || filters.type || filters.q);
   const myOpen = $derived(
     filters.assignee === 'me' && filters.status && !filters.type && !filters.q
@@ -109,7 +114,8 @@
     bind:this={input}
     type="text"
     value={filters.q ?? ''}
-    placeholder="Filter by text or name"
+    bind:clientWidth={searchWidth}
+    placeholder={searchWidth < 178 ? 'Filter' : 'Filter by text or name'}
     aria-label="Filter by text or name"
     oninput={(event) => update({ ...filters, q: event.currentTarget.value })}
     onkeydown={(event) => {
@@ -150,6 +156,11 @@
   class={action}
   align="end"
   items={[
+    ...(['none', 'epic', 'assignee'] as const).map((value) => ({
+      name: 'Rows: ' + label(value),
+      selected: group === value,
+      run: () => setGroup(value)
+    })),
     { name: 'Show assignee', selected: showAssignee, run: () => (showAssignee = !showAssignee) }
   ]}
 >
@@ -204,6 +215,7 @@
   }
   .filter-text {
     position: relative;
+    min-width: 0;
     width: 190px;
     transition: width 0.18s;
     color: var(--muted-foreground);

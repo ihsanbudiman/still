@@ -18,7 +18,8 @@
   import Document from '../issues/Document.svelte';
   import IssueFields from '../issues/IssueFields.svelte';
   import { useWrite } from '../issues/write';
-  import { defaults, invalidFields, scalars, type Fields } from '../issues/fields';
+  import { invalidFields, scalars, type Fields } from '../issues/fields';
+  import { scopedDefaults } from './configuration';
   import { plain, textOf } from '../issues/document';
 
   let {
@@ -37,12 +38,12 @@
   type Form = { title: string; body: RichText; fields: Fields };
   const session = useSession();
   const project = $derived(board.project);
-  const owner = untrack(() => ['create', initial.id, parent?.id].join(':'));
+  const owner = untrack(() => ['create', board.id, initial.id, parent?.id].join(':'));
   const { draft, save } = untrack(() => useWrite<Form, Issue>(project.id, owner));
   const empty = untrack(() => ({
     title: '',
     body: plain(),
-    fields: defaults(initial.id, session.me.user.id, parent)
+    fields: scopedDefaults(board, options, initial.id, session.me.user.id, parent)
   }));
   const form = $derived(draft.value ?? empty);
   let input: HTMLInputElement;

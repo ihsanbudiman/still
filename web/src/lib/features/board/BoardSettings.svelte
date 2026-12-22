@@ -1,0 +1,208 @@
+<script lang="ts" module>
+  export type BoardAction = 'add' | 'duplicate' | 'edit' | 'delete';
+</script>
+
+<script lang="ts">
+  import { onDestroy, untrack } from 'svelte';
+  import {
+    createBoard,
+    deleteBoard,
+    updateBoard,
+    type BoardKind,
+    type BoardScope,
+    type BoardSummary,
+    type IssueOptions,
+    type IssueRef
+  } from '$lib/api/client';
+  import { useWrite } from '../issues/write';
+  import { failure } from '$lib/state/requests';
+  import ParentPicker from '../issues/ParentPicker.svelte';
+  import BoardDialog from './BoardDialog.svelte';
+  import { boardScope, scopes, unavailable } from './configuration';
+  import { personNames } from './lanes';
+
+  let {
+    board,
+    options,
+    action,
+    refresh,
+    selectBoard,
+    close
+  }: {
+    board: BoardSummary;
+    options: IssueOptions;
+    action: BoardAction;
+    refresh: () => Promise<void>;
+    selectBoard: (id: string) => void;
+    close: () => void;
+  } = $props();
+
+  const titles = {
+    add: 'Add board',
+    duplicate: 'Duplicate board',
+    edit: 'Board settings',
+    delete: 'Delete board'
+  };
+  const origin = untrack(() => ({ board, project: options.project, action, refresh }));
+  const creating = origin.action === 'add' || origin.action === 'duplicate';
+  const deleting = origin.action === 'delete';
+  const isDefault = !creating && origin.board.isDefault;
+  const { draft, save } = useWrite<never, { id: string }>(
+    origin.project.id,
+    'board',
+    origin.board.id,
+    origin.action
+  );
+
+  const initial = origin.action === 'add' ? undefined : origin.board;
+  let name = $state(
+    origin.action === 'duplicate'
+      ? origin.board.name.slice(0, 93) + ' (copy)'
+      : (initial?.name ?? '')
+  );
+  let kind = $state<BoardKind>(initial?.kind ?? 'flow');
+  let scope = $state<BoardScope['kind']>(initial?.scope.kind ?? 'all');
+  let type = $state<BoardScope['type']>(initial?.scope.type ?? 'bug');
+  let epic = $state.raw<IssueRef | null>(
+    initial?.scopeAvailable ? (initial.scopeEpic ?? null) : null
+  );
+  let assignee = $state(initial?.scopeAvailable ? (initial.scope.assigneeId ?? '') : '');
+  let label = $state(initial?.scopeAvailable ? (initial.scope.labelId ?? '') : '');
+  const personName = $derived(personNames(options.people));
+  const selected = $derived(boardScope(scope, type, epic, assignee, label, options));
+  const input = $derived.by(() => {
+    const expectedVersion = origin.board.version;
+    if (deleting) return isDefault ? undefined : { expectedVersion };
+    if (!selected || !name.trim()) return;
+    const data = { name: name.trim(), kind, scope: selected };
+    return creating ? data : { ...data, expectedVersion };
+  });
+  const retry = $derived(!!input && draft.retrying(input));
+  const stale = $derived(!creating && !retry && board.version !== origin.board.version);
+  const disabled = $derived(stale || !input);
+  let active = true;
+  onDestroy(() => (active = false));
+  function cancel() {
+    draft.reset();
+    close();
+  }
+
+  async function submit() {
+    const data = input;
+    if (disabled || draft.pending || !data) return;
+    const { id } = origin.board;
+    const { key, defaultBoardId } = origin.project;
+    const result = await save(data, (token) => {
+      if (!('name' in data)) return deleteBoard(key, id, data, token);
+      return 'expectedVersion' in data
+        ? updateBoard(key, id, data, token)
+        : createBoard(key, data, token);
+    });
+    if (result && active && board.id === id) {
+      close();
+      if (creating || deleting) selectBoard(deleting ? defaultBoardId : result.id);
+    }
+    if (result || draft.conflict || unavailable(draft.error)) await origin.refresh();
+  }
+</script>
+
+<BoardDialog
+  title={titles[action]}
+  close={cancel}
+  {submit}
+  {disabled}
+  locked={draft.pending}
+  destructive={deleting}
+  label={retry ? 'Retry' : deleting ? 'Delete board' : creating ? 'Add board' : 'Save'}
+>
+  {#if deleting}
+    <p>
+      Delete <strong>{origin.board.name}</strong> for everyone? Only the board is removed. Issues and
+      columns stay in this project.
+    </p>
+  {:else}
+    {#if creating}<p class="text-muted-foreground">
+        Boards share this project’s issues and workflow. No issues are copied.
+      </p>{/if}
+    <label class="field">
+      Board name
+      <input
+        required
+        maxlength="100"
+        autocomplete="off"
+        bind:value={name}
+        placeholder="Bug triage"
+      />
+    </label>
+    <label class="field">
+      Board kind
+      <select bind:value={kind}>
+        <option value="flow">Flow (Kanban)</option>
+        <option value="sprint">Sprint</option>
+      </select>
+    </label>
+    {#if kind === 'sprint'}<p class="text-muted-foreground">
+        Sprint boards currently show all matching cards.
+      </p>{/if}
+    {#if isDefault}
+      <p class="text-muted-foreground">
+        The default board always includes all cards and can’t be deleted.
+      </p>
+    {:else}
+      {#if initial && !initial.scopeAvailable}<p role="status">
+          This scope is unavailable. Choose a new target or show all cards.
+        </p>{/if}
+      <label class="field">
+        Scope
+        <select bind:value={scope}>
+          {#each Object.entries(scopes) as [id, text]}<option value={id}>{text}</option>{/each}
+        </select>
+      </label>
+      {#if scope === 'type'}
+        <label class="field">
+          Issue type
+          <select bind:value={type}>
+            <option value="story">Story</option>
+            <option value="task">Task</option>
+            <option value="bug">Bug</option>
+          </select>
+        </label>
+      {:else if scope === 'epic'}
+        <div class="grid gap-1">
+          <span class="font-medium">Epic</span>
+          <ParentPicker
+            project={origin.project}
+            type="task"
+            parent={epic}
+            choose={(value) => (epic = value)}
+          />
+        </div>
+      {:else if scope === 'assignee'}
+        <label class="field">
+          Assignee
+          <select bind:value={assignee} required>
+            <option value="">Select a person</option>
+            {#each options.people as person (person.id)}<option value={person.id}>
+                {personName(person)}
+              </option>{/each}
+          </select>
+        </label>
+      {:else if scope === 'label'}
+        <label class="field">
+          Label
+          <select bind:value={label} required>
+            <option value="">{options.labels.length ? 'Select a label' : 'No labels yet'}</option>
+            {#each options.labels as item (item.id)}<option value={item.id}>
+                {item.name}
+              </option>{/each}
+          </select>
+        </label>
+      {/if}
+    {/if}
+  {/if}
+  {#if stale}
+    <p role="alert">The board changed. Close and reopen to review the latest settings.</p>
+  {:else if draft.error}
+    <p role="alert" class="text-destructive">{failure(draft.error)}</p>
+  {/if}
+</BoardDialog>

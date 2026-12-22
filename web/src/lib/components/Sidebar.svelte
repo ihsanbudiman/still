@@ -75,26 +75,27 @@
       </button>
     {/if}
   </div>
-  {#each projects as project (project.id)}
-    <a
-      class="entry mb-0.5"
-      href={viewPath(project.key, 'board')}
-      onclick={navigate}
-      aria-current={!isMine && project.key === projectKey ? 'page' : undefined}
-      title={project.name}
-    >
-      <span class="project-mark" style:--project={project.color} aria-hidden="true">
-        {project.key[0]}
-      </span>
-      <span class="truncate">{project.name}</span>
-      {#if project.visibility === 'private'}<LockKeyhole class="ml-auto size-3" /><span
-          class="sr-only"
-        >
-          Private
-        </span>{/if}
-    </a>
-  {/each}
-  <div class="min-h-5 grow"></div>
+  <nav class="projects" aria-label="Projects">
+    {#each projects as project (project.id)}
+      <a
+        class="entry mb-0.5"
+        href={viewPath(project.key, 'board')}
+        onclick={navigate}
+        aria-current={!isMine && project.key === projectKey ? 'page' : undefined}
+        title={project.name}
+      >
+        <span class="project-mark" style:--project={project.color} aria-hidden="true">
+          {project.key[0]}
+        </span>
+        <span class="truncate">{project.name}</span>
+        {#if project.visibility === 'private'}<LockKeyhole class="ml-auto size-3" /><span
+            class="sr-only"
+          >
+            Private
+          </span>{/if}
+      </a>
+    {/each}
+  </nav>
   <Menu
     class="entry profile"
     items={[
@@ -131,6 +132,14 @@
     aside {
       width: min(270px, 100vw);
     }
+  }
+  .projects {
+    flex: 1;
+    min-height: 64px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin: -2px -2px 6px;
+    padding: 2px;
   }
   aside :global(.entry) {
     display: flex;

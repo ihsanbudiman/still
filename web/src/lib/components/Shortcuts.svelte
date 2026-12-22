@@ -11,6 +11,8 @@
     ['Next or previous issue', 'J', 'K'],
     ['Open focused issue', 'Enter'],
     ['Comment on open issue', 'M'],
+    ...(canWrite ? [['Move focused card', 'M']] : []),
+    ['Card actions', 'Shift', 'F10'],
     ...(canWrite ? [['Select issue in All issues', 'X']] : []),
     ['Show shortcuts', '?'],
     ['Close', 'Esc']

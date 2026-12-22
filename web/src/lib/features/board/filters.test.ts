@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Board, Issue } from '$lib/api/client';
-import { filterIssues, filterQuery, mine, parseFilters } from './filters';
+import { filterIssues, filterQuery, inScope, mine, parseFilters } from './filters';
+import { boardDisplay, chunk, columnOrder, dropAnchor, laneEnd } from './lanes';
 import { confirmMove, nextIssue, placement, projectMove } from './move';
 
 const me = { id: '00000000-0000-0000-0000-000000000001', name: 'Test Owner' };
@@ -53,6 +54,11 @@ const board: Board = {
   id: 'board',
   name: 'Test',
   kind: 'flow',
+  isDefault: true,
+  version: 1,
+  workflowVersion: 1,
+  scope: { kind: 'all' },
+  scopeAvailable: true,
   project: {
     id: 'project',
     key: 'SE',
@@ -64,8 +70,15 @@ const board: Board = {
     visibility: 'workspace'
   },
   columns: [
-    { id: 'queue', name: 'Queue', category: 'todo', position: 0, color: '#cccccc' },
-    { id: 'closed', name: 'Finished', category: 'done', position: 1, color: '#333333' }
+    { id: 'queue', name: 'Queue', category: 'todo', position: 0, color: '#cccccc', wipLimit: null },
+    {
+      id: 'closed',
+      name: 'Finished',
+      category: 'done',
+      position: 1,
+      color: '#333333',
+      wipLimit: null
+    }
   ],
   cards: [item, second, third],
   people: [me, other]
@@ -168,4 +181,221 @@ it('excludes epic and sub-task assignments and supports label and description se
   for (const q of ['warehouse', 'thermal']) {
     expect(filterIssues({ ...board, cards }, { ...mine, q }, me.id)).toEqual([cards[2]]);
   }
+});
+
+const epic = {
+  id: 'e1',
+  type: 'epic',
+  key: 'SE-4',
+  title: 'Same',
+  columnId: item.columnId,
+  assignee: null
+} as const;
+const sibling = { ...epic, id: 'e2', key: 'SE-5' };
+const a = { ...item, parent: epic, points: 0 };
+const b = { ...second, parent: sibling, points: 5 };
+const c = { ...third, assignee: null, points: 3 };
+const grouped = { ...board, cards: [a, b, c], version: 12 };
+
+describe('scopes and lanes', () => {
+  it('intersects all saved scopes with card eligibility and personal filters, failing closed', () => {
+    const red = { id: 'red', name: 'Release', color: '#ff0000' };
+    const candidate = { ...a, labels: [red] };
+    const scopes: Board['scope'][] = [
+      { kind: 'type', type: 'bug' },
+      { kind: 'epic', epicId: epic.id },
+      { kind: 'assignee', assigneeId: me.id },
+      { kind: 'label', labelId: red.id }
+    ];
+    for (const scope of scopes) {
+      const scoped = { ...board, scope, cards: [candidate, b] };
+      expect(filterIssues(scoped, {}, me.id)).toEqual([candidate]);
+      expect(filterIssues(scoped, mine, other.id)).toEqual([]);
+      expect(inScope({ ...scoped, scopeAvailable: false }, candidate)).toBe(false);
+      expect(inScope(scoped, { ...candidate, type: 'subtask' })).toBe(false);
+      expect(inScope(scoped, { ...candidate, type: 'epic' })).toBe(false);
+    }
+    expect(inScope({ scope: { kind: 'epic' }, scopeAvailable: true }, c)).toBe(false);
+    expect(parseFilters(new URLSearchParams('group=epic'))).not.toHaveProperty('group');
+  });
+
+  it('keeps identical names distinct and preserves global rank within each cell, including null', () => {
+    const duplicate = { ...other, name: me.name };
+    const last = { ...a, id: 'last' };
+    const data = {
+      ...board,
+      people: [me, duplicate],
+      cards: [a, { ...b, assignee: duplicate }, c, last]
+    };
+    for (const group of ['epic', 'assignee'] as const) {
+      const { rows, done, points, donePoints } = boardDisplay(data, {}, me.id, group);
+      expect(rows.map((row) => row.id)).toEqual(
+        group === 'epic' ? [epic.id, sibling.id, null] : [me.id, other.id, null]
+      );
+      expect(rows[0].name).not.toEqual(rows[1].name);
+      expect(rows[0].cells.get('queue')).toEqual([a, last]);
+      expect(rows[2].name).toBe(group === 'epic' ? 'No epic' : 'Unassigned');
+      expect(rows[2].cells.get('closed')).toEqual([c]);
+      expect({ done, points, donePoints }).toEqual({ done: 1, points: 8, donePoints: 3 });
+      expect(nextIssue(data.cards, a, group)).toBe(last);
+    }
+  });
+
+  it('counts overage within saved scope before personal filters and never blocks an over-limit drop', () => {
+    const scoped: Board = {
+      ...grouped,
+      scope: { kind: 'type', type: 'bug' },
+      columns: grouped.columns.map((column) => ({ ...column, wipLimit: 1 }))
+    };
+    const moved = projectMove(scoped, placement(c, 'queue', a, scoped, 'epic', epic.id));
+    const empty = boardDisplay(moved, { q: 'no hit' }, me.id, 'assignee');
+    expect(empty.count).toBe(0);
+    expect(empty.columns[0]).toMatchObject({ count: 0, wip: 2, over: 1 });
+    expect(empty.columns[1]).toMatchObject({ count: 0, wip: 0, over: 0 });
+    expect(boardDisplay(scoped, {}, me.id, 'none').columns[0]).toMatchObject({ wip: 1, over: 0 });
+  });
+
+  it('bounds sparse and dense initial rendering without truncating 10,000-card totals or search', () => {
+    const cards = Array.from({ length: 10_000 }, (_, i) => ({
+      ...a,
+      id: 'i' + i,
+      key: 'SE-' + (i + 1),
+      points: 1,
+      parent: { ...epic, id: 'parent' + i, key: 'SE-' + (i + 10001) }
+    }));
+    const data = { ...grouped, cards };
+    const sparse = boardDisplay(data, {}, me.id, 'epic');
+    expect(sparse.points).toBe(10_000);
+    expect(sparse.columns[0].wip).toBe(10_000);
+    expect(sparse.rows).toHaveLength(10_000);
+    expect(laneEnd(sparse.rows, 4)).toBe(20);
+    expect(laneEnd(sparse.rows, 4, 20)).toBe(40);
+    expect(laneEnd(sparse.rows, 4, 9999)).toBe(10_000);
+    expect(boardDisplay(data, { q: 'SE-10000' }, me.id, 'epic').rows[0].id).toBe('parent9999');
+    const dense = boardDisplay(
+      {
+        ...data,
+        cards: cards.map((card, index) => ({
+          ...card,
+          parent: cards[index % 10].parent
+        }))
+      },
+      {},
+      me.id,
+      'epic'
+    );
+    expect(dense.rows).toHaveLength(10);
+    expect(laneEnd(dense.rows, 4) * chunk).toBe(200);
+    const cell = dense.rows[0].cells.get('queue')!;
+    const buttons = Array.from({ length: chunk }, (_, top) => ({
+      getBoundingClientRect: () => ({ top, height: 1 }) as DOMRect
+    }));
+    expect(dropAnchor(cell, cell[0].id, 0, buttons)).toBe(cell[1]);
+    expect(dropAnchor(cell, 'outside', 100, buttons)).toBe(cell[chunk]);
+    expect(dropAnchor(cell.slice(0, chunk), 'outside', 100, buttons)).toBeUndefined();
+  });
+});
+
+describe('versioned placement', () => {
+  it('pins both board and lane including explicit null on unchanged and changed rows', () => {
+    const same = placement(c, 'queue', undefined, grouped, 'epic');
+    expect(same.input).toEqual({
+      boardId: board.id,
+      expectedBoardVersion: 12,
+      columnId: 'queue',
+      expectedPositionVersion: 4,
+      lane: { field: 'parentId', expected: null, value: null }
+    });
+    const clear = placement(a, 'closed', c, grouped, 'assignee', null);
+    expect(clear.input.lane).toEqual({ field: 'assigneeId', expected: me.id, value: null });
+    expect(projectMove(grouped, clear).cards[1]).toMatchObject({
+      id: a.id,
+      assignee: null,
+      columnId: 'closed'
+    });
+    expect(placement(b, 'closed', c, grouped).input).not.toHaveProperty('lane');
+    expect(placement(b, 'closed', c, grouped, 'assignee').input.lane).toEqual({
+      field: 'assigneeId',
+      expected: other.id,
+      value: other.id
+    });
+  });
+
+  it('moves parent, rank and status together, preserves rollback data and ignores late replies', () => {
+    const request = placement(c, 'queue', b, grouped, 'epic', sibling.id);
+    const projected = projectMove(grouped, request);
+    expect(projected.cards.map((item) => item.id)).toEqual(['a', 'c', 'b']);
+    expect(projected.cards[1]).toMatchObject({ parent: sibling, columnId: 'queue' });
+    expect(grouped.cards[2]).toMatchObject({ parent: null, columnId: 'closed' });
+    const result = { ...projected.cards[1], positionVersion: 5 };
+    const confirmed = confirmMove(grouped, request, result);
+    expect(confirmed.cards[1]).toBe(result);
+    for (const board of [
+      confirmed,
+      { ...grouped, id: 'elsewhere' },
+      { ...grouped, version: 13 },
+      { ...grouped, cards: [a, c] },
+      { ...grouped, cards: [a, { ...b, parent: epic }, c] },
+      { ...grouped, cards: [a, b, { ...c, parent: epic }] },
+      { ...grouped, cards: [a, { ...b, positionVersion: 3 }, c] }
+    ]) {
+      expect(projectMove(board, request)).toBe(board);
+      expect(confirmMove(board, request, result)).toBe(board);
+    }
+  });
+
+  it('removes cards leaving scope, rejects out-of-scope anchors and preserves independent edits', () => {
+    const scoped: Board = {
+      ...grouped,
+      scope: { kind: 'assignee', assigneeId: me.id },
+      cards: [a]
+    };
+    const request = placement(a, 'queue', undefined, scoped, 'assignee', other.id);
+    const result = { ...a, assignee: other, positionVersion: 3 };
+    expect(projectMove(scoped, request).cards).toEqual([]);
+    expect(confirmMove(scoped, request, result).cards).toEqual([]);
+    expect(projectMove(grouped, request).cards.at(-1)?.assignee).toBe(other);
+    const bad = { ...scoped, cards: [a, b] };
+    expect(projectMove(bad, placement(a, 'queue', b, bad, 'assignee', other.id))).toBe(bad);
+    const recent = { ...a, title: 'New title', flagged: true, updatedAt: '2026-12-21T08:00:00Z' };
+    const refetched = { ...grouped, cards: [recent, b, c] };
+    expect(confirmMove(refetched, request, result).cards.at(-1)).toEqual({
+      ...recent,
+      assignee: other,
+      positionVersion: 3
+    });
+  });
+
+  it('can optimistically create the first row for a searched project epic without changing the wire payload', () => {
+    const searched = { ...epic, id: 'fresh', key: 'SE-9' };
+    const request = placement(c, 'queue', undefined, grouped, 'epic', searched.id);
+    const moved = projectMove(grouped, { ...request, destinationEpic: searched });
+    expect(moved.cards.at(-1)?.parent).toEqual(searched);
+    expect(request.input).toMatchObject({
+      lane: { field: 'parentId', expected: null, value: searched.id }
+    });
+    expect(request.input).not.toHaveProperty('destinationEpic');
+    expect(projectMove(grouped, request)).toBe(grouped);
+    for (const invalid of [
+      epic,
+      { ...searched, key: 'OTHER-9' },
+      { ...searched, type: 'task' as const }
+    ]) {
+      expect(projectMove(grouped, { ...request, destinationEpic: invalid })).toBe(grouped);
+    }
+    const scoped = { ...grouped, scope: { kind: 'epic' as const, epicId: epic.id }, cards: [a] };
+    const depart = placement(a, 'queue', undefined, scoped, 'epic', searched.id);
+    expect(projectMove(scoped, { ...depart, destinationEpic: searched }).cards).toEqual([]);
+    const result = { ...a, parent: searched, positionVersion: 3 };
+    expect(confirmMove(scoped, depart, result).cards).toEqual([]);
+  });
+
+  it('uses a complete workflow permutation in either drag direction and ignores invalid drops', () => {
+    const columns = [...board.columns, { ...board.columns[0], id: 'last' }];
+    expect(columnOrder(columns, 'queue', 'last')).toEqual(['closed', 'last', 'queue']);
+    expect(columnOrder(columns, 'last', 'queue')).toEqual(['last', 'queue', 'closed']);
+    expect(columnOrder(columns, 'queue', 'queue')).toBeUndefined();
+    expect(columnOrder(columns, 'unknown', 'closed')).toBeUndefined();
+    expect(columns[0].id).toBe('queue');
+  });
 });

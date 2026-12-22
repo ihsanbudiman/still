@@ -23,6 +23,15 @@
       stroke-width="1.6"
       stroke-linecap="round"
     />
+  {:else if priority === 'lowest'}
+    <path
+      d="M3.5 6 8 10.5 12.5 6"
+      fill="none"
+      stroke="var(--muted-foreground)"
+      stroke-width="1.8"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
   {:else}
     {#each [0, 1, 2] as index}
       <rect

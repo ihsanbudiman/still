@@ -2,9 +2,16 @@
   import { page } from '$app/state';
   import { untrack } from 'svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { getBoard, getIssueOptions, type Board, type Issue, type Project } from '$lib/api/client';
+  import {
+    ApiError,
+    getBoard,
+    getIssueOptions,
+    type Board,
+    type Issue,
+    type Project
+  } from '$lib/api/client';
   import { confirmMove, type Move } from '$lib/features/board/move';
-  import type { View } from '$lib/state/navigation';
+  import { viewPath, type View } from '$lib/state/navigation';
   import { failure, retryable } from '$lib/state/requests';
   import RefreshWarning from './RefreshWarning.svelte';
   import { remember, useSession } from '$lib/state/session';
@@ -13,12 +20,14 @@
 
   let {
     project,
+    boardId,
     projects,
     view,
     directIssue,
     newProject
   }: {
     project: Project;
+    boardId?: string;
     projects: Project[];
     view: View;
     directIssue?: string;
@@ -26,11 +35,13 @@
   } = $props();
   const session = useSession();
   const client = useQueryClient();
-  // Workspace keys this component by project. Requests can finish after
+  // Workspace keys this component by project and board. Requests can finish after
   // navigation, so every callback retains its original cache namespace.
   const { id: projectId, key: projectKey, defaultBoardId } = untrack(() => project);
   const scope = [...session.scope];
-  const queryKey = [...scope, 'board', defaultBoardId];
+  const selectedId = untrack(() => boardId ?? defaultBoardId);
+  const boardPrefix = [...scope, 'board', projectId];
+  const queryKey = [...boardPrefix, selectedId];
   const issuePrefix = [...scope, 'issue', projectId];
   const optionsKey = [...scope, 'issueOptions', projectId];
   // Neither query may miss a transition while the other is still loading.
@@ -50,13 +61,20 @@
     notifyOnChangeProps: 'all',
     queryKey,
     enabled: needsBoard,
-    queryFn: ({ signal }) => getBoard(defaultBoardId, signal)
+    queryFn: async ({ signal }) => {
+      const result = await getBoard(selectedId, signal);
+      if (result.id !== selectedId || result.project.id !== projectId)
+        throw new ApiError(404, { code: 'not_found', message: 'Board not found in this project.' });
+      return result;
+    }
   }));
   const board = $derived.by((): Board | undefined => {
     if (needsBoard && query.data) return query.data;
     if (view === 'board' || !options.data) return;
-    const { project, columns, people } = options.data;
-    return { id: defaultBoardId, name: 'Board', kind: 'flow', project, columns, people, cards: [] };
+    const { project, columns, people, boards, workflowVersion } = options.data;
+    const summary = boards.find((b) => b.id === defaultBoardId && b.isDefault);
+    if (!summary) return;
+    return { ...summary, project, columns, people, workflowVersion, cards: [] };
   });
   $effect(() => {
     if (options.isSuccess && project?.id === projectId) remember(scope, project);
@@ -69,39 +87,43 @@
     )
       return;
     const issueKey = [...issuePrefix, result.number];
+    const originalBoard = [...boardPrefix, request.input.boardId ?? defaultBoardId];
     // A read started before the POST must not undo a confirmed placement.
     await Promise.all([
-      client.cancelQueries({ queryKey }),
+      client.cancelQueries({ queryKey: originalBoard }),
       client.cancelQueries({ queryKey: issueKey })
     ]);
-    const updated = client.setQueryData<Board>(
-      queryKey,
+    client.setQueryData<Board>(
+      originalBoard,
       (cached) => cached && confirmMove(cached, request, result)
     );
-    const card = updated?.cards.find((item) => item.id === result.id);
-    if (card) {
-      client.setQueryData<Issue>(issueKey, (cached) => {
-        if (!cached || cached.id !== card.id) return card.body ? card : undefined;
-        if (cached.positionVersion >= card.positionVersion) return cached;
-        // A movement response can be a replay. Preserve independent field
-        // edits already known to the detail cache, including unsaved drafts.
-        return {
-          ...cached,
-          columnId: card.columnId,
-          doneAt: card.doneAt,
-          positionVersion: card.positionVersion,
-          updatedAt:
-            Date.parse(card.updatedAt) > Date.parse(cached.updatedAt)
-              ? card.updatedAt
-              : cached.updatedAt
-        };
-      });
-    }
+    // The result may have left a scoped board. Its detail cache must still
+    // know the new placement without replacing independent edits on replay.
+    client.setQueryData<Issue>(issueKey, (cached) => {
+      if (!cached) return result.body ? result : undefined;
+      if (cached.id !== result.id || cached.positionVersion >= result.positionVersion)
+        return cached;
+      const lane = request.input.lane;
+      const newer = Date.parse(cached.updatedAt) > Date.parse(result.updatedAt);
+      return {
+        ...cached,
+        columnId: result.columnId,
+        doneAt: result.doneAt,
+        positionVersion: result.positionVersion,
+        updatedAt: newer ? cached.updatedAt : result.updatedAt,
+        ...(lane?.field === 'assigneeId' && (cached.assignee?.id ?? null) === lane.expected
+          ? { assignee: result.assignee }
+          : {}),
+        ...(lane?.field === 'parentId' && (cached.parent?.id ?? null) === lane.expected
+          ? { parent: result.parent }
+          : {})
+      };
+    });
   }
 
   async function refresh() {
     const keys = [
-      queryKey,
+      boardPrefix,
       issuePrefix,
       optionsKey,
       ...['issueView', 'comments', 'history'].map((kind) => [...scope, kind, projectId]),
@@ -124,7 +146,15 @@
 </script>
 
 {#if blockingError}
-  <Notice message={failure(blockingError)} retry={refresh} home signOut={session.signOut} />
+  {#if boardId && query.isError && query.error instanceof ApiError && query.error.status === 404}
+    <Notice
+      message="This board is unavailable in this project."
+      retry={refresh}
+      home={viewPath(projectKey, 'board')}
+    />
+  {:else}
+    <Notice message={failure(blockingError)} retry={refresh} home signOut={session.signOut} />
+  {/if}
 {:else if options.data && board}
   {#snippet warning()}
     <RefreshWarning

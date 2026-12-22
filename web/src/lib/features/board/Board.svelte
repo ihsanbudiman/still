@@ -1,17 +1,31 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { CircleDot, Plus, SquareKanban, User, X } from '@lucide/svelte';
+  import { CircleDot, Plus, TriangleAlert, User, X } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
-  import type { Board, Column, Issue } from '$lib/api/client';
+  import Avatar from '$lib/components/Avatar.svelte';
+  import type { BatchResult, Board, Column, Issue, IssueOptions, IssueRef } from '$lib/api/client';
   import { focusWhenScrollable } from '$lib/scrollable';
+  import BoardSelector from './BoardSelector.svelte';
+  import CardActions from './CardActions.svelte';
+  import ColumnMenu from './ColumnMenu.svelte';
   import IssueCard from './IssueCard.svelte';
+  import IssueType from './IssueType.svelte';
   import StatusMark from './StatusMark.svelte';
-  import { filterIssues, filterQuery, type Filters } from './filters';
+  import { filterQuery, type BoardGroup, type Filters } from './filters';
+  import { boardDisplay, chunk, dropAnchor, laneEnd, type ColumnStats, type Lane } from './lanes';
   import { label } from './options';
-  import { type Move, placement, nextIssue } from './move';
+  import { type Move, placement, nextIssue, laneId } from './move';
+  import { ColumnMoves } from './move-columns.svelte';
 
   let {
     board,
+    options,
+    group,
+    canManage,
+    selectBoard,
+    refresh,
+    deleted,
+    createRelated,
     userId,
     filters,
     update,
@@ -22,6 +36,13 @@
     pending
   }: {
     board: Board;
+    options: IssueOptions;
+    group: BoardGroup;
+    canManage: boolean;
+    selectBoard: (id: string) => void;
+    refresh: () => Promise<void>;
+    deleted: (result: BatchResult, keys: string[]) => void;
+    createRelated?: (parent: IssueRef) => void;
     userId: string;
     filters: Filters;
     update: (filters: Filters) => void;
@@ -32,35 +53,18 @@
     pending: boolean;
   } = $props();
 
-  // Search and all counts span the complete result. Limit only the initial
-  // DOM work. Each column can reveal more without changing the saved order.
-  const chunk = 50;
-  const search = $derived(filterQuery(filters));
-  let shown = $state.raw<{ search: string; sizes: Record<string, number> }>();
-  const sizes = $derived(shown?.search === search ? shown.sizes : {});
-  function expand(column: Column) {
-    shown = { search, sizes: { ...sizes, [column.id]: (sizes[column.id] ?? chunk) + chunk } };
-  }
-  async function showMore(column: Column, firstNext: Issue) {
-    expand(column);
-    await tick();
-    const next = document.querySelector<HTMLElement>('[data-issue-key="' + firstNext.key + '"]');
-    next?.focus({ preventScroll: true });
-    next?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }
-
-  const visible = $derived(filterIssues(board, filters, userId));
-  const groups = $derived(
-    board.columns.map((column) => ({
-      column,
-      cards: visible.filter((issue) => issue.columnId === column.id)
-    }))
+  const display = $derived(boardDisplay(board, filters, userId, group));
+  const grouped = $derived(group !== 'none');
+  const noMatches = $derived(
+    !display.count && (filters.q || filters.assignee || filters.status || filters.type)
   );
-  const done = $derived(
-    groups.reduce(
-      (sum, { column, cards }) => sum + (column.category === 'done' ? cards.length : 0),
-      0
-    )
+  const distribution = $derived(
+    display.columns
+      .map(
+        ({ column, points, count }) =>
+          column.name + ': ' + (display.points ? points + ' points' : count + ' issues')
+      )
+      .join(', ')
   );
   const assigneeName = $derived(
     filters.assignee === 'me'
@@ -69,42 +73,149 @@
         ? 'Unassigned'
         : (board.people.find((p) => p.id === filters.assignee)?.name ?? 'Unknown')
   );
-  let dragged = $state.raw<Issue>();
-  let target = $state.raw<Move>();
+
+  // Render complete rows and independently expand each cell in 50-card slices.
+  // A filter/board change starts a fresh window, never an incomplete search.
+  const view = $derived([board.id, board.version, group, filterQuery(filters)].join(':'));
+  let expanded = $state.raw<{ view: string; sizes: Record<string, number>; rows: number }>();
+  const windowSize = $derived(
+    expanded?.view === view
+      ? expanded
+      : {
+          view,
+          sizes: {} as Record<string, number>,
+          rows: laneEnd(display.rows, display.columns.length)
+        }
+  );
+  const rows = $derived(display.rows.slice(0, windowSize.rows));
+  function expand(cell: string) {
+    const { sizes } = windowSize;
+    expanded = { ...windowSize, sizes: { ...sizes, [cell]: (sizes[cell] ?? chunk) + chunk } };
+  }
+  let viewport: HTMLDivElement;
+  async function focusCard(key: string, recovery = false) {
+    const origin = view;
+    await tick();
+    if (!viewport?.isConnected || view !== origin) return;
+    // Never pull focus back from another dialog, editor or card while a
+    // previous placement settles. Re-keying across cells destroys the trigger.
+    if (
+      recovery &&
+      (document.activeElement !== document.body ||
+        document.querySelector('[role="dialog"],[role="menu"]'))
+    )
+      return;
+    const next =
+      viewport.querySelector<HTMLElement>('[data-issue-key="' + key + '"]') ??
+      viewport.querySelector<HTMLElement>(
+        '[data-issue-key], [data-more-cards], [data-more-lanes]'
+      ) ??
+      viewport.querySelector<HTMLElement>('.summary button');
+    next?.focus({ preventScroll: true });
+    next?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  function actionMove(request: Move) {
+    move?.(request);
+    void focusCard(request.key, true);
+  }
+  $effect.pre(() => {
+    // Also follow a focused optimistic card back to its original cell if
+    // the server rejects the move after the action dialog has closed.
+    if (!pending || !display.count || !viewport?.contains(document.activeElement)) return;
+    const key = (document.activeElement as HTMLElement).dataset.issueKey;
+    if (key) void focusCard(key, true);
+  });
+  function moreRows() {
+    const first = display.rows[rows.length];
+    expanded = { ...windowSize, rows: laneEnd(display.rows, display.columns.length, rows.length) };
+    for (const column of board.columns) {
+      const issue = first.cells.get(column.id)?.[0];
+      if (issue) return focusCard(issue.key);
+    }
+  }
+
+  const reorder = new ColumnMoves();
+  let dragged = $state.raw<{ issue: Issue; view: string }>();
+  let target = $state.raw<{ cell: string; request: Move }>();
   function end() {
     dragged = undefined;
     target = undefined;
   }
-  function dragOver(event: DragEvent, column: Column, cards: Issue[]) {
-    if (!dragged || !move || pending) return;
+  function dragOver(event: DragEvent, cell: string, column: Column, row: Lane, cards: Issue[]) {
+    if (!dragged || !move || pending || dragged.view !== view) return;
     event.preventDefault();
     if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
     const buttons = (event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(
       '[data-issue-key]'
     );
-    // The first undisplayed card is the anchor after the last visible card.
-    // Appending to the whole column here would skip every unloaded issue.
-    const before = cards.find((item, index) => {
-      if (index === buttons.length) return true;
-      if (item.id === dragged?.id) return false;
-      const rect = buttons[index].getBoundingClientRect();
-      return event.clientY < rect.top + rect.height / 2;
-    });
-    target = placement(dragged, column.id, before);
+    const before = dropAnchor(cards, dragged.issue.id, event.clientY, buttons);
+    if (target?.cell === cell && target.request.input.beforeId === before?.id) return;
+    target = { cell, request: placement(dragged.issue, column.id, before, board, group, row.id) };
   }
-  function drop(event: DragEvent, column: Column, firstNext?: Issue) {
-    if (!dragged || !target || target.input.columnId !== column.id) return;
+  function drop(event: DragEvent, cell: string, row: Lane, cards: Issue[], firstNext?: Issue) {
+    if (!dragged || target?.cell !== cell) return;
     event.preventDefault();
-    if (firstNext && firstNext.id === target.input.beforeId) expand(column);
-    if (
-      !pending &&
-      (dragged.columnId !== column.id ||
-        nextIssue(board.cards, dragged)?.id !== target.input.beforeId)
-    )
-      move?.(target);
+    const { issue, view: from } = dragged;
+    const { request } = target;
     end();
+    if (!move || pending || from !== view) return;
+    if (firstNext && firstNext.id === request.input.beforeId) expand(cell);
+    if (
+      issue.columnId !== request.input.columnId ||
+      laneId(issue, group) !== row.id ||
+      nextIssue(cards, issue)?.id !== request.input.beforeId
+    )
+      move(request);
   }
 </script>
+
+{#snippet heading(entry: ColumnStats)}
+  {const { column, count, wip, over } = $derived(entry)}
+  {const limited = $derived(column.wipLimit != null)}
+  {const detail = $derived(
+    count +
+      ' visible' +
+      (limited ? ' · WIP ' + wip + ' / ' + column.wipLimit : '') +
+      (over ? ' · Over WIP limit by ' + over : '')
+  )}
+  <div
+    class={[
+      'heading',
+      { reorderTarget: reorder.target === column.id && reorder.source?.id !== column.id }
+    ]}
+    role="group"
+    aria-label={column.name + ' column header'}
+    data-column-header={column.id}
+    draggable={canManage && !reorder.pending}
+    ondragstart={(event) => canManage && reorder.start(event, board, column.id)}
+    ondragend={() => reorder.end()}
+    ondragover={(event) => reorder.over(event, column.id)}
+    ondrop={(event) => canManage && reorder.drop(event, board.project.key, column.id, refresh)}
+  >
+    <StatusMark {column} />
+    <h2 class="truncate font-medium" title={column.name}>{column.name}</h2>
+    <span class={['counts', { over }]} data-wip-over={over || undefined} title={detail}>
+      <span class="sr-only">{detail}</span>
+      {#if over}<TriangleAlert class="size-3.5" />{/if}
+      <span class="truncate" aria-hidden="true">
+        {#if limited}{count !== wip ? count + ' · ' : ''}{wip} / {column.wipLimit}{:else}{count}{/if}
+      </span>
+    </span>
+    <div class="ml-auto flex items-center">
+      {#if canManage}<ColumnMenu {board} {column} {refresh} />{/if}
+      {#if create}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={'Add issue to ' + column.name}
+          onclick={() => create?.(column)}
+        >
+          <Plus />
+        </Button>
+      {/if}
+    </div>
+  </div>
+{/snippet}
 
 {#if filters.assignee || filters.status || filters.type}
   <div
@@ -129,90 +240,142 @@
   </div>
 {/if}
 
-<div {@attach focusWhenScrollable} class="board" role="region" aria-label={board.name}>
+{#if reorder.error}
+  <div role="alert" class="flex flex-wrap items-center gap-2 border-b px-3 py-2">
+    {reorder.error}
+    {#if reorder.retry}
+      <Button
+        variant="outline"
+        disabled={reorder.pending}
+        onclick={() => reorder.save(reorder.retry!, refresh)}
+      >
+        Retry
+      </Button>
+    {/if}
+    <Button variant="ghost" onclick={() => (reorder.error = '')}>Dismiss</Button>
+  </div>
+{/if}
+
+<div
+  bind:this={viewport}
+  {@attach focusWhenScrollable}
+  class="board"
+  role="region"
+  aria-label={board.name}
+>
   <div class="summary">
-    <span class="flex items-center gap-1.5 h-[30px] font-medium">
-      <SquareKanban /><span class="truncate">{board.name}</span>
-    </span>
-    <span class="text-muted-foreground tabular-nums">{visible.length - done} open</span>
-    {#if visible.length}
-      <span class="flex h-1.5 w-[min(170px,25%)] gap-0.5" title="Issues by status">
-        {#each groups.toReversed() as group (group.column.id)}
-          {#if group.cards.length}
+    <BoardSelector {board} {options} {canManage} {selectBoard} {refresh} />
+    <span class="text-muted-foreground tabular-nums">{display.count - display.done} open</span>
+    {#if display.count}
+      <span class="distribution" title={distribution} role="img" aria-label={distribution}>
+        {#each display.columns.toReversed() as entry (entry.column.id)}
+          {const weight = $derived(display.points ? entry.points : entry.count)}
+          {#if weight}
             <i
               class="min-w-[3px] rounded-[3px]"
-              style:flex={group.cards.length}
-              style:background={group.column.color}
+              style:flex={weight}
+              style:background={entry.column.color}
             ></i>
           {/if}
         {/each}
       </span>
-      <span class="text-muted-foreground tabular-nums whitespace-nowrap" aria-live="polite">
-        {done} of {visible.length} done
+      <span class="text-muted-foreground tabular-nums" aria-live="polite">
+        <span class="whitespace-nowrap">{display.done} of {display.count} done</span> ·
+        <span class="whitespace-nowrap">{display.donePoints} of {display.points} points done</span>
       </span>
     {/if}
+    {#if reorder.pending}<span role="status">Reordering columns…</span>{/if}
   </div>
-  {#if !visible.length && (filters.q || filters.assignee || filters.status || filters.type)}
-    <div class="grid justify-items-center gap-3 py-16">
-      <h2 class="font-semibold">No matching issues</h2>
-      <Button variant="outline" onclick={() => update({})}>Clear filters</Button>
-    </div>
-  {:else}
-    <div class="columns" style:--count={groups.length}>
-      {#each groups as { column, cards } (column.id)}
-        {const limit = $derived(sizes[column.id] ?? chunk)}
+
+  <div class={['columns', { grouped }]} style:--count={board.columns.length}>
+    {#if grouped}
+      {#each display.columns as entry (entry.column.id)}
+        {@render heading(entry)}
+      {/each}
+      <div class="add">
+        {#if canManage}<ColumnMenu {board} {refresh} />{/if}
+      </div>
+    {/if}
+    {#each rows as row (row.id)}
+      {#if grouped}
+        <div class="lane" data-lane-heading={row.id ?? ''}>
+          {#if group === 'assignee'}
+            <Avatar person={row.person} />
+          {:else if row.id}
+            <IssueType type="epic" />
+          {/if}
+          <h3 class="truncate font-medium" title={row.name}>{row.name}</h3>
+          <span class="text-muted-foreground tabular-nums">{row.count}</span>
+        </div>
+      {/if}
+      {#each display.columns as entry (entry.column.id)}
+        {const { column } = $derived(entry)}
+        {const cell = $derived((row.id ?? '') + ':' + column.id)}
+        {const cards = $derived(row.cells.get(column.id) ?? [])}
+        {const limit = $derived(windowSize.sizes[cell] ?? chunk)}
         {const next = $derived(cards[limit])}
+        {const active = $derived(target?.cell === cell)}
+        {const before = $derived(active ? target?.request.input.beforeId : undefined)}
         <section
-          aria-label={column.name}
-          class={{ target: target?.input.columnId === column.id }}
-          ondragover={(event) => dragOver(event, column, cards)}
-          ondrop={(event) => drop(event, column, next)}
+          aria-label={grouped ? row.name + ' · ' + column.name : column.name}
+          data-lane-id={row.id ?? ''}
+          data-column-id={column.id}
+          class={{ target: active }}
+          ondragover={(event) => dragOver(event, cell, column, row, cards)}
+          ondrop={(event) => drop(event, cell, row, cards, next)}
         >
-          <div class="flex h-[30px] items-center gap-[7px] pl-1.5 pr-1">
-            <StatusMark {column} />
-            <h2 class="truncate font-medium">{column.name}</h2>
-            <span class="text-muted-foreground tabular-nums">{cards.length}</span>
-            {#if create}
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                class="ml-auto"
-                aria-label={'Add issue to ' + column.name}
-                onclick={() => create?.(column)}
-              >
-                <Plus />
-              </Button>
-            {/if}
-          </div>
+          {#if !grouped}{@render heading(entry)}{/if}
           <div class="grid grid-cols-1 gap-1.5">
-            {#each cards.slice(0, limit) as issue (issue.key)}
-              <div class={['grid relative', { anchor: target?.input.beforeId === issue.id }]}>
-                <IssueCard
+            {#each cards.slice(0, limit) as issue (issue.id)}
+              <div
+                class={[
+                  'grid grid-cols-1 relative',
+                  { anchor: before === issue.id, dragging: dragged?.issue.id === issue.id }
+                ]}
+              >
+                <CardActions
                   {issue}
-                  {showAssignee}
+                  {board}
+                  {options}
+                  {group}
                   {open}
-                  draggable={!!move && !pending}
-                  start={(item) => (dragged = item)}
-                  {end}
-                />
+                  move={move ? actionMove : undefined}
+                  {createRelated}
+                  {refresh}
+                  {deleted}
+                  {pending}
+                >
+                  <IssueCard
+                    {issue}
+                    {showAssignee}
+                    showEpic={group !== 'epic'}
+                    completed={column.category === 'done'}
+                    {open}
+                    draggable={!!move && !pending}
+                    start={(issue) => (dragged = { issue, view })}
+                    {end}
+                  />
+                </CardActions>
               </div>
             {/each}
-            {#if target?.input.columnId === column.id && !target.input.beforeId}
-              <div class="anchor relative"></div>
-            {/if}
+            {#if active && !before}<div class="anchor relative"></div>{/if}
             {#if next}
-              <div class={['relative grid', { anchor: target?.input.beforeId === next.id }]}>
+              <div class={['relative grid', { anchor: before === next.id }]}>
                 <Button
                   data-more-cards
                   variant="outline"
                   disabled={pending}
-                  onclick={() => showMore(column, next)}
+                  onclick={() => {
+                    const firstKey = next.key;
+                    expand(cell);
+                    void focusCard(firstKey);
+                  }}
                 >
                   Show {Math.min(cards.length - limit, chunk)} more · {cards.length - limit} left
                 </Button>
               </div>
             {/if}
-            {#if !cards.length}
+            {#if !cards.length && !grouped && !noMatches}
               <p
                 class="rounded-lg border border-dashed border-input py-5 text-center text-muted-foreground"
               >
@@ -222,14 +385,35 @@
           </div>
         </section>
       {/each}
-      <span aria-hidden="true"></span>
+      {#if !grouped}
+        <div class="add">
+          {#if canManage}<ColumnMenu {board} {refresh} />{/if}
+        </div>
+      {/if}
+    {/each}
+    {#if display.rows.length > rows.length}
+      <div class="lane">
+        <Button data-more-lanes variant="outline" disabled={pending} onclick={moreRows}>
+          Show more rows · {display.rows.length - rows.length} left
+        </Button>
+      </div>
+    {/if}
+  </div>
+  {#if noMatches}
+    <div class="empty">
+      <h2 class="font-semibold">No matching issues</h2>
+      <Button variant="outline" onclick={() => update({})}>Clear filters</Button>
     </div>
   {/if}
 </div>
 
 <style>
-  .target {
+  .target,
+  .reorderTarget {
     box-shadow: inset 0 0 0 2px var(--accent-foreground);
+  }
+  .dragging {
+    opacity: 0.4;
   }
   .anchor::before {
     content: '';
@@ -263,6 +447,7 @@
     position: relative;
     flex: 1;
     overflow: auto;
+    scroll-padding-top: 36px;
     outline-offset: -2px;
   }
   .summary {
@@ -274,7 +459,15 @@
     position: sticky;
     left: 0;
   }
+  .distribution {
+    display: flex;
+    height: 6px;
+    width: min(170px, 25%);
+    gap: 2px;
+    overflow: hidden;
+  }
   .columns {
+    --cell: color-mix(in oklab, var(--background), var(--app) 75%);
     display: grid;
     grid-template-columns: repeat(var(--count), minmax(236px, 1fr)) 34px;
     gap: 10px;
@@ -285,7 +478,73 @@
     min-height: calc(100dvh - 190px);
     border-radius: 10px;
     padding: 6px;
-    background: color-mix(in oklab, var(--background), var(--app) 75%);
+    background: var(--cell);
+  }
+  .grouped section {
+    min-height: 92px;
+  }
+  .board:has(.empty) section {
+    min-height: 0;
+  }
+  .empty {
+    position: sticky;
+    left: 0;
+    display: grid;
+    justify-items: center;
+    gap: 12px;
+    padding: 32px 0;
+  }
+  .lane {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    position: sticky;
+    left: 14px;
+    width: max-content;
+    max-width: calc(100cqw - 32px);
+    padding: 8px 2px 0;
+  }
+  .heading,
+  .add {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    height: 30px;
+    gap: 7px;
+    border-radius: 5px;
+  }
+  .heading {
+    padding: 0 4px 0 6px;
+    background: var(--cell);
+  }
+  .grouped .heading {
+    background: var(--background);
+  }
+  .heading[draggable='true'] {
+    cursor: grab;
+  }
+  .add {
+    justify-content: center;
+    margin-top: 6px;
+  }
+  .grouped .add {
+    margin-top: 0;
+  }
+  .counts {
+    color: var(--muted-foreground);
+    display: inline-flex;
+    gap: 3px;
+    align-items: center;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    max-width: 45%;
+  }
+  .over {
+    color: var(--destructive);
+    font-weight: 500;
   }
   @container (max-width:560px) {
     section {

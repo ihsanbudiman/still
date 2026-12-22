@@ -1,5 +1,7 @@
-import type { Board } from '$lib/api/client';
+import type { Board, Issue } from '$lib/api/client';
 import { types } from './options';
+
+export type BoardGroup = 'none' | 'assignee' | 'epic';
 
 export type Filters = {
   sprint?: 'all';
@@ -33,12 +35,35 @@ export function filterQuery(filters: Filters) {
   return params.toString();
 }
 
+// The server scopes its snapshot. Recheck eligibility locally for projections,
+// confirmations and cards returned by independent editors.
+export function inScope(board: Pick<Board, 'scope' | 'scopeAvailable'>, issue: Issue): boolean {
+  if (!board.scopeAvailable || !types.includes(issue.type)) return false;
+  const scope = board.scope;
+  switch (scope.kind) {
+    case 'all':
+      return true;
+    case 'type':
+      return issue.type === scope.type;
+    case 'epic':
+      return !!scope.epicId && issue.parent?.id === scope.epicId;
+    case 'assignee':
+      return !!scope.assigneeId && issue.assignee?.id === scope.assigneeId;
+    case 'label':
+      return issue.labels.some((label) => label.id === scope.labelId);
+  }
+}
+
 export function filterIssues(
-  board: Pick<Board, 'cards' | 'columns'>,
+  board: Pick<Board, 'cards' | 'columns'> & Partial<Pick<Board, 'scope' | 'scopeAvailable'>>,
   filters: Filters,
   userId: string
 ) {
   const { assignee, status, type, q } = filters;
+  const scope = {
+    scope: board.scope ?? { kind: 'all' as const },
+    scopeAvailable: board.scopeAvailable ?? true
+  };
   const owner = assignee === 'me' ? userId : assignee;
   const query = q?.trim().toLowerCase();
   const done = new Set(
@@ -46,8 +71,7 @@ export function filterIssues(
   );
   return board.cards.filter(
     (issue) =>
-      issue.type !== 'epic' &&
-      issue.type !== 'subtask' &&
+      inScope(scope, issue) &&
       (!owner || (issue.assignee?.id ?? 'none') === owner) &&
       (!status || !done.has(issue.columnId)) &&
       (!type || type === issue.type) &&
@@ -56,6 +80,7 @@ export function filterIssues(
           issue.key,
           issue.title,
           issue.description,
+          issue.parent?.key,
           issue.parent?.title,
           issue.assignee?.name ?? 'Unassigned',
           ...issue.labels.map((label) => label.name)

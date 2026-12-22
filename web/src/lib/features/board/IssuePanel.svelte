@@ -19,6 +19,7 @@
   import { Button } from '$lib/components/ui/button';
   import IssueType from './IssueType.svelte';
   import MoveIssue from './MoveIssue.svelte';
+  import type { BoardGroup } from './filters';
   import type { Move } from './move';
   import { types } from './options';
   import Title from '../issues/Title.svelte';
@@ -31,6 +32,7 @@
 
   let {
     issueKey,
+    group,
     board,
     direct,
     close,
@@ -46,6 +48,7 @@
     deleted
   }: {
     issueKey: string;
+    group: BoardGroup;
     board: Board;
     direct: boolean;
     close: () => void;
@@ -103,6 +106,9 @@
         : card && card.positionVersion > detail.positionVersion
           ? {
               ...detail,
+              ...(Date.parse(card.updatedAt) >= Date.parse(detail.updatedAt)
+                ? { assignee: card.assignee, parent: card.parent }
+                : {}),
               columnId: card.columnId,
               positionVersion: card.positionVersion,
               doneAt: card.doneAt
@@ -246,7 +252,7 @@
           />
           {#if move && card && types.includes(issue.type)}
             {#key issue.positionVersion}
-              <MoveIssue {board} {issue} {pending} {move} {dismiss} />
+              <MoveIssue {board} {issue} {group} {pending} {move} {dismiss} />
             {/key}
           {/if}
           {#if moveAlert}<div class="mt-3">{@render moveAlert()}</div>{/if}

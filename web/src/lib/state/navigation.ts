@@ -9,6 +9,12 @@ export const views = [
 ] as const;
 export type View = (typeof views)[number]['id'];
 export const viewPath = (key: string, view: View) => '/p/' + key + '/' + view;
+export const validBoardId = (id: string) =>
+  /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id);
+export function boardPath(key: string, defaultId: string, id: string) {
+  const base = viewPath(key, 'board');
+  return id === defaultId ? base : base + '/' + encodeURIComponent(id);
+}
 export const myWork = (key: string) =>
   viewPath(key, 'board') + '?assignee=me&status=open&sprint=all';
 
@@ -23,7 +29,9 @@ export function parseIssueKey(value?: string | null) {
 export function returnPath(value: string | null) {
   if (!value) return '/';
   const path = value.split('?', 1)[0];
+  const named = path.match(/^\/p\/[a-z][a-z0-9]{1,9}\/board\/([^/]+)$/i);
   if (
+    (named && validBoardId(named[1])) ||
     path === '/' ||
     /^\/p\/[a-z][a-z0-9]{1,9}(?:\/(?:board|backlog|issues|timeline|burndown))?$/i.test(path) ||
     /^\/issue\/[a-z][a-z0-9]{1,9}-[1-9]\d*$/i.test(path)
