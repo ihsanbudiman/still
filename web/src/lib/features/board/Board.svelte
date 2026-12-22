@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { CircleDot, Plus, TriangleAlert, User, X } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import Avatar from '$lib/components/Avatar.svelte';
@@ -16,6 +16,7 @@
   import { label } from './options';
   import { type Move, placement, nextIssue, laneId } from './move';
   import { preserveFocus, reveal } from './focus';
+  import { useBoardUpdates } from '$lib/state/board-updates';
   import { ColumnMoves } from './move-columns.svelte';
 
   let {
@@ -115,7 +116,8 @@
     }
   }
 
-  const reorder = new ColumnMoves();
+  const updates = useBoardUpdates(untrack(() => board.project.id));
+  const reorder = new ColumnMoves(updates.workflow);
   let dragged = $state.raw<{ issue: Issue; view: string }>();
   let target = $state.raw<{ cell: string; request: Move }>();
   function end() {
@@ -188,6 +190,7 @@
         <Button
           variant="ghost"
           size="icon-sm"
+          data-add-issue
           aria-label={'Add issue to ' + column.name}
           onclick={() => create?.(column)}
         >

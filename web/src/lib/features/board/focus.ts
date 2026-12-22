@@ -23,7 +23,8 @@ export async function preserveFocus(board: HTMLElement) {
       '[data-board-editing], [aria-haspopup="menu"][aria-expanded="true"]'
     ) ?? document.activeElement;
   if (!(origin instanceof HTMLElement) || !board.contains(origin)) return;
-  if (!origin.matches('[data-issue-key], [aria-haspopup="menu"]')) return;
+  const adding = origin.matches('[data-add-issue]');
+  if (!adding && !origin.matches('[data-issue-key], [aria-haspopup="menu"]')) return;
 
   const column = origin.closest<HTMLElement>('[data-column-header]');
   const control = column ?? origin.parentElement?.querySelector<HTMLElement>('[data-issue-key]');
@@ -46,6 +47,8 @@ export async function preserveFocus(board: HTMLElement) {
     before.slice(index + 1).find((node) => board.contains(node)) ??
     before.slice(0, index).findLast((node) => board.contains(node)) ??
     after[0];
-  const button = column ? target?.querySelector<HTMLElement>('[aria-haspopup="menu"]') : target;
+  const button = column
+    ? target?.querySelector<HTMLElement>(adding ? '[data-add-issue]' : '[aria-haspopup="menu"]')
+    : target;
   reveal(button ?? board.querySelector<HTMLElement>('.summary button'));
 }
