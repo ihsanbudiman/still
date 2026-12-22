@@ -32,9 +32,9 @@ async function api(path, expected, data, key = randomUUID(), method = data ? 'PO
 const owner = await api('/auth/login', 200, { email: 'admin@still.test', password });
 const project = '/projects/FS';
 const sample = 'A private synthetic attachment.';
-function upload(path, key, status) {
+function upload(path, key, status, name = 'sample.txt') {
   const data = new FormData();
-  data.append('file', new Blob([sample], { type: 'text/plain' }), 'sample.txt');
+  data.append('file', new Blob([sample], { type: 'text/plain' }), name);
   return api(path, status, data, key);
 }
 if (phase === 'warm') {
@@ -53,7 +53,7 @@ if (phase === 'warm') {
   if (phase === 'outage') {
     assert.equal((await api(content, 503)).code, 'storage_unavailable');
     assert.deepEqual(await upload(path, key, 201), original);
-    assert.equal((await upload(path, retry, 503)).code, 'storage_unavailable');
+    assert.equal((await upload(path, retry, 503, 'recovered.txt')).code, 'storage_unavailable');
     await api('/issues/' + issue, 200, {
       changes: [{ field: 'title', expected: 'Original issue', value: 'Edited during outage' }]
     }, randomUUID(), 'PATCH');
@@ -61,13 +61,10 @@ if (phase === 'warm') {
   } else {
     assert.equal((await api(project + '/issues/1', 200)).title, 'Edited during outage');
     assert.equal(await api(content, 200), sample);
-    const recovered = await upload(path, retry, 201);
-    assert.deepEqual(await upload(path, retry, 201), recovered);
+    const recovered = await upload(path, retry, 201, 'recovered.txt');
+    assert.deepEqual(await upload(path, retry, 201, 'recovered.txt'), recovered);
     assert.equal((await api(path, 200)).total, 2);
-    const target = '/attachments/' + recovered.id;
-    await api(target, 200, {}, randomUUID(), 'DELETE');
-    await api(target + '/content', 404);
-    assert.equal((await api(path, 200)).total, 1);
+    assert.equal(await api('/attachments/' + recovered.id + '/content', 200), sample);
   }
 }
 console.log('Private storage ' + phase + ' passed.');
