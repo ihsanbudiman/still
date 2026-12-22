@@ -66,7 +66,8 @@ test('project settings preserve the key, apply access immediately and hide the a
     await link(page.getByRole('row').filter({ hasText: p.key }), 'Settings').click();
     await expect(heading(page, 'Details')).toBeVisible();
     await expect(field(page, 'Project key')).toHaveAttribute('readonly', '');
-    const name = 'Assembly ' + p.key;
+    // Keep the shared Warung POS fixture first for new browser profiles.
+    const name = 'Zinc assembly ' + p.key;
     await field(page, 'Project name').fill(name);
     await field(page, 'Color').fill('#427175');
     await button(page, 'Save changes').click();
@@ -137,3 +138,77 @@ test('roles, activity, people and server metrics stay accessible in both themes 
   await expect(button(page, 'Set up two-step sign-in')).toBeVisible();
   await auditReport(page, info, 'personal-security-narrow', 360);
 });
+
+for (const { method, late } of [
+  { method: 'GET' },
+  { method: 'PATCH' },
+  { method: 'PATCH', late: true }
+]) {
+  test(
+    'project settings ' +
+      method +
+      ' denial ' +
+      (late ? 'after' : 'before') +
+      ' Back hides the private Board during an outage',
+    async ({ page }) => {
+      const p = await newProject(page.request);
+      const secret = 'Private issue ' + p.key;
+      await p.create(secret);
+      const board = '/p/' + p.key + '/board';
+      const settings = '/api/v1' + p.route + '/settings';
+      const errors: string[] = [];
+      page.on('pageerror', (event) => errors.push(event.message));
+      await page.goto(board);
+      await expect(page.getByText(secret, { exact: true })).toBeVisible();
+      let denied = false;
+      let pending = false;
+      let release!: () => void;
+      const wait = new Promise<void>((resolve) => (release = resolve));
+      await page.route('**/api/v1/**', async (route) => {
+        const req = route.request();
+        if (req.method() === method && new URL(req.url()).pathname === settings && !denied) {
+          if (late) {
+            pending = true;
+            await wait;
+          }
+          denied = true;
+          return route.fulfill({
+            status: 404,
+            json: { code: 'not_found', message: 'Project unavailable.' }
+          });
+        }
+        if (denied && req.method() === 'GET')
+          return route.fulfill({
+            status: 503,
+            json: { code: 'unavailable', message: 'Recheck unavailable.' }
+          });
+        return route.continue();
+      });
+      await link(page, 'Project settings').click();
+      if (method === 'PATCH') {
+        await field(page, 'Project name').fill('Zinc limited ' + p.key);
+        await button(page, 'Save changes').click();
+      }
+      if (late) {
+        try {
+          await expect.poll(() => pending).toBe(true);
+          await page.goBack();
+          await expect(page.getByText(secret, { exact: true })).toBeVisible();
+        } finally {
+          release();
+        }
+      } else {
+        await expect(page.getByRole('alert').first()).toBeVisible();
+        expect(denied).toBe(true);
+        await page.goBack();
+      }
+      await expect(page).toHaveURL(board);
+      await expect(page.getByRole('alert').first()).toBeVisible();
+      await expect(page.locator('body')).not.toContainText(secret);
+      await page.unroute('**/api/v1/**');
+      await button(page, 'Retry').first().click();
+      await expect(page.getByText(secret, { exact: true })).toBeVisible();
+      expect(errors).toEqual([]);
+    }
+  );
+}

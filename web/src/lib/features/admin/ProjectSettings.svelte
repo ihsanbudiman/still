@@ -5,7 +5,11 @@
   import ProjectForm from './ProjectForm.svelte';
   import Access from './Access.svelte';
 
-  let { projectKey, section }: { projectKey: string; section: 'general' | 'access' } = $props();
+  let {
+    projectId,
+    projectKey,
+    section
+  }: { projectId: string; projectKey: string; section: 'general' | 'access' } = $props();
 </script>
 
 <Page
@@ -13,6 +17,7 @@
   description={section === 'general'
     ? 'Project identity, leadership and visibility.'
     : 'Who can open this project.'}
+  {projectId}
   resource={['project', projectKey]}
   permission="project.manage"
   load={(signal) => getProjectSettings(projectKey, signal)}

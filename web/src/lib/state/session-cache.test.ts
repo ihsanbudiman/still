@@ -14,32 +14,35 @@ const client = () =>
 const denied = new ApiError(404, { code: 'not_found', message: 'Not found.' });
 
 describe('session snapshot eviction', () => {
-  it('discards both active and inactive views and a late result only in the denied project', async () => {
-    const c = client();
-    c.setQueryData(chart, 'cached chart');
-    c.setQueryData([...scope, 'timeline', 'other'], 'unrelated');
-    const options = [...scope, 'issueOptions', 'p'];
-    c.setQueryData(options, 'private directory');
-    let release!: (value: string) => void;
-    const wait = new Promise<string>((resolve) => {
-      release = resolve;
-    });
-    const observer = new QueryObserver(c, { queryKey: options, queryFn: () => wait });
-    const detach = observer.subscribe(() => {});
-    expect(c.getQueryState(options)?.fetchStatus).toBe('fetching');
-    await expect(
-      c.fetchQuery({ queryKey: timeline, queryFn: () => Promise.reject(denied) })
-    ).rejects.toBe(denied);
-    release('late directory');
-    await wait;
-    await Promise.resolve();
-    expect(c.getQueryData(chart)).toBeUndefined();
-    expect(c.getQueryData(options)).toBeUndefined();
-    expect(c.getQueryState(options)?.status).toBe('error');
-    expect(c.getQueryData([...scope, 'timeline', 'other'])).toBe('unrelated');
-    detach();
-    c.clear();
-  });
+  it.each(['timeline', 'projectSettings'])(
+    'discards active and inactive views and late results for a denied %s read',
+    async (kind) => {
+      const c = client();
+      c.setQueryData(chart, 'cached chart');
+      c.setQueryData([...scope, 'timeline', 'other'], 'unrelated');
+      const options = [...scope, 'issueOptions', 'p'];
+      c.setQueryData(options, 'private directory');
+      let release!: (value: string) => void;
+      const wait = new Promise<string>((resolve) => {
+        release = resolve;
+      });
+      const observer = new QueryObserver(c, { queryKey: options, queryFn: () => wait });
+      const detach = observer.subscribe(() => {});
+      expect(c.getQueryState(options)?.fetchStatus).toBe('fetching');
+      await expect(
+        c.fetchQuery({ queryKey: [...scope, kind, 'p'], queryFn: () => Promise.reject(denied) })
+      ).rejects.toBe(denied);
+      release('late directory');
+      await wait;
+      await Promise.resolve();
+      expect(c.getQueryData(chart)).toBeUndefined();
+      expect(c.getQueryData(options)).toBeUndefined();
+      expect(c.getQueryState(options)?.status).toBe('error');
+      expect(c.getQueryData([...scope, 'timeline', 'other'])).toBe('unrelated');
+      detach();
+      c.clear();
+    }
+  );
   it('invalidates inactive project snapshots when membership disappears from the directory', async () => {
     const c = client();
     const directory = [...scope, 'projects'];

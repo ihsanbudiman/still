@@ -7,7 +7,13 @@ type Entry = Pick<Query, 'queryKey'>;
 // Project query keys start with [workspace, user, resource, projectId].
 // An individual object can disappear while its project remains accessible.
 // These directory reads have no narrower resource that could be missing.
-const projectReads = new Set(['issueOptions', 'timeline', 'issueView', 'docTree']);
+const projectReads = new Set([
+  'issueOptions',
+  'timeline',
+  'issueView',
+  'docTree',
+  'projectSettings'
+]);
 
 export function sessionCache(scope: readonly string[], onError: (error: unknown) => void) {
   const kind = (entry: Entry) => entry.queryKey[scope.length];

@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/svelte-query';
 import { onDestroy } from 'svelte';
 import { ApiError } from '$lib/api/client';
 import { failure, newRetryKey, retryable } from '$lib/state/requests';
+import { useProjectDenial } from '$lib/state/project-denial';
 import { useSession } from '$lib/state/session';
 
 type Options = {
@@ -36,7 +37,10 @@ export class Changes {
   resetting = $state(false);
   generation = $state(0);
 
-  constructor() {
+  private denied: ReturnType<typeof useProjectDenial>;
+
+  constructor(private readonly projectId?: string) {
+    this.denied = useProjectDenial(projectId ?? '');
     onDestroy(() => {
       this.disposed = true;
       this.clear();
@@ -57,7 +61,10 @@ export class Changes {
   async reload() {
     this.clear();
     this.resetting = true;
-    await this.client.resetQueries({ queryKey: [...this.scope, 'admin'] });
+    const key = this.projectId
+      ? [...this.scope, 'projectSettings', this.projectId]
+      : [...this.scope, 'admin'];
+    await this.client.resetQueries({ queryKey: key });
     this.generation++;
     this.resetting = false;
   }
@@ -72,6 +79,11 @@ export class Changes {
       try {
         await send(key);
       } catch (error) {
+        // A denied form can finish after Back already restored the Board.
+        // Evict the project even if its settings component has unmounted.
+        if (this.projectId && error instanceof ApiError && [403, 404, 410].includes(error.status)) {
+          await this.denied(error);
+        }
         if (this.disposed) return;
         if (retryable(error)) {
           this.retry = attempt;

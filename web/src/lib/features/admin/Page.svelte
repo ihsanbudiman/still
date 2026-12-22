@@ -1,5 +1,5 @@
 <script lang="ts" generics="T">
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { ApiError } from '$lib/api/client';
   import { useSession } from '$lib/state/session';
@@ -13,6 +13,7 @@
     description,
     resource,
     load,
+    projectId,
     permission = 'workspace.admin',
     actions,
     children
@@ -22,16 +23,19 @@
     resource: string[];
     load: (signal: AbortSignal) => Promise<T>;
     permission?: string;
+    projectId?: string;
     actions?: Snippet;
     children: Snippet<[T, Changes]>;
   } = $props();
   const session = useSession();
-  const changes = new Changes();
+  const changes = new Changes(untrack(() => projectId));
   const client = useQueryClient();
   const allowed = $derived(session.me.permissions.includes(permission));
   const query = createQuery(() => ({
     enabled: allowed,
-    queryKey: [...session.scope, 'admin', ...resource],
+    queryKey: projectId
+      ? [...session.scope, 'projectSettings', projectId]
+      : [...session.scope, 'admin', ...resource],
     queryFn: ({ signal }) => load(signal),
     gcTime: 0
   }));

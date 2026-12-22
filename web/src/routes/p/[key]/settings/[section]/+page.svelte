@@ -36,7 +36,11 @@
       {#if data.section === 'data'}
         <Transfer {project} />
       {:else}
-        <ProjectSettings projectKey={data.projectKey} section={data.section} />
+        <ProjectSettings
+          projectId={project.id}
+          projectKey={data.projectKey}
+          section={data.section}
+        />
       {/if}
     {/key}
   </Settings>
