@@ -149,3 +149,189 @@ export function moveIssue(
     signal
   });
 }
+
+export type EmptyAction = Schemas['EmptyAction'];
+export type RichText = Schemas['RichText'];
+export type Label = Schemas['Label'];
+export type Release = Schemas['Release'];
+export type CreateLabelInput = Schemas['CreateLabelInput'];
+export type CreateReleaseInput = Schemas['CreateReleaseInput'];
+export type IssueRef = Schemas['IssueRef'];
+export type IssueOptions = Schemas['IssueOptions'];
+export type IssueRow = Schemas['IssueRow'];
+export type IssueView = Schemas['IssueView'];
+export type ScalarValue = Schemas['ScalarValue'];
+export type FieldChange = Schemas['FieldChange'];
+export type EditIssueInput = Schemas['EditIssueInput'];
+export type SaveBodyInput = Schemas['SaveBodyInput'];
+export type BulkItem = Schemas['BulkItem'];
+export type BulkInput = Schemas['BulkInput'];
+export type BatchResult = Schemas['BatchResult'];
+export type IssueComment = Schemas['IssueComment'];
+export type CommentPage = Schemas['CommentPage'];
+export type CreateCommentInput = Schemas['CreateCommentInput'];
+export type EditCommentInput = Schemas['EditCommentInput'];
+export type DeleteCommentInput = Schemas['DeleteCommentInput'];
+export type HistoryChange = Schemas['HistoryChange'];
+export type HistoryEntry = Schemas['HistoryEntry'];
+export type HistoryPage = Schemas['HistoryPage'];
+
+export function getIssueOptions(key: string, signal?: AbortSignal) {
+  return request<IssueOptions>('/api/v1/projects/{key}/issue-options', { path: { key }, signal });
+}
+
+export function getIssueView(key: string, query: URLSearchParams, signal?: AbortSignal) {
+  return request<IssueView>('/api/v1/projects/{key}/issue-view', { path: { key }, query, signal });
+}
+
+export function searchIssues(query: URLSearchParams, signal?: AbortSignal) {
+  return request<IssueRef[]>('/api/v1/search', { query, signal });
+}
+
+export function editIssue(
+  id: string,
+  input: EditIssueInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<Issue>('/api/v1/issues/{id}', {
+    method: 'PATCH',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function deleteIssue(id: string, retryKey: string, signal?: AbortSignal) {
+  return request<BatchResult>('/api/v1/issues/{id}', {
+    method: 'DELETE',
+    path: { id },
+    data: {},
+    retryKey,
+    signal
+  });
+}
+
+export function saveBody(id: string, input: SaveBodyInput, retryKey: string, signal?: AbortSignal) {
+  return request<Issue>('/api/v1/issues/{id}/body', {
+    method: 'PUT',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function duplicateIssue(id: string, retryKey: string, signal?: AbortSignal) {
+  return request<Issue>('/api/v1/issues/{id}/duplicate', {
+    method: 'POST',
+    path: { id },
+    data: {},
+    retryKey,
+    signal
+  });
+}
+
+export function restoreBatch(id: string, retryKey: string, signal?: AbortSignal) {
+  return request<BatchResult>('/api/v1/delete-batches/{id}/restore', {
+    method: 'POST',
+    path: { id },
+    data: {},
+    retryKey,
+    signal
+  });
+}
+
+export function bulkIssues(key: string, input: BulkInput, retryKey: string, signal?: AbortSignal) {
+  return request<BatchResult>('/api/v1/projects/{key}/issues/bulk', {
+    method: 'POST',
+    path: { key },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function createLabel(
+  key: string,
+  input: CreateLabelInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<Label>('/api/v1/projects/{key}/labels', {
+    method: 'POST',
+    path: { key },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function createRelease(
+  key: string,
+  input: CreateReleaseInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<Release>('/api/v1/projects/{key}/releases', {
+    method: 'POST',
+    path: { key },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function getComments(id: string, query: URLSearchParams, signal?: AbortSignal) {
+  return request<CommentPage>('/api/v1/issues/{id}/comments', { path: { id }, query, signal });
+}
+
+export function createComment(
+  id: string,
+  input: CreateCommentInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<IssueComment>('/api/v1/issues/{id}/comments', {
+    method: 'POST',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function getHistory(id: string, query: URLSearchParams, signal?: AbortSignal) {
+  return request<HistoryPage>('/api/v1/issues/{id}/history', { path: { id }, query, signal });
+}
+
+export function editComment(
+  id: string,
+  input: EditCommentInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<IssueComment>('/api/v1/comments/{id}', {
+    method: 'PATCH',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function deleteComment(
+  id: string,
+  input: DeleteCommentInput,
+  retryKey: string,
+  signal?: AbortSignal
+) {
+  return request<BatchResult>('/api/v1/comments/{id}', {
+    method: 'DELETE',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}

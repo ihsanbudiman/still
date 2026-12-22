@@ -215,6 +215,214 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{key}/issue-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getIssueOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{key}/issue-view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getIssueView"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["searchIssues"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/issues/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["deleteIssue"];
+        options?: never;
+        head?: never;
+        patch: operations["editIssue"];
+        trace?: never;
+    };
+    "/api/v1/issues/{id}/body": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["saveBody"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/issues/{id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["duplicateIssue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/delete-batches/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["restoreBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{key}/issues/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["bulkIssues"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{key}/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createLabel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{key}/releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createRelease"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/issues/{id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getComments"];
+        put?: never;
+        post: operations["createComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/issues/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/comments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["deleteComment"];
+        options?: never;
+        head?: never;
+        patch: operations["editComment"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -287,7 +495,7 @@ export interface components {
             position: number;
         };
         /** @enum {string} */
-        IssueType: "story" | "task" | "bug";
+        IssueType: "story" | "task" | "bug" | "epic" | "subtask";
         /** @enum {string} */
         Priority: "lowest" | "low" | "medium" | "high" | "highest";
         Issue: {
@@ -305,6 +513,25 @@ export interface components {
             positionVersion: number;
             /** Format: date-time */
             doneAt: string | null;
+            reporter: components["schemas"]["Person"];
+            parent: components["schemas"]["IssueRef"] | null;
+            labels: components["schemas"]["Label"][];
+            release: components["schemas"]["Release"] | null;
+            points: number | null;
+            startDate: string | null;
+            dueDate: string | null;
+            flagged: boolean;
+            /** Format: int64 */
+            bodyVersion: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            body?: components["schemas"]["RichText"];
+            children?: components["schemas"]["IssueRef"][];
+            descendantCount?: number;
+            childCount: number;
+            childDone: number;
         };
         Board: {
             id: string;
@@ -323,6 +550,15 @@ export interface components {
             priority?: components["schemas"]["Priority"];
             description?: string;
             assigneeId?: string | null;
+            body?: components["schemas"]["RichText"];
+            parentId?: string | null;
+            labelIds?: string[];
+            releaseId?: string | null;
+            reporterId?: string;
+            startDate?: string | null;
+            dueDate?: string | null;
+            points?: number | null;
+            flagged?: boolean;
         };
         /** @description Omit both anchor fields to append. Provide both to place immediately before a versioned card in the target column. */
         MoveIssueInput: {
@@ -332,6 +568,140 @@ export interface components {
             beforeId?: string;
             /** Format: int64 */
             beforePositionVersion?: number;
+        };
+        EmptyAction: Record<string, never>;
+        /** @description Validated Tiptap document JSON. */
+        RichText: {
+            [key: string]: unknown;
+        };
+        Label: {
+            id: string;
+            name: string;
+            color: string;
+        };
+        Release: {
+            id: string;
+            name: string;
+        };
+        CreateLabelInput: {
+            name: string;
+            color?: string;
+        };
+        CreateReleaseInput: {
+            name: string;
+        };
+        IssueRef: {
+            id: string;
+            key: string;
+            title: string;
+            type: components["schemas"]["IssueType"];
+            columnId: string;
+            assignee: components["schemas"]["Person"] | null;
+        };
+        IssueOptions: {
+            project: components["schemas"]["Project"];
+            columns: components["schemas"]["Column"][];
+            people: components["schemas"]["Person"][];
+            labels: components["schemas"]["Label"][];
+            releases: components["schemas"]["Release"][];
+            myWorkCount: number;
+        };
+        IssueRow: {
+            issue: components["schemas"]["Issue"];
+            matches: boolean;
+            depth: number;
+        };
+        IssueView: {
+            rows: components["schemas"]["IssueRow"][];
+            total: number;
+            page: number;
+            pageCount: number;
+            projectTotal: number;
+            /** Format: int64 */
+            points: number;
+            done: number;
+            /** Format: int64 */
+            revision: number;
+        };
+        ScalarValue: (string | null) | number | boolean;
+        FieldChange: {
+            /** @enum {string} */
+            field: "title" | "type" | "priority" | "columnId" | "assigneeId" | "reporterId" | "parentId" | "startDate" | "dueDate" | "points" | "releaseId" | "flagged";
+            expected: components["schemas"]["ScalarValue"];
+            value: components["schemas"]["ScalarValue"];
+        };
+        EditIssueInput: {
+            changes?: components["schemas"]["FieldChange"][];
+            addLabelIds?: string[];
+            removeLabelIds?: string[];
+        };
+        SaveBodyInput: {
+            /** Format: int64 */
+            expectedBodyVersion: number;
+            body: components["schemas"]["RichText"];
+        };
+        BulkItem: {
+            id: string;
+            edit?: components["schemas"]["EditIssueInput"];
+        };
+        BulkInput: {
+            /** @enum {string} */
+            action: "edit" | "delete";
+            items: components["schemas"]["BulkItem"][];
+        };
+        BatchResult: {
+            affectedCount: number;
+            batchId?: string;
+        };
+        IssueComment: {
+            id: string;
+            issueId: string;
+            author: components["schemas"]["Person"];
+            body: components["schemas"]["RichText"];
+            /** Format: int64 */
+            version: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            editedAt: string | null;
+        };
+        CommentPage: {
+            items: components["schemas"]["IssueComment"][];
+            total: number;
+            page: number;
+            pageCount: number;
+        };
+        CreateCommentInput: {
+            body: components["schemas"]["RichText"];
+        };
+        EditCommentInput: {
+            /** Format: int64 */
+            expectedVersion: number;
+            body: components["schemas"]["RichText"];
+        };
+        DeleteCommentInput: {
+            /** Format: int64 */
+            expectedVersion: number;
+        };
+        HistoryChange: {
+            field: string;
+            before: string | null;
+            after: string | null;
+        };
+        HistoryEntry: {
+            id: string;
+            actor: components["schemas"]["Person"];
+            action: string;
+            source: string;
+            /** Format: date-time */
+            createdAt: string;
+            changes: components["schemas"]["HistoryChange"][];
+        };
+        HistoryPage: {
+            items: components["schemas"]["HistoryEntry"][];
+            total: number;
+            page: number;
+            pageCount: number;
         };
     };
     responses: {
@@ -696,6 +1066,477 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Issue"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getIssueOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueOptions"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getIssueView: {
+        parameters: {
+            query?: {
+                q?: string;
+                type?: components["schemas"]["IssueType"][];
+                priority?: components["schemas"]["Priority"][];
+                status?: string[];
+                assignee?: string[];
+                reporter?: string[];
+                label?: string[];
+                release?: string[];
+                flagged?: boolean;
+                group?: "parent" | "status" | "priority" | "assignee";
+                sort?: "rank" | "key" | "title" | "status" | "priority" | "assignee" | "points" | "dueDate" | "updatedAt" | "createdAt";
+                page?: number;
+                limit?: number;
+                direction?: "asc" | "desc";
+            };
+            header?: never;
+            path: {
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueView"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    searchIssues: {
+        parameters: {
+            query?: {
+                q?: string;
+                project?: string;
+                type?: components["schemas"]["IssueType"][];
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueRef"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteIssue: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyAction"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    editIssue: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditIssueInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Issue"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    saveBody: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveBodyInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Issue"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    duplicateIssue: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyAction"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Issue"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    restoreBatch: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyAction"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    bulkIssues: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createLabel: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateLabelInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Label"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createRelease: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateReleaseInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Release"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getComments: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: number;
+                direction?: "asc" | "desc";
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createComment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCommentInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueComment"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getHistory: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: number;
+                direction?: "asc" | "desc";
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteComment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteCommentInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    editComment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditCommentInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueComment"];
                 };
             };
             default: components["responses"]["Error"];

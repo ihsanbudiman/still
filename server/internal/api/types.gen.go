@@ -4,6 +4,7 @@
 package api
 
 import (
+	"encoding/json"
 	"time"
 )
 
@@ -19,6 +20,24 @@ func (e BoardKind) Valid() bool {
 	case Flow:
 		return true
 	case Sprint:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BulkInputAction.
+const (
+	BulkDelete BulkInputAction = "delete"
+	BulkEdit   BulkInputAction = "edit"
+)
+
+// Valid indicates whether the value is a known member of the BulkInputAction enum.
+func (e BulkInputAction) Valid() bool {
+	switch e {
+	case BulkDelete:
+		return true
+	case BulkEdit:
 		return true
 	default:
 		return false
@@ -46,11 +65,61 @@ func (e ColumnCategory) Valid() bool {
 	}
 }
 
+// Defines values for FieldChangeField.
+const (
+	FieldAssigneeId FieldChangeField = "assigneeId"
+	FieldColumnId   FieldChangeField = "columnId"
+	FieldDueDate    FieldChangeField = "dueDate"
+	FieldFlagged    FieldChangeField = "flagged"
+	FieldParentId   FieldChangeField = "parentId"
+	FieldPoints     FieldChangeField = "points"
+	FieldPriority   FieldChangeField = "priority"
+	FieldReleaseId  FieldChangeField = "releaseId"
+	FieldReporterId FieldChangeField = "reporterId"
+	FieldStartDate  FieldChangeField = "startDate"
+	FieldTitle      FieldChangeField = "title"
+	FieldType       FieldChangeField = "type"
+)
+
+// Valid indicates whether the value is a known member of the FieldChangeField enum.
+func (e FieldChangeField) Valid() bool {
+	switch e {
+	case FieldAssigneeId:
+		return true
+	case FieldColumnId:
+		return true
+	case FieldDueDate:
+		return true
+	case FieldFlagged:
+		return true
+	case FieldParentId:
+		return true
+	case FieldPoints:
+		return true
+	case FieldPriority:
+		return true
+	case FieldReleaseId:
+		return true
+	case FieldReporterId:
+		return true
+	case FieldStartDate:
+		return true
+	case FieldTitle:
+		return true
+	case FieldType:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for IssueType.
 const (
-	Bug   IssueType = "bug"
-	Story IssueType = "story"
-	Task  IssueType = "task"
+	Bug     IssueType = "bug"
+	Epic    IssueType = "epic"
+	Story   IssueType = "story"
+	Subtask IssueType = "subtask"
+	Task    IssueType = "task"
 )
 
 // Valid indicates whether the value is a known member of the IssueType enum.
@@ -58,7 +127,11 @@ func (e IssueType) Valid() bool {
 	switch e {
 	case Bug:
 		return true
+	case Epic:
+		return true
 	case Story:
+		return true
+	case Subtask:
 		return true
 	case Task:
 		return true
@@ -133,12 +206,138 @@ func (e Visibility) Valid() bool {
 	}
 }
 
+// Defines values for GetCommentsParamsDirection.
+const (
+	GetCommentsParamsDirectionAsc  GetCommentsParamsDirection = "asc"
+	GetCommentsParamsDirectionDesc GetCommentsParamsDirection = "desc"
+)
+
+// Valid indicates whether the value is a known member of the GetCommentsParamsDirection enum.
+func (e GetCommentsParamsDirection) Valid() bool {
+	switch e {
+	case GetCommentsParamsDirectionAsc:
+		return true
+	case GetCommentsParamsDirectionDesc:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetHistoryParamsDirection.
+const (
+	GetHistoryParamsDirectionAsc  GetHistoryParamsDirection = "asc"
+	GetHistoryParamsDirectionDesc GetHistoryParamsDirection = "desc"
+)
+
+// Valid indicates whether the value is a known member of the GetHistoryParamsDirection enum.
+func (e GetHistoryParamsDirection) Valid() bool {
+	switch e {
+	case GetHistoryParamsDirectionAsc:
+		return true
+	case GetHistoryParamsDirectionDesc:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetIssueViewParamsGroup.
+const (
+	GetIssueViewParamsGroupAssignee GetIssueViewParamsGroup = "assignee"
+	GetIssueViewParamsGroupParent   GetIssueViewParamsGroup = "parent"
+	GetIssueViewParamsGroupPriority GetIssueViewParamsGroup = "priority"
+	GetIssueViewParamsGroupStatus   GetIssueViewParamsGroup = "status"
+)
+
+// Valid indicates whether the value is a known member of the GetIssueViewParamsGroup enum.
+func (e GetIssueViewParamsGroup) Valid() bool {
+	switch e {
+	case GetIssueViewParamsGroupAssignee:
+		return true
+	case GetIssueViewParamsGroupParent:
+		return true
+	case GetIssueViewParamsGroupPriority:
+		return true
+	case GetIssueViewParamsGroupStatus:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetIssueViewParamsSort.
+const (
+	GetIssueViewParamsSortAssignee  GetIssueViewParamsSort = "assignee"
+	GetIssueViewParamsSortCreatedAt GetIssueViewParamsSort = "createdAt"
+	GetIssueViewParamsSortDueDate   GetIssueViewParamsSort = "dueDate"
+	GetIssueViewParamsSortKey       GetIssueViewParamsSort = "key"
+	GetIssueViewParamsSortPoints    GetIssueViewParamsSort = "points"
+	GetIssueViewParamsSortPriority  GetIssueViewParamsSort = "priority"
+	GetIssueViewParamsSortRank      GetIssueViewParamsSort = "rank"
+	GetIssueViewParamsSortStatus    GetIssueViewParamsSort = "status"
+	GetIssueViewParamsSortTitle     GetIssueViewParamsSort = "title"
+	GetIssueViewParamsSortUpdatedAt GetIssueViewParamsSort = "updatedAt"
+)
+
+// Valid indicates whether the value is a known member of the GetIssueViewParamsSort enum.
+func (e GetIssueViewParamsSort) Valid() bool {
+	switch e {
+	case GetIssueViewParamsSortAssignee:
+		return true
+	case GetIssueViewParamsSortCreatedAt:
+		return true
+	case GetIssueViewParamsSortDueDate:
+		return true
+	case GetIssueViewParamsSortKey:
+		return true
+	case GetIssueViewParamsSortPoints:
+		return true
+	case GetIssueViewParamsSortPriority:
+		return true
+	case GetIssueViewParamsSortRank:
+		return true
+	case GetIssueViewParamsSortStatus:
+		return true
+	case GetIssueViewParamsSortTitle:
+		return true
+	case GetIssueViewParamsSortUpdatedAt:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetIssueViewParamsDirection.
+const (
+	GetIssueViewParamsDirectionAsc  GetIssueViewParamsDirection = "asc"
+	GetIssueViewParamsDirectionDesc GetIssueViewParamsDirection = "desc"
+)
+
+// Valid indicates whether the value is a known member of the GetIssueViewParamsDirection enum.
+func (e GetIssueViewParamsDirection) Valid() bool {
+	switch e {
+	case GetIssueViewParamsDirectionAsc:
+		return true
+	case GetIssueViewParamsDirectionDesc:
+		return true
+	default:
+		return false
+	}
+}
+
 // APIError defines model for APIError.
 type APIError struct {
 	Code    string             `json:"code"`
 	Current *map[string]any    `json:"current,omitempty"`
 	Fields  *map[string]string `json:"fields,omitempty"`
 	Message string             `json:"message"`
+}
+
+// BatchResult defines model for BatchResult.
+type BatchResult struct {
+	AffectedCount int     `json:"affectedCount"`
+	BatchId       *string `json:"batchId,omitempty"`
 }
 
 // Board defines model for Board.
@@ -155,6 +354,21 @@ type Board struct {
 // BoardKind defines model for Board.Kind.
 type BoardKind string
 
+// BulkInput defines model for BulkInput.
+type BulkInput struct {
+	Action BulkInputAction `json:"action"`
+	Items  []BulkItem      `json:"items"`
+}
+
+// BulkInputAction defines model for BulkInput.Action.
+type BulkInputAction string
+
+// BulkItem defines model for BulkItem.
+type BulkItem struct {
+	Edit *EditIssueInput `json:"edit,omitempty"`
+	Id   string          `json:"id"`
+}
+
 // Column defines model for Column.
 type Column struct {
 	Category ColumnCategory `json:"category"`
@@ -167,14 +381,45 @@ type Column struct {
 // ColumnCategory defines model for Column.Category.
 type ColumnCategory string
 
+// CommentPage defines model for CommentPage.
+type CommentPage struct {
+	Items     []IssueComment `json:"items"`
+	Page      int            `json:"page"`
+	PageCount int            `json:"pageCount"`
+	Total     int            `json:"total"`
+}
+
+// CreateCommentInput defines model for CreateCommentInput.
+type CreateCommentInput struct {
+	// Body Validated Tiptap document JSON.
+	Body RichText `json:"body"`
+}
+
 // CreateIssueInput defines model for CreateIssueInput.
 type CreateIssueInput struct {
-	AssigneeId  *string    `json:"assigneeId"`
+	AssigneeId *string `json:"assigneeId"`
+
+	// Body Validated Tiptap document JSON.
+	Body        *RichText  `json:"body,omitempty"`
 	ColumnId    string     `json:"columnId"`
 	Description *string    `json:"description,omitempty"`
+	DueDate     *string    `json:"dueDate,omitempty"`
+	Flagged     *bool      `json:"flagged,omitempty"`
+	LabelIds    *[]string  `json:"labelIds,omitempty"`
+	ParentId    *string    `json:"parentId,omitempty"`
+	Points      *int       `json:"points,omitempty"`
 	Priority    *Priority  `json:"priority,omitempty"`
+	ReleaseId   *string    `json:"releaseId,omitempty"`
+	ReporterId  *string    `json:"reporterId,omitempty"`
+	StartDate   *string    `json:"startDate,omitempty"`
 	Title       string     `json:"title"`
 	Type        *IssueType `json:"type,omitempty"`
+}
+
+// CreateLabelInput defines model for CreateLabelInput.
+type CreateLabelInput struct {
+	Color *string `json:"color,omitempty"`
+	Name  string  `json:"name"`
 }
 
 // CreateProjectInput defines model for CreateProjectInput.
@@ -185,29 +430,168 @@ type CreateProjectInput struct {
 	Visibility Visibility `json:"visibility"`
 }
 
+// CreateReleaseInput defines model for CreateReleaseInput.
+type CreateReleaseInput struct {
+	Name string `json:"name"`
+}
+
+// DeleteCommentInput defines model for DeleteCommentInput.
+type DeleteCommentInput struct {
+	ExpectedVersion int64 `json:"expectedVersion"`
+}
+
+// EditCommentInput defines model for EditCommentInput.
+type EditCommentInput struct {
+	// Body Validated Tiptap document JSON.
+	Body            RichText `json:"body"`
+	ExpectedVersion int64    `json:"expectedVersion"`
+}
+
+// EditIssueInput defines model for EditIssueInput.
+type EditIssueInput struct {
+	AddLabelIds    *[]string      `json:"addLabelIds,omitempty"`
+	Changes        *[]FieldChange `json:"changes,omitempty"`
+	RemoveLabelIds *[]string      `json:"removeLabelIds,omitempty"`
+}
+
+// EmptyAction defines model for EmptyAction.
+type EmptyAction = map[string]any
+
+// FieldChange defines model for FieldChange.
+type FieldChange struct {
+	Expected ScalarValue      `json:"expected"`
+	Field    FieldChangeField `json:"field"`
+	Value    ScalarValue      `json:"value"`
+}
+
+// FieldChangeField defines model for FieldChange.Field.
+type FieldChangeField string
+
 // Health defines model for Health.
 type Health struct {
 	// Status Example: ok
 	Status string `json:"status"`
 }
 
+// HistoryChange defines model for HistoryChange.
+type HistoryChange struct {
+	After  *string `json:"after"`
+	Before *string `json:"before"`
+	Field  string  `json:"field"`
+}
+
+// HistoryEntry defines model for HistoryEntry.
+type HistoryEntry struct {
+	Action    string          `json:"action"`
+	Actor     Person          `json:"actor"`
+	Changes   []HistoryChange `json:"changes"`
+	CreatedAt time.Time       `json:"createdAt"`
+	Id        string          `json:"id"`
+	Source    string          `json:"source"`
+}
+
+// HistoryPage defines model for HistoryPage.
+type HistoryPage struct {
+	Items     []HistoryEntry `json:"items"`
+	Page      int            `json:"page"`
+	PageCount int            `json:"pageCount"`
+	Total     int            `json:"total"`
+}
+
 // Issue defines model for Issue.
 type Issue struct {
-	Assignee        *Person    `json:"assignee"`
-	ColumnId        string     `json:"columnId"`
-	Description     string     `json:"description"`
-	DoneAt          *time.Time `json:"doneAt"`
-	Id              string     `json:"id"`
-	Key             string     `json:"key"`
-	Number          int64      `json:"number"`
-	PositionVersion int64      `json:"positionVersion"`
-	Priority        Priority   `json:"priority"`
-	Title           string     `json:"title"`
-	Type            IssueType  `json:"type"`
+	Assignee *Person `json:"assignee"`
+
+	// Body Validated Tiptap document JSON.
+	Body            *RichText   `json:"body,omitempty"`
+	BodyVersion     int64       `json:"bodyVersion"`
+	ChildCount      int         `json:"childCount"`
+	ChildDone       int         `json:"childDone"`
+	Children        *[]IssueRef `json:"children,omitempty"`
+	ColumnId        string      `json:"columnId"`
+	CreatedAt       time.Time   `json:"createdAt"`
+	DescendantCount *int        `json:"descendantCount,omitempty"`
+	Description     string      `json:"description"`
+	DoneAt          *time.Time  `json:"doneAt"`
+	DueDate         *string     `json:"dueDate"`
+	Flagged         bool        `json:"flagged"`
+	Id              string      `json:"id"`
+	Key             string      `json:"key"`
+	Labels          []Label     `json:"labels"`
+	Number          int64       `json:"number"`
+	Parent          *IssueRef   `json:"parent"`
+	Points          *int        `json:"points"`
+	PositionVersion int64       `json:"positionVersion"`
+	Priority        Priority    `json:"priority"`
+	Release         *Release    `json:"release"`
+	Reporter        Person      `json:"reporter"`
+	StartDate       *string     `json:"startDate"`
+	Title           string      `json:"title"`
+	Type            IssueType   `json:"type"`
+	UpdatedAt       time.Time   `json:"updatedAt"`
+}
+
+// IssueComment defines model for IssueComment.
+type IssueComment struct {
+	Author Person `json:"author"`
+
+	// Body Validated Tiptap document JSON.
+	Body      RichText   `json:"body"`
+	CreatedAt time.Time  `json:"createdAt"`
+	EditedAt  *time.Time `json:"editedAt"`
+	Id        string     `json:"id"`
+	IssueId   string     `json:"issueId"`
+	Version   int64      `json:"version"`
+}
+
+// IssueOptions defines model for IssueOptions.
+type IssueOptions struct {
+	Columns     []Column  `json:"columns"`
+	Labels      []Label   `json:"labels"`
+	MyWorkCount int       `json:"myWorkCount"`
+	People      []Person  `json:"people"`
+	Project     Project   `json:"project"`
+	Releases    []Release `json:"releases"`
+}
+
+// IssueRef defines model for IssueRef.
+type IssueRef struct {
+	Assignee *Person   `json:"assignee"`
+	ColumnId string    `json:"columnId"`
+	Id       string    `json:"id"`
+	Key      string    `json:"key"`
+	Title    string    `json:"title"`
+	Type     IssueType `json:"type"`
+}
+
+// IssueRow defines model for IssueRow.
+type IssueRow struct {
+	Depth   int   `json:"depth"`
+	Issue   Issue `json:"issue"`
+	Matches bool  `json:"matches"`
 }
 
 // IssueType defines model for IssueType.
 type IssueType string
+
+// IssueView defines model for IssueView.
+type IssueView struct {
+	Done         int        `json:"done"`
+	Page         int        `json:"page"`
+	PageCount    int        `json:"pageCount"`
+	Points       int64      `json:"points"`
+	ProjectTotal int        `json:"projectTotal"`
+	Revision     int64      `json:"revision"`
+	Rows         []IssueRow `json:"rows"`
+	Total        int        `json:"total"`
+}
+
+// Label defines model for Label.
+type Label struct {
+	Color string `json:"color"`
+	Id    string `json:"id"`
+	Name  string `json:"name"`
+}
 
 // LoginInput defines model for LoginInput.
 type LoginInput struct {
@@ -255,6 +639,25 @@ type Project struct {
 	Visibility     Visibility `json:"visibility"`
 }
 
+// Release defines model for Release.
+type Release struct {
+	Id   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// RichText Validated Tiptap document JSON.
+type RichText map[string]any
+
+// SaveBodyInput defines model for SaveBodyInput.
+type SaveBodyInput struct {
+	// Body Validated Tiptap document JSON.
+	Body                RichText `json:"body"`
+	ExpectedBodyVersion int64    `json:"expectedBodyVersion"`
+}
+
+// ScalarValue defines model for ScalarValue.
+type ScalarValue = json.RawMessage
+
 // Version defines model for Version.
 type Version struct {
 	// ApiVersion Example: v1
@@ -290,6 +693,74 @@ type Error = APIError
 // Healthy defines model for Healthy.
 type Healthy = Health
 
+// DeleteCommentParams defines parameters for DeleteComment.
+type DeleteCommentParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// EditCommentParams defines parameters for EditComment.
+type EditCommentParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// RestoreBatchParams defines parameters for RestoreBatch.
+type RestoreBatchParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// DeleteIssueParams defines parameters for DeleteIssue.
+type DeleteIssueParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// EditIssueParams defines parameters for EditIssue.
+type EditIssueParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// SaveBodyParams defines parameters for SaveBody.
+type SaveBodyParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// GetCommentsParams defines parameters for GetComments.
+type GetCommentsParams struct {
+	Page      *int                        `form:"page,omitempty" json:"page,omitempty"`
+	Limit     *int                        `form:"limit,omitempty" json:"limit,omitempty"`
+	Direction *GetCommentsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
+}
+
+// GetCommentsParamsDirection defines parameters for GetComments.
+type GetCommentsParamsDirection string
+
+// CreateCommentParams defines parameters for CreateComment.
+type CreateCommentParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// DuplicateIssueParams defines parameters for DuplicateIssue.
+type DuplicateIssueParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// GetHistoryParams defines parameters for GetHistory.
+type GetHistoryParams struct {
+	Page      *int                       `form:"page,omitempty" json:"page,omitempty"`
+	Limit     *int                       `form:"limit,omitempty" json:"limit,omitempty"`
+	Direction *GetHistoryParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
+}
+
+// GetHistoryParamsDirection defines parameters for GetHistory.
+type GetHistoryParamsDirection string
+
 // MoveIssueParams defines parameters for MoveIssue.
 type MoveIssueParams struct {
 	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
@@ -302,14 +773,91 @@ type CreateProjectParams struct {
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
 
+// GetIssueViewParams defines parameters for GetIssueView.
+type GetIssueViewParams struct {
+	Q         *string                      `form:"q,omitempty" json:"q,omitempty"`
+	Type      *[]IssueType                 `form:"type,omitempty" json:"type,omitempty"`
+	Priority  *[]Priority                  `form:"priority,omitempty" json:"priority,omitempty"`
+	Status    *[]string                    `form:"status,omitempty" json:"status,omitempty"`
+	Assignee  *[]string                    `form:"assignee,omitempty" json:"assignee,omitempty"`
+	Reporter  *[]string                    `form:"reporter,omitempty" json:"reporter,omitempty"`
+	Label     *[]string                    `form:"label,omitempty" json:"label,omitempty"`
+	Release   *[]string                    `form:"release,omitempty" json:"release,omitempty"`
+	Flagged   *bool                        `form:"flagged,omitempty" json:"flagged,omitempty"`
+	Group     *GetIssueViewParamsGroup     `form:"group,omitempty" json:"group,omitempty"`
+	Sort      *GetIssueViewParamsSort      `form:"sort,omitempty" json:"sort,omitempty"`
+	Page      *int                         `form:"page,omitempty" json:"page,omitempty"`
+	Limit     *int                         `form:"limit,omitempty" json:"limit,omitempty"`
+	Direction *GetIssueViewParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
+}
+
+// GetIssueViewParamsGroup defines parameters for GetIssueView.
+type GetIssueViewParamsGroup string
+
+// GetIssueViewParamsSort defines parameters for GetIssueView.
+type GetIssueViewParamsSort string
+
+// GetIssueViewParamsDirection defines parameters for GetIssueView.
+type GetIssueViewParamsDirection string
+
 // CreateIssueParams defines parameters for CreateIssue.
 type CreateIssueParams struct {
 	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
 
+// BulkIssuesParams defines parameters for BulkIssues.
+type BulkIssuesParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// CreateLabelParams defines parameters for CreateLabel.
+type CreateLabelParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// CreateReleaseParams defines parameters for CreateRelease.
+type CreateReleaseParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// SearchIssuesParams defines parameters for SearchIssues.
+type SearchIssuesParams struct {
+	Q       *string      `form:"q,omitempty" json:"q,omitempty"`
+	Project *string      `form:"project,omitempty" json:"project,omitempty"`
+	Type    *[]IssueType `form:"type,omitempty" json:"type,omitempty"`
+	Limit   *int         `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginInput
+
+// DeleteCommentJSONRequestBody defines body for DeleteComment for application/json ContentType.
+type DeleteCommentJSONRequestBody = DeleteCommentInput
+
+// EditCommentJSONRequestBody defines body for EditComment for application/json ContentType.
+type EditCommentJSONRequestBody = EditCommentInput
+
+// RestoreBatchJSONRequestBody defines body for RestoreBatch for application/json ContentType.
+type RestoreBatchJSONRequestBody = EmptyAction
+
+// DeleteIssueJSONRequestBody defines body for DeleteIssue for application/json ContentType.
+type DeleteIssueJSONRequestBody = EmptyAction
+
+// EditIssueJSONRequestBody defines body for EditIssue for application/json ContentType.
+type EditIssueJSONRequestBody = EditIssueInput
+
+// SaveBodyJSONRequestBody defines body for SaveBody for application/json ContentType.
+type SaveBodyJSONRequestBody = SaveBodyInput
+
+// CreateCommentJSONRequestBody defines body for CreateComment for application/json ContentType.
+type CreateCommentJSONRequestBody = CreateCommentInput
+
+// DuplicateIssueJSONRequestBody defines body for DuplicateIssue for application/json ContentType.
+type DuplicateIssueJSONRequestBody = EmptyAction
 
 // MoveIssueJSONRequestBody defines body for MoveIssue for application/json ContentType.
 type MoveIssueJSONRequestBody = MoveIssueInput
@@ -319,3 +867,12 @@ type CreateProjectJSONRequestBody = CreateProjectInput
 
 // CreateIssueJSONRequestBody defines body for CreateIssue for application/json ContentType.
 type CreateIssueJSONRequestBody = CreateIssueInput
+
+// BulkIssuesJSONRequestBody defines body for BulkIssues for application/json ContentType.
+type BulkIssuesJSONRequestBody = BulkInput
+
+// CreateLabelJSONRequestBody defines body for CreateLabel for application/json ContentType.
+type CreateLabelJSONRequestBody = CreateLabelInput
+
+// CreateReleaseJSONRequestBody defines body for CreateRelease for application/json ContentType.
+type CreateReleaseJSONRequestBody = CreateReleaseInput

@@ -201,6 +201,300 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Issue' }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/issue-options:
+    get:
+      operationId: getIssueOptions
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IssueOptions' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/issue-view:
+    get:
+      operationId: getIssueView
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+        - { name: q, in: query, schema: { type: string } }
+        - { name: type, in: query, schema: { type: array, items: { $ref: '#/components/schemas/IssueType' } } }
+        - { name: priority, in: query, schema: { type: array, items: { $ref: '#/components/schemas/Priority' } } }
+        - { name: status, in: query, schema: { type: array, items: { type: string } } }
+        - { name: assignee, in: query, schema: { type: array, items: { type: string } } }
+        - { name: reporter, in: query, schema: { type: array, items: { type: string } } }
+        - { name: label, in: query, schema: { type: array, items: { type: string } } }
+        - { name: release, in: query, schema: { type: array, items: { type: string } } }
+        - { name: flagged, in: query, schema: { type: boolean } }
+        - { name: group, in: query, schema: { type: string, enum: [parent, status, priority, assignee] } }
+        - { name: sort, in: query, schema: { type: string, enum: [rank, key, title, status, priority, assignee, points, dueDate, updatedAt, createdAt] } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { name: direction, in: query, schema: { type: string, enum: [asc, desc] } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IssueView' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/search:
+    get:
+      operationId: searchIssues
+      security: [{ session: [] }]
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: project, in: query, schema: { type: string } }
+        - { name: type, in: query, schema: { type: array, items: { $ref: '#/components/schemas/IssueType' } } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50 } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/IssueRef' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/issues/{id}:
+    patch:
+      operationId: editIssue
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EditIssueInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Issue' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteIssue
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmptyAction' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BatchResult' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/issues/{id}/body:
+    put:
+      operationId: saveBody
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SaveBodyInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Issue' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/issues/{id}/duplicate:
+    post:
+      operationId: duplicateIssue
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmptyAction' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Issue' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/delete-batches/{id}/restore:
+    post:
+      operationId: restoreBatch
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmptyAction' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BatchResult' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/issues/bulk:
+    post:
+      operationId: bulkIssues
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BulkInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BatchResult' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/labels:
+    post:
+      operationId: createLabel
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateLabelInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Label' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/releases:
+    post:
+      operationId: createRelease
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateReleaseInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Release' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/issues/{id}/comments:
+    get:
+      operationId: getComments
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { name: direction, in: query, schema: { type: string, enum: [asc, desc] } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommentPage' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createComment
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateCommentInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IssueComment' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/issues/{id}/history:
+    get:
+      operationId: getHistory
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { name: direction, in: query, schema: { type: string, enum: [asc, desc] } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HistoryPage' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/comments/{id}:
+    patch:
+      operationId: editComment
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EditCommentInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IssueComment' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteComment
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeleteCommentInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BatchResult' }
+        default: { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     session:
@@ -336,13 +630,13 @@ components:
         position: { type: integer }
     IssueType:
       type: string
-      enum: [story, task, bug]
+      enum: [story, task, bug, epic, subtask]
     Priority:
       type: string
       enum: [lowest, low, medium, high, highest]
     Issue:
       type: object
-      required: [id, key, number, title, description, type, priority, columnId, assignee, positionVersion, doneAt]
+      required: [id, key, number, title, description, type, priority, columnId, assignee, positionVersion, doneAt, reporter, parent, labels, release, points, startDate, dueDate, flagged, bodyVersion, createdAt, updatedAt, childCount, childDone]
       properties:
         id: { type: string }
         key: { type: string }
@@ -358,6 +652,22 @@ components:
             - $ref: '#/components/schemas/Person'
         positionVersion: { type: integer, format: int64, minimum: 1 }
         doneAt: { type: string, format: date-time, nullable: true }
+        reporter: { $ref: '#/components/schemas/Person' }
+        parent: { nullable: true, allOf: [{ $ref: '#/components/schemas/IssueRef' }] }
+        labels: { type: array, items: { $ref: '#/components/schemas/Label' } }
+        release: { nullable: true, allOf: [{ $ref: '#/components/schemas/Release' }] }
+        points: { type: integer, nullable: true, minimum: 0, maximum: 1000000 }
+        startDate: { type: string, nullable: true }
+        dueDate: { type: string, nullable: true }
+        flagged: { type: boolean }
+        bodyVersion: { type: integer, format: int64, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        body: { $ref: '#/components/schemas/RichText' }
+        children: { type: array, items: { $ref: '#/components/schemas/IssueRef' } }
+        descendantCount: { type: integer, minimum: 0 }
+        childCount: { type: integer, minimum: 0 }
+        childDone: { type: integer, minimum: 0 }
     Board:
       type: object
       required: [id, name, kind, project, columns, cards, people]
@@ -380,6 +690,15 @@ components:
         priority: { $ref: '#/components/schemas/Priority' }
         description: { type: string, maxLength: 20000 }
         assigneeId: { type: string, nullable: true }
+        body: { $ref: '#/components/schemas/RichText' }
+        parentId: { type: string, nullable: true, x-omitempty: true }
+        labelIds: { type: array, items: { type: string } }
+        releaseId: { type: string, nullable: true, x-omitempty: true }
+        reporterId: { type: string }
+        startDate: { type: string, nullable: true, x-omitempty: true }
+        dueDate: { type: string, nullable: true, x-omitempty: true }
+        points: { type: integer, nullable: true, minimum: 0, maximum: 1000000, x-omitempty: true }
+        flagged: { type: boolean }
     MoveIssueInput:
       type: object
       additionalProperties: false
@@ -390,3 +709,190 @@ components:
         expectedPositionVersion: { type: integer, format: int64, minimum: 1 }
         beforeId: { type: string }
         beforePositionVersion: { type: integer, format: int64, minimum: 1 }
+    EmptyAction:
+      type: object
+      additionalProperties: false
+    RichText: { type: object, description: Validated Tiptap document JSON., additionalProperties: true }
+    Label:
+      type: object
+      additionalProperties: false
+      required: [id, name, color]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        color: { type: string }
+    Release:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+    CreateLabelInput:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string }
+        color: { type: string }
+    CreateReleaseInput:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string }
+    IssueRef:
+      type: object
+      additionalProperties: false
+      required: [id, key, title, type, columnId, assignee]
+      properties:
+        id: { type: string }
+        key: { type: string }
+        title: { type: string }
+        type: { $ref: '#/components/schemas/IssueType' }
+        columnId: { type: string }
+        assignee: { nullable: true, allOf: [{ $ref: '#/components/schemas/Person' }] }
+    IssueOptions:
+      type: object
+      additionalProperties: false
+      required: [project, columns, people, labels, releases, myWorkCount]
+      properties:
+        project: { $ref: '#/components/schemas/Project' }
+        columns: { type: array, items: { $ref: '#/components/schemas/Column' } }
+        people: { type: array, items: { $ref: '#/components/schemas/Person' } }
+        labels: { type: array, items: { $ref: '#/components/schemas/Label' } }
+        releases: { type: array, items: { $ref: '#/components/schemas/Release' } }
+        myWorkCount: { type: integer, minimum: 0 }
+    IssueRow:
+      type: object
+      additionalProperties: false
+      required: [issue, matches, depth]
+      properties:
+        issue: { $ref: '#/components/schemas/Issue' }
+        matches: { type: boolean }
+        depth: { type: integer, minimum: 0, maximum: 2 }
+    IssueView:
+      type: object
+      additionalProperties: false
+      required: [rows, total, page, pageCount, projectTotal, points, done, revision]
+      properties:
+        rows: { type: array, items: { $ref: '#/components/schemas/IssueRow' } }
+        total: { type: integer, minimum: 0 }
+        page: { type: integer, minimum: 1 }
+        pageCount: { type: integer, minimum: 0 }
+        projectTotal: { type: integer, minimum: 0 }
+        points: { type: integer, format: int64 }
+        done: { type: integer, minimum: 0 }
+        revision: { type: integer, format: int64, minimum: 1 }
+    ScalarValue: { oneOf: [{ type: string, nullable: true }, { type: integer }, { type: boolean }], x-go-type: json.RawMessage, x-go-type-import: { path: encoding/json } }
+    FieldChange:
+      type: object
+      additionalProperties: false
+      required: [field, expected, value]
+      properties:
+        field: { type: string, enum: [title, type, priority, columnId, assigneeId, reporterId, parentId, startDate, dueDate, points, releaseId, flagged], x-enum-varnames: [FieldTitle, FieldType, FieldPriority, FieldColumnId, FieldAssigneeId, FieldReporterId, FieldParentId, FieldStartDate, FieldDueDate, FieldPoints, FieldReleaseId, FieldFlagged] }
+        expected: { $ref: '#/components/schemas/ScalarValue' }
+        value: { $ref: '#/components/schemas/ScalarValue' }
+    EditIssueInput:
+      type: object
+      additionalProperties: false
+      properties:
+        changes: { type: array, items: { $ref: '#/components/schemas/FieldChange' } }
+        addLabelIds: { type: array, items: { type: string } }
+        removeLabelIds: { type: array, items: { type: string } }
+    SaveBodyInput:
+      type: object
+      additionalProperties: false
+      required: [expectedBodyVersion, body]
+      properties:
+        expectedBodyVersion: { type: integer, format: int64, minimum: 1 }
+        body: { $ref: '#/components/schemas/RichText' }
+    BulkItem:
+      type: object
+      additionalProperties: false
+      required: [id]
+      properties:
+        id: { type: string }
+        edit: { $ref: '#/components/schemas/EditIssueInput' }
+    BulkInput:
+      type: object
+      additionalProperties: false
+      required: [action, items]
+      properties:
+        action: { type: string, enum: [edit, delete], x-enum-varnames: [BulkEdit, BulkDelete] }
+        items: { type: array, minItems: 1, maxItems: 200, items: { $ref: '#/components/schemas/BulkItem' } }
+    BatchResult:
+      type: object
+      additionalProperties: false
+      required: [affectedCount]
+      properties:
+        affectedCount: { type: integer, minimum: 0 }
+        batchId: { type: string }
+    IssueComment:
+      type: object
+      additionalProperties: false
+      required: [id, issueId, author, body, version, createdAt, editedAt]
+      properties:
+        id: { type: string }
+        issueId: { type: string }
+        author: { $ref: '#/components/schemas/Person' }
+        body: { $ref: '#/components/schemas/RichText' }
+        version: { type: integer, format: int64, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+        editedAt: { type: string, format: date-time, nullable: true }
+    CommentPage:
+      type: object
+      additionalProperties: false
+      required: [items, total, page, pageCount]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/IssueComment' } }
+        total: { type: integer, minimum: 0 }
+        page: { type: integer, minimum: 1 }
+        pageCount: { type: integer, minimum: 0 }
+    CreateCommentInput:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        body: { $ref: '#/components/schemas/RichText' }
+    EditCommentInput:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, body]
+      properties:
+        expectedVersion: { type: integer, format: int64, minimum: 1 }
+        body: { $ref: '#/components/schemas/RichText' }
+    DeleteCommentInput:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion]
+      properties:
+        expectedVersion: { type: integer, format: int64, minimum: 1 }
+    HistoryChange:
+      type: object
+      additionalProperties: false
+      required: [field, before, after]
+      properties:
+        field: { type: string }
+        before: { type: string, nullable: true }
+        after: { type: string, nullable: true }
+    HistoryEntry:
+      type: object
+      additionalProperties: false
+      required: [id, actor, action, source, createdAt, changes]
+      properties:
+        id: { type: string }
+        actor: { $ref: '#/components/schemas/Person' }
+        action: { type: string }
+        source: { type: string }
+        createdAt: { type: string, format: date-time }
+        changes: { type: array, items: { $ref: '#/components/schemas/HistoryChange' } }
+    HistoryPage:
+      type: object
+      additionalProperties: false
+      required: [items, total, page, pageCount]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/HistoryEntry' } }
+        total: { type: integer, minimum: 0 }
+        page: { type: integer, minimum: 1 }
+        pageCount: { type: integer, minimum: 0 }

@@ -16,7 +16,20 @@ const item: Issue = {
   priority: 'medium',
   positionVersion: 2,
   assignee: me,
-  doneAt: null
+  doneAt: null,
+  reporter: me,
+  parent: null,
+  release: null,
+  points: null,
+  startDate: null,
+  dueDate: null,
+  flagged: false,
+  labels: [],
+  bodyVersion: 1,
+  childCount: 0,
+  childDone: 0,
+  createdAt: '2026-12-20T08:00:00Z',
+  updatedAt: '2026-12-20T08:00:00Z'
 };
 const second: Issue = {
   ...item,
