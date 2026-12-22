@@ -1,16 +1,8 @@
 <script lang="ts">
-  import type { RichText } from '$lib/api/client';
+  import type { DocumentProps } from './editor';
   import { textOf } from './document';
 
-  let props: {
-    body: RichText;
-    label?: string;
-    placeholder?: string;
-    disabled?: boolean;
-    focus?: boolean;
-    update?: (body: RichText) => void;
-    submit?: () => void;
-  } = $props();
+  let props: DocumentProps = $props();
 </script>
 
 {#await import('./Tiptap.svelte')}

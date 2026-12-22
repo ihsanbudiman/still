@@ -18,7 +18,15 @@ export function textOf(document: RichText) {
   function visit(node: JSONContent) {
     if (['paragraph', 'heading', 'horizontalRule', 'codeBlock'].includes(node.type ?? '')) {
       blocks.push(
-        (node.content ?? []).map((c) => (c.type === 'hardBreak' ? '\n' : (c.text ?? ''))).join('')
+        (node.content ?? [])
+          .map((c) =>
+            c.type === 'hardBreak'
+              ? '\n'
+              : ['privateImage', 'mention', 'issueChip'].includes(c.type ?? '')
+                ? '\uFFFC'
+                : (c.text ?? '')
+          )
+          .join('')
       );
     } else node.content?.forEach(visit);
   }
@@ -63,4 +71,13 @@ export function safeLink(href: string) {
   } catch {
     return false;
   }
+}
+
+// Text formatting may span an atom. Persist marks only on actual inline text.
+export function cleanDocument(node: JSONContent): JSONContent {
+  if (['issueChip', 'mention', 'privateImage'].includes(node.type ?? '')) {
+    return { type: node.type, attrs: { id: node.attrs?.id } };
+  }
+  if (node.content) return { ...node, content: node.content.map(cleanDocument) };
+  return node;
 }

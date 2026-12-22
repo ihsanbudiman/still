@@ -1,16 +1,11 @@
 <script lang="ts" module>
   import { Editor, getSchema } from '@tiptap/core';
-  import StarterKit from '@tiptap/starter-kit';
+  import { extensions } from './extensions';
   import Placeholder from '@tiptap/extension-placeholder';
   import { DOMSerializer, Slice } from '@tiptap/pm/model';
-  import { pasted, safeLink } from './document';
+  import { pasted, safeLink, cleanDocument, textOf } from './document';
 
-  const kit = StarterKit.configure({
-    heading: { levels: [2, 3] },
-    trailingNode: false,
-    link: { openOnClick: false, isAllowedUri: safeLink, autolink: false, linkOnPaste: false }
-  });
-  const renderSchema = getSchema([kit]);
+  const renderSchema = getSchema(extensions(false, () => undefined));
   const serializer = DOMSerializer.fromSchema(renderSchema);
 </script>
 
@@ -32,7 +27,15 @@
     SquareCode
   } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
-  import type { RichText } from '$lib/api/client';
+  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import { AtSign, ImagePlus, ListChecks, SquareCheck, Table2, Heading1 } from '@lucide/svelte';
+  import { searchIssues, type RichText, type IssueRef } from '$lib/api/client';
+  import { failure, newRetryKey, retryable } from '$lib/state/requests';
+  import { useSession } from '$lib/state/session';
+  import { uploadAttachment } from '../files/transport';
+  import { passage, highlightsFor } from './projection';
+  import type { DocumentProps } from './editor';
+
   let {
     body,
     label,
@@ -40,16 +43,233 @@
     disabled = false,
     focus = false,
     update,
-    submit
-  }: {
-    body: RichText;
-    label?: string;
-    placeholder?: string;
-    disabled?: boolean;
-    focus?: boolean;
-    update?: (body: RichText) => void;
-    submit?: () => void;
-  } = $props();
+    submit,
+    source,
+    pageMode = false,
+    highlights = [],
+    activeHighlight,
+    selection,
+    discuss,
+    thread,
+    busy
+  }: DocumentProps = $props();
+  const session = useSession();
+  const client = useQueryClient();
+  const picked = new Map<string, IssueRef>();
+  const context = () =>
+    source ? { ...source, issues: [...picked.values(), ...(source.issues ?? [])] } : undefined;
+  const imageAllowed = $derived(!!source?.target && session.me.permissions.includes('file.write'));
+  let fileInput = $state<HTMLInputElement>();
+  let uploading = $state(false);
+  let uploadError = $state('');
+  let retry = $state.raw<{ file: File; key: string }>();
+  let pendingFile: AbortController | undefined;
+  async function insertImage(file: File, key = newRetryKey()) {
+    const e = editor,
+      target = source?.target;
+    if (!e || !target || !imageAllowed || disabled || uploading) return;
+    retry = undefined;
+    uploadError = '';
+    if (
+      !['image/jpeg', 'image/png'].includes(file.type) ||
+      !file.size ||
+      file.size > 25 * 1024 * 1024
+    ) {
+      uploadError = 'Choose a PNG or JPEG image up to 25 MiB.';
+      return;
+    }
+    const task = new AbortController();
+    pendingFile = task;
+    const before = e.state.doc;
+    const at = { from: e.state.selection.from, to: e.state.selection.to };
+    uploading = true;
+    busy?.(true);
+    try {
+      const fileInfo = await uploadAttachment(target, file, key, task.signal);
+      if (e.isDestroyed || task.signal.aborted || target.id !== source?.target?.id) return;
+      if (!e.state.doc.eq(before)) {
+        uploadError = 'The content changed. The uploaded image is available in Attachments.';
+      } else {
+        e.chain()
+          .focus()
+          .insertContentAt(at, { type: 'privateImage', attrs: { id: fileInfo.id } })
+          .run();
+      }
+      source.uploaded?.(fileInfo);
+      await client.invalidateQueries({
+        queryKey: [
+          ...session.scope,
+          'attachments',
+          source.options.project.id,
+          target.kind,
+          target.id
+        ]
+      });
+    } catch (error) {
+      if (task.signal.aborted) return;
+      uploadError = failure(error);
+      if (retryable(error)) retry = { file, key };
+    } finally {
+      if (!task.signal.aborted) {
+        uploading = false;
+        busy?.(false);
+      }
+    }
+  }
+
+  type Suggest = { mode: 'slash' | 'people' | 'issues'; from: number; to: number; query: string };
+  type Choice = { name: string; select: (e: Editor) => void };
+  let suggest = $state.raw<Suggest>();
+  let selected = $state(0);
+  let search = $state('');
+  let list = $state<HTMLDivElement>();
+  const listId = $props.id();
+  let inTable = $state(false);
+  $effect(() => {
+    const requested = suggest?.mode === 'issues' ? suggest.query : '';
+    const timer = setTimeout(() => (search = requested), 150);
+    return () => clearTimeout(timer);
+  });
+  const matches = createQuery(() => {
+    const q = search;
+    const project = source?.options.project;
+    return {
+      queryKey: [...session.scope, 'search', project?.id, 'editor', q],
+      enabled: !!project && suggest?.mode === 'issues' && suggest.query === q,
+      queryFn: ({ signal }) =>
+        searchIssues(new URLSearchParams({ project: project!.key, q }), signal)
+    };
+  });
+  function insertTrigger(value: string) {
+    if (!editor || disabled || uploading) return;
+    const { from } = editor.state.selection;
+    const prev = editor.state.doc.textBetween(Math.max(0, from - 1), from);
+    editor
+      .chain()
+      .focus()
+      .insertContent((prev && !/\s/.test(prev) ? ' ' : '') + value)
+      .run();
+  }
+  const choices = $derived.by((): Choice[] => {
+    if (!suggest) return [];
+    const q = suggest.query.toLowerCase();
+    if (suggest.mode === 'people')
+      return (source?.options.people ?? [])
+        .filter((p) => p.name.toLowerCase().includes(q))
+        .slice(0, 12)
+        .map((p) => ({
+          name: p.name,
+          select: (e) =>
+            e
+              .chain()
+              .focus()
+              .insertContent([
+                { type: 'mention', attrs: { id: p.id } },
+                { type: 'text', text: ' ' }
+              ])
+              .run()
+        }));
+    if (suggest.mode === 'issues') {
+      if (matches.isError || suggest.query !== search || !source) return [];
+      const prefix = source.options.project.key + '-';
+      return (matches.data ?? [])
+        .filter((i) => i.key.startsWith(prefix))
+        .slice(0, 12)
+        .map((issue) => ({
+          name: issue.key + ' · ' + issue.title,
+          select: (e) => {
+            picked.set(issue.id, issue);
+            e.chain()
+              .focus()
+              .insertContent([
+                { type: 'issueChip', attrs: { id: issue.id } },
+                { type: 'text', text: ' ' }
+              ])
+              .run();
+          }
+        }));
+    }
+    const commands: Choice[] = actions
+      .filter(([key]) => !['bold', 'italic', 'strike', 'underline', 'code'].includes(key))
+      .map(([, name, , run]) => ({ name, select: run }));
+    if (pageMode) {
+      commands.unshift({
+        name: 'Heading 1',
+        select: (e) => e.chain().focus().toggleHeading({ level: 1 }).run()
+      });
+      commands.push(
+        { name: 'Checklist', select: (e) => e.chain().focus().toggleTaskList().run() },
+        {
+          name: 'Table',
+          select: (e) =>
+            e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
+        }
+      );
+      if (source) commands.push({ name: 'Issue', select: () => insertTrigger('#') });
+    }
+    if (source) commands.push({ name: 'Mention', select: () => insertTrigger('@') });
+    if (imageAllowed) commands.push({ name: 'Image', select: () => fileInput?.click() });
+    return commands.filter((c) => c.name.toLowerCase().includes(q));
+  });
+
+  function choose(choice: Choice | undefined) {
+    if (!suggest || !editor || !choice || disabled || uploading) return;
+    const { from, to } = suggest;
+    suggest = undefined;
+    editor.chain().focus().deleteRange({ from, to }).run();
+    choice.select(editor);
+  }
+
+  function suggestAt(e: Editor) {
+    const { $from: cursor, empty } = e.state.selection;
+    if (!empty || !source || e.isActive('codeBlock') || e.isActive('code') || e.view.composing) {
+      suggest = undefined;
+      return;
+    }
+    const text = cursor.parent.textBetween(0, cursor.parentOffset, '\n', '\uFFFC');
+    const match = text.match(/(?:^|\s)([@/#])([^@/#\n]{0,60})$/u);
+    if (!match || (match[1] === '#' && !pageMode) || match[2].endsWith(' ')) {
+      suggest = undefined;
+      return;
+    }
+    const mode = match[1] === '@' ? 'people' : match[1] === '#' ? 'issues' : 'slash';
+    selected = 0;
+    suggest = { mode, from: cursor.pos - match[2].length - 1, to: cursor.pos, query: match[2] };
+  }
+  function onKey(event: KeyboardEvent) {
+    if (!suggest || event.isComposing || event.keyCode === 229) return false;
+    if (event.key === 'Escape') {
+      suggest = undefined;
+      event.stopPropagation();
+      return true;
+    }
+    if (!choices.length) return false;
+    if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey) {
+      choose(choices[selected] ?? choices[0]);
+      return true;
+    }
+    if (['ArrowUp', 'ArrowDown'].includes(event.key)) {
+      selected = (selected + (event.key === 'ArrowUp' ? -1 : 1) + choices.length) % choices.length;
+      list?.children[selected]?.scrollIntoView({ block: 'nearest' });
+      return true;
+    }
+    return false;
+  }
+  function copySelection(e: Editor) {
+    if (!selection || e.isDestroyed) return;
+    const range = window.getSelection();
+    if (
+      !range ||
+      !range.anchorNode ||
+      !range.focusNode ||
+      !e.view.dom.contains(range.anchorNode) ||
+      !e.view.dom.contains(range.focusNode)
+    )
+      return;
+    const a = e.view.posAtDOM(range.anchorNode, range.anchorOffset);
+    const b = e.view.posAtDOM(range.focusNode, range.focusOffset);
+    selection(passage(e.state.doc, Math.min(a, b), Math.max(a, b)));
+  }
   let root = $state<HTMLDivElement>();
   let editor = $state.raw<Editor>();
   let active = $state<string[]>([]);
@@ -122,22 +342,44 @@
 
   let lastBody: RichText;
   onMount(() => {
-    if (!update) return;
+    if (!update && !pageMode) return;
     lastBody = body;
     const instance = new Editor({
       element: root!,
       content: body,
-      editable: !disabled,
+      editable: !!update && !disabled,
       autofocus: focus ? 'end' : false,
-      extensions: [kit, Placeholder.configure({ placeholder })],
+      extensions: [...extensions(pageMode, context), Placeholder.configure({ placeholder })],
       editorProps: {
-        attributes: { role: 'textbox', 'aria-label': label ?? 'Editor', 'aria-multiline': 'true' },
+        attributes: update
+          ? { role: 'textbox', 'aria-label': label ?? 'Editor', 'aria-multiline': 'true' }
+          : { role: 'article', 'aria-label': label ?? 'Page content', tabindex: '0' },
+        handleClick: (_, __, event) => {
+          const element =
+            event.target instanceof Element
+              ? event.target.closest<HTMLElement>('[data-thread]')
+              : null;
+          if (!update && element?.dataset.thread && window.getSelection()?.isCollapsed) {
+            thread?.(element.dataset.thread);
+            return true;
+          }
+          return false;
+        },
         // ProseMirror matches node and mark types by identity, not by name.
         transformPasted: (slice, view) =>
           slice.size ? Slice.fromJSON(view.state.schema, pasted(slice.toJSON())) : slice,
         // A clipboard image or other unsupported node may parse to an
         // empty slice. Replacing a selection with that slice deletes text.
         handlePaste: (_, event, slice) => {
+          const files = event.clipboardData?.files;
+          if (files?.length) {
+            if (!imageAllowed)
+              uploadError =
+                'Save the page or issue before attaching an image. Uploads require edit access.';
+            else if (files.length > 1) uploadError = 'Paste one image at a time.';
+            else void insertImage(files[0]);
+            return true;
+          }
           if (!slice.size) return true;
           const html = event.clipboardData?.getData('text/html');
           if (!html) return false;
@@ -153,6 +395,7 @@
           return !supported;
         },
         handleKeyDown: (_, event) => {
+          if (onKey(event)) return true;
           if (
             submit &&
             (event.metaKey || event.ctrlKey) &&
@@ -165,11 +408,13 @@
           return false;
         }
       },
-      onTransaction: ({ editor }) => {
+      onTransaction: ({ editor, transaction }) => {
         // setContent can dispatch while Svelte is reconciling an editor.
         // Publish toolbar state after the current document update settles.
         queueMicrotask(() => {
-          if (editor.isDestroyed) return;
+          if (editor.isDestroyed || !update) return;
+          inTable = editor.isActive('table');
+          if (transaction.docChanged || transaction.selectionSet) suggestAt(editor);
           active = actions
             .filter(([name]) =>
               name === 'h2' || name === 'h3'
@@ -180,15 +425,44 @@
         });
       },
       onUpdate: ({ editor }) => {
-        lastBody = editor.getJSON();
+        lastBody = cleanDocument(editor.getJSON());
         update?.(lastBody);
       }
     });
     editor = instance;
-    return () => instance.destroy();
+    const selectedText = () => copySelection(instance);
+    const keyboard = (event: KeyboardEvent) => {
+      if (
+        event.isComposing ||
+        !discuss ||
+        (!event.metaKey && !event.ctrlKey) ||
+        !event.altKey ||
+        event.defaultPrevented ||
+        document.querySelector('[role="dialog"],[role="menu"]') ||
+        (event.key.toLowerCase() !== 'm' && event.code !== 'KeyM')
+      )
+        return;
+      const anchor = window.getSelection()?.anchorNode;
+      if (anchor && instance.view.dom.contains(anchor)) {
+        event.preventDefault();
+        selectedText();
+        discuss();
+      }
+    };
+    if (!update) {
+      document.addEventListener('selectionchange', selectedText);
+      window.addEventListener('keydown', keyboard);
+    }
+    return () => {
+      document.removeEventListener('selectionchange', selectedText);
+      window.removeEventListener('keydown', keyboard);
+      pendingFile?.abort();
+      if (uploading) busy?.(false);
+      instance.destroy();
+    };
   });
   $effect(() => {
-    if (editor) editor.setEditable(!disabled, false);
+    if (editor && update) editor.setEditable(!disabled && !uploading, false);
   });
   // A previous instance can finish posting while this composer is open.
   // Only sync external replacements; never reset the selection while typing.
@@ -198,10 +472,30 @@
       editor.commands.setContent(body, { emitUpdate: false });
     }
   });
+  $effect(() => {
+    const e = editor;
+    const items = highlights;
+    const activeId = activeHighlight;
+    if (!e || update || !pageMode || e.isDestroyed) return;
+    const marks = highlightsFor(e.state.doc, items, activeId);
+    e.view.setProps({ decorations: () => marks });
+    if (activeId)
+      e.view.dom
+        .querySelector<HTMLElement>('[data-thread="' + CSS.escape(activeId) + '"]')
+        ?.scrollIntoView({ block: 'nearest' });
+  });
   // Render with the same extensions as the editor without creating ProseMirror
   // views for each comment or interpolating user-supplied markup.
   function render(element: HTMLDivElement) {
-    element.replaceChildren(serializer.serializeFragment(renderSchema.nodeFromJSON(body).content));
+    if (source && textOf(body).includes('\uFFFC')) {
+      const schema = getSchema(extensions(false, context));
+      element.replaceChildren(
+        DOMSerializer.fromSchema(schema).serializeFragment(schema.nodeFromJSON(body).content)
+      );
+    } else
+      element.replaceChildren(
+        serializer.serializeFragment(renderSchema.nodeFromJSON(body).content)
+      );
   }
 </script>
 
@@ -223,7 +517,163 @@
           <Icon />
         </Button>
       {/each}
+      {#if pageMode}
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Heading 1"
+          title="Heading 1"
+          disabled={disabled || !editor}
+          onmousedown={(e) => e.preventDefault()}
+          onclick={() => editor?.chain().focus().toggleHeading({ level: 1 }).run()}
+        >
+          <Heading1 />
+        </Button>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Checklist"
+          title="Checklist"
+          disabled={disabled || !editor}
+          onmousedown={(e) => e.preventDefault()}
+          onclick={() => editor?.chain().focus().toggleTaskList().run()}
+        >
+          <ListChecks />
+        </Button>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Insert table"
+          title="Insert table"
+          disabled={disabled || !editor || inTable}
+          onmousedown={(e) => e.preventDefault()}
+          onclick={() =>
+            editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
+        >
+          <Table2 />
+        </Button>
+        {#if source}
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Insert issue"
+            title="Insert issue"
+            disabled={disabled || !editor}
+            onmousedown={(e) => e.preventDefault()}
+            onclick={() => insertTrigger('#')}
+          >
+            <SquareCheck />
+          </Button>
+        {/if}
+      {/if}
+      {#if source}
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Mention someone"
+          title="Mention someone"
+          disabled={disabled || !editor}
+          onmousedown={(e) => e.preventDefault()}
+          onclick={() => insertTrigger('@')}
+        >
+          <AtSign />
+        </Button>
+      {/if}
+      {#if imageAllowed}
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Insert image"
+          title="Insert image"
+          disabled={disabled || !editor || uploading}
+          onmousedown={(e) => e.preventDefault()}
+          onclick={() => fileInput?.click()}
+        >
+          <ImagePlus />
+        </Button>
+        <input
+          type="file"
+          hidden
+          aria-label="Choose image"
+          bind:this={fileInput}
+          accept="image/png,image/jpeg"
+          onchange={(e) => {
+            const file = e.currentTarget.files?.[0];
+            e.currentTarget.value = '';
+            if (file) void insertImage(file);
+          }}
+        />
+      {/if}
     </div>
+    {#if pageMode && inTable}
+      <div class="flex flex-wrap gap-0.5 p-1 border-b" role="group" aria-label="Table controls">
+        <Button
+          size="sm"
+          variant="ghost"
+          {disabled}
+          onclick={() => editor?.chain().focus().addRowAfter().run()}
+        >
+          Add row
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          {disabled}
+          onclick={() => editor?.chain().focus().addColumnAfter().run()}
+        >
+          Add column
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          {disabled}
+          onclick={() => editor?.chain().focus().deleteRow().run()}
+        >
+          Delete row
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          {disabled}
+          onclick={() => editor?.chain().focus().deleteColumn().run()}
+        >
+          Delete column
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          {disabled}
+          onclick={() => editor?.chain().focus().deleteTable().run()}
+        >
+          Delete table
+        </Button>
+      </div>
+    {/if}
+    {#if uploading}<p class="px-3 py-1 text-muted-foreground" role="status">
+        Uploading image…
+      </p>{/if}
+    {#if uploadError}
+      <div role="alert" class="p-2 flex flex-wrap gap-1 items-center text-destructive">
+        {uploadError}
+        {#if retry}<Button
+            size="sm"
+            variant="ghost"
+            onclick={() => retry && insertImage(retry.file, retry.key)}
+          >
+            Retry image
+          </Button>{/if}
+        <Button
+          size="sm"
+          variant="ghost"
+          onclick={() => {
+            retry = undefined;
+            uploadError = '';
+          }}
+        >
+          Dismiss
+        </Button>
+      </div>
+    {/if}
     {#if link !== undefined}
       <div class="flex flex-wrap gap-1 p-2 border-b">
         <input
@@ -272,8 +722,46 @@
           </span>{/if}
       </div>
     {/if}
-    <div class="rich" bind:this={root}></div>
+    <div class={['rich', { page: pageMode }]} bind:this={root}></div>
+    {#if suggest && (choices.length || suggest.mode !== 'slash')}
+      <div class="suggestion-box">
+        <div
+          class="suggestion-list"
+          id={listId}
+          bind:this={list}
+          role="group"
+          aria-label={suggest.mode === 'people'
+            ? 'Mention a member'
+            : suggest.mode === 'issues'
+              ? 'Insert an issue'
+              : 'Insert a block'}
+        >
+          {#each choices as choice, i}
+            <button
+              type="button"
+              class={{ selected: i === selected }}
+              aria-current={i === selected ? 'true' : undefined}
+              onmousedown={(e) => e.preventDefault()}
+              onclick={() => choose(choice)}
+            >
+              <span class="truncate">{choice.name}</span>
+              {#if selected === i}<kbd aria-hidden="true">↵</kbd>{/if}
+            </button>
+          {:else}
+            <span class="block text-muted-foreground p-2" role="status">
+              {suggest.mode === 'issues' && (matches.isFetching || suggest.query !== search)
+                ? 'Searching…'
+                : suggest.mode === 'issues' && matches.isError
+                  ? failure(matches.error)
+                  : 'No matches'}
+            </span>
+          {/each}
+        </div>
+      </div>
+    {/if}
   </div>
+{:else if pageMode}
+  <div class="rich page reader" bind:this={root}></div>
 {:else}
   <div class="rich text-secondary-foreground" {@attach render}></div>
 {/if}
@@ -344,5 +832,129 @@
   .rich :global(a) {
     color: var(--accent-foreground);
     text-decoration: underline;
+  }
+  .rich.page :global(.tiptap) {
+    max-height: none;
+    min-height: 240px;
+  }
+  .rich.reader :global(.tiptap) {
+    padding: 0;
+    min-height: 0;
+    cursor: text;
+  }
+  .rich.reader :global(.tiptap:focus-visible) {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+  }
+  .rich :global(h1) {
+    font-size: 22px;
+    font-weight: 650;
+    line-height: 1.3;
+    margin: 1.2rem 0 0.5rem;
+  }
+  .rich :global(.mention),
+  .rich :global(.issue-chip) {
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 0.95em;
+    background: var(--accent);
+    color: var(--accent-foreground);
+    font-weight: 500;
+    box-decoration-break: clone;
+  }
+  .rich :global(.issue-chip) {
+    text-decoration: none;
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .rich :global(.issue-chip:hover) {
+    text-decoration: underline;
+  }
+  .rich :global(.private-image) {
+    display: inline-block;
+    vertical-align: middle;
+    border-radius: 6px;
+    max-height: 360px;
+    max-width: 100%;
+    object-fit: contain;
+  }
+  .rich :global(.passage) {
+    background: light-dark(#fdf0ca, #59462d);
+    box-shadow: inset 0 -1px #b5832c;
+    cursor: pointer;
+  }
+  .rich :global(.passage.selected) {
+    background: light-dark(#ffe297, #765123);
+    box-shadow: inset 0 -2px #ac6e1c;
+  }
+  .rich :global(ul[data-type='taskList']) {
+    list-style: none;
+    padding-inline-start: 0;
+  }
+  .rich :global(li[data-type='taskItem']) {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .rich :global(li[data-type='taskItem'] > div) {
+    flex: 1;
+    min-width: 0;
+  }
+  .rich :global(table) {
+    border-collapse: collapse;
+    width: 100%;
+    table-layout: fixed;
+    margin: 12px 0;
+  }
+  .rich :global(th),
+  .rich :global(td) {
+    position: relative;
+    border: 1px solid var(--border);
+    padding: 6px 9px;
+    text-align: left;
+    vertical-align: top;
+    min-width: 2ch;
+  }
+  .rich :global(th) {
+    background: var(--muted);
+    font-weight: 600;
+  }
+  .rich :global(.selectedCell) {
+    background: var(--accent);
+  }
+  .suggestion-box {
+    position: relative;
+    z-index: 3;
+  }
+  .suggestion-list {
+    max-height: min(205px, 32dvh);
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 4px;
+    background: var(--popover);
+    color: var(--popover-foreground);
+    border-top: 1px solid var(--border);
+    border-radius: 0 0 8px 8px;
+  }
+  .suggestion-list button {
+    background: transparent;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 30px;
+    border-radius: 4px;
+    padding: 4px 8px;
+    text-align: left;
+  }
+  .suggestion-list .selected,
+  .suggestion-list button:hover {
+    background: var(--accent);
+    color: var(--accent-foreground);
+  }
+  .suggestion-list kbd {
+    color: var(--muted-foreground);
+    font-family: inherit;
+    font-size: 11px;
   }
 </style>
