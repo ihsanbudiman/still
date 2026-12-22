@@ -1,7 +1,48 @@
 import { describe, expect, it } from 'vitest';
+import { ApiError } from '$lib/api/client';
 import { Deletions } from './deletions.svelte';
 
 describe('deletion notices', () => {
+  it('reserves overlapping keys and replays the original bulk request only once per failure', () => {
+    const notices = new Deletions();
+    const first = notices.begin(['TEST-2', 'TEST-1'], {
+      projectKey: 'TEST',
+      input: { action: 'delete', items: [{ id: 'two' }, { id: 'one' }] }
+    })!;
+    expect(notices.begin(['TEST-1'], { id: 'one' })).toBeUndefined();
+    expect(notices.retry(first)).toBeUndefined();
+    notices.reject(first, new Error('disconnected'));
+    expect(notices.begin(['TEST-2'], { id: 'two' })).toBeUndefined();
+    const failed = notices.attempts[0];
+    const other = notices.begin(['TEST-3'], { id: 'three' })!;
+    const replay = notices.retry(failed)!;
+    expect(replay).toMatchObject(first);
+    expect(notices.retry(failed)).toBeUndefined();
+    notices.reject(first, new Error('stale failure'));
+    expect(notices.attempts).toEqual([other, replay]);
+    notices.reject(replay, new ApiError(503, { code: 'busy', message: 'Try later' }));
+    expect(notices.attempts[1]).toMatchObject({ error: 'Try later', canRetry: true });
+    const next = notices.retry(notices.attempts[1])!;
+    expect(next).toMatchObject(first);
+    notices.removeAttempt(next);
+    expect(notices.attempts).toEqual([other]);
+  });
+
+  it('discards dismissed attempts and does not offer to replay definitive errors', () => {
+    const notices = new Deletions();
+    const begin = () => notices.begin(['TEST-1'], { id: 'one' })!;
+    const first = begin();
+    notices.reject(first, new Error('disconnected'));
+    const [failed] = notices.attempts;
+    notices.removeAttempt(failed);
+    expect(notices.retry(failed)).toBeUndefined();
+    const second = begin();
+    expect(second.retryKey).not.toBe(first.retryKey);
+    notices.reject(second, new ApiError(403, { code: 'denied', message: 'Denied' }));
+    expect(notices.attempts[0]).toMatchObject({ canRetry: false, error: 'Denied' });
+    expect(notices.retry(notices.attempts[0])).toBeUndefined();
+  });
+
   it('keeps repeated, failed and overlapping undo attempts separate', () => {
     const notices = new Deletions();
     const original = { batchId: 'one', affectedCount: 3 };

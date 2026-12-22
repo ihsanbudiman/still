@@ -301,6 +301,13 @@
   />
 {/snippet}
 
+{#snippet panelNotices()}
+  {@render refreshWarning?.()}
+  {#if canWrite && issueKey}
+    <UndoDeletion notices={deletions} {refresh} {deleted} issueKey={issueKey.toUpperCase()} />
+  {/if}
+{/snippet}
+
 {#snippet details()}
   {#if issueKey}
     {#key issueKey}
@@ -316,7 +323,7 @@
         close={() => openIssue()}
         move={canWrite && boardReady ? move : undefined}
         pending={!!moves.pending}
-        {refreshWarning}
+        refreshWarning={panelNotices}
         moveAlert={panelFailed ? panelAlert : undefined}
         dismiss={() => {
           if (panelFailed) moves.dismiss(panelFailed.request.id);
@@ -370,7 +377,7 @@
       </div>
       {#if !issueKey}
         {@render refreshWarning?.()}
-        {#if canWrite}<UndoDeletion notices={deletions} {refresh} />{/if}
+        {#if canWrite}<UndoDeletion notices={deletions} {refresh} {deleted} />{/if}
       {/if}
       <div
         role="tabpanel"

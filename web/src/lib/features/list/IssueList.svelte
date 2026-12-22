@@ -20,7 +20,6 @@
   import {
     ApiError,
     bulkIssues,
-    deleteIssue,
     duplicateIssue,
     editIssue,
     getIssueView,
@@ -32,6 +31,7 @@
   import { Button } from '$lib/components/ui/button';
   import { failure, newRetryKey, retryable } from '$lib/state/requests';
   import { useSession } from '$lib/state/session';
+  import { useDeleteIssues } from '$lib/state/delete-issues';
   import { focusWhenScrollable } from '$lib/scrollable';
   import {
     loadHidden,
@@ -52,6 +52,7 @@
     selectionLimit,
     visibleRows,
     type Action,
+    type Change,
     type Picker,
     type Target
   } from './rows';
@@ -81,6 +82,8 @@
     invalidate: refresh,
     notifyDeleted: deleted
   }));
+  const notices = session.deletionsFor(project.id);
+  const remove = useDeleteIssues(notices, notifyDeleted);
   const scope = [...session.scope];
   const storage = preferenceKey(scope, project.id);
   let hidden = $state(loadHidden(storage));
@@ -194,31 +197,30 @@
     next?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   function edit(anchor: HTMLButtonElement, issue: Issue, picker: Picker) {
-    if (save.isPending) return;
+    if (busy) return;
     if (target?.anchor === anchor) return close();
     target = { anchor, issues: [issue], picker, bulk: false };
   }
   function bulk(anchor: HTMLElement, picker: Picker) {
     if (!(anchor instanceof HTMLButtonElement) || !active.length || active.length > selectionLimit)
       return;
-    if (save.isPending) return;
+    if (busy) return;
     if (target?.anchor === anchor) return close();
     target = { anchor, issues: active, picker, bulk: true };
   }
 
-  type Attempt = { issues: Issue[]; bulk: boolean; action: Action; retryKey: string };
+  type Attempt = { issues: Issue[]; bulk: boolean; change?: Change; retryKey: string };
   let failed = $state.raw<{ attempt: Attempt; error: unknown }>();
   let mounted = true;
   onDestroy(() => {
     mounted = false;
   });
   const save = createMutation(() => ({
-    mutationFn: async ({ action, issues, bulk, retryKey }: Attempt) => {
+    mutationFn: async ({ change, issues, bulk, retryKey }: Attempt) => {
       const first = issues[0];
-      if (action.kind === 'duplicate') return duplicateIssue(first.id, retryKey);
-      const input = batch(issues, action.kind === 'edit' ? action.change : undefined);
+      if (!change) return duplicateIssue(first.id, retryKey);
+      const input = batch(issues, change);
       if (bulk) return bulkIssues(project.key, input, retryKey);
-      if (action.kind === 'delete') return deleteIssue(first.id, retryKey);
       return editIssue(first.id, input.items[0].edit!, retryKey);
     },
     onError: (error, attempt) => {
@@ -227,14 +229,7 @@
     onSuccess: async (result, attempt) => {
       if (attempt.bulk) selected.clear();
       failed = undefined;
-      if (attempt.action.kind === 'delete' && 'affectedCount' in result) {
-        notifyDeleted(
-          result,
-          attempt.issues.map((issue) => issue.key)
-        );
-        return;
-      }
-      if (attempt.action.kind === 'duplicate' && 'key' in result) {
+      if (!attempt.change && 'key' in result) {
         duplicate = result.key;
         feedback = `Created ${result.key}.`;
       } else
@@ -243,35 +238,54 @@
           : `${attempt.issues[0].key} updated.`;
       await invalidate();
     },
-    onSettled: async () => {
-      await tick();
-      if (
-        mounted &&
-        document.activeElement === document.body &&
-        !panelKey &&
-        !document.querySelector('[role="dialog"]')
-      )
-        focusFirst(restoreRow);
-    }
+    onSettled: restoreFocus
   }));
+  const busy = $derived(save.isPending || remove.isPending);
+  async function restoreFocus() {
+    await tick();
+    if (
+      mounted &&
+      document.activeElement === document.body &&
+      !panelKey &&
+      !document.querySelector('[role="dialog"]')
+    )
+      focusFirst(restoreRow);
+  }
   function run(attempt: Attempt) {
-    if (!canWrite || save.isPending) return;
+    if (!canWrite || busy) return;
     failed = undefined;
     restoreRow = attempt.issues[0].key;
     feedback = duplicate = '';
     save.mutate(attempt);
   }
   function submit(action: Action) {
-    if (!target) return;
+    if (!target || !canWrite || busy) return;
     const { issues, bulk } = target;
     close();
-    run({ issues, bulk, action, retryKey: newRetryKey() });
+    if (action.kind === 'delete') {
+      const attempt = notices.begin(
+        issues.map((issue) => issue.key),
+        bulk ? { projectKey: project.key, input: batch(issues) } : { id: issues[0].id }
+      );
+      feedback = duplicate = '';
+      if (!attempt) return;
+      restoreRow = issues[0].key;
+      remove.mutate(attempt, {
+        onSuccess: () => {
+          if (bulk) selected.clear();
+        },
+        onSettled: restoreFocus
+      });
+      return;
+    }
+    const change = action.kind === 'edit' ? action.change : undefined;
+    run({ issues, bulk, change, retryKey: newRetryKey() });
   }
   function proposal(attempt: Attempt) {
-    const { issues, action } = attempt;
+    const { issues, change } = attempt;
     const subject = issues.length === 1 ? issues[0].key : `${issues.length} issues`;
-    if (action.kind !== 'edit') return `${subject} · ${action.kind}`;
-    const { field, value } = action.change;
+    if (!change) return `${subject} · duplicate`;
+    const { field, value } = change;
     const name =
       field === 'columnId'
         ? options.columns.find((c) => c.id === value)?.name
@@ -325,7 +339,7 @@
       const next = rows[Math.max(0, Math.min(rows.length - 1, current + (key === 'j' ? 1 : -1)))];
       next?.focus({ preventScroll: true });
       next?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    } else if (key === 'x' && canWrite && !save.isPending && element.dataset.issueKey) {
+    } else if (key === 'x' && canWrite && !busy && element.dataset.issueKey) {
       const issue = available.find((issue) => issue.key === element.dataset.issueKey);
       if (issue) select(issue.id);
     } else return; // Enter natively activates the focused issue button.
@@ -355,7 +369,7 @@
       <Button variant="outline" disabled={view.isFetching} onclick={() => reload(attempt)}>
         Refresh issues
       </Button>
-      {#if refreshed === attempt && attempt.action.kind === 'edit'}
+      {#if refreshed === attempt && attempt.change}
         {const latest = $derived(latestIssues(attempt))}
         {#if latest.length === attempt.issues.length}
           <Button
@@ -424,7 +438,7 @@
       {canWrite}
       create={canWrite && createIssue ? () => createIssue?.() : undefined}
       {edit}
-      busy={save.isPending}
+      {busy}
     />
   {:else if data}
     <section aria-live="polite" class="grid justify-items-center gap-1 px-5 py-14 text-center">
@@ -480,7 +494,7 @@
     {#each bulkActions as action}
       <Button
         variant="ghost"
-        disabled={save.isPending}
+        disabled={busy}
         class="px-2"
         aria-label={action.label}
         title={action.label}
@@ -541,7 +555,7 @@
       {target}
       {options}
       userId={session.me.user.id}
-      canWrite={canWrite && !save.isPending}
+      canWrite={canWrite && !busy}
       {openIssue}
       {createIssue}
       {close}

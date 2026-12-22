@@ -1,14 +1,30 @@
 <script lang="ts">
   import { createMutation } from '@tanstack/svelte-query';
   import { Undo2, X } from '@lucide/svelte';
-  import { restoreBatch } from '$lib/api/client';
+  import { restoreBatch, type BatchResult } from '$lib/api/client';
+  import { useDeleteIssues } from '$lib/state/delete-issues';
   import type { Deletion, Deletions } from '$lib/state/deletions.svelte';
   import { failure } from '$lib/state/requests';
   import { Button } from './ui/button';
   import { untrack } from 'svelte';
 
-  let { notices, refresh }: { notices: Deletions; refresh: () => Promise<void> } = $props();
+  let {
+    notices,
+    refresh,
+    deleted,
+    issueKey
+  }: {
+    notices: Deletions;
+    refresh: () => Promise<void>;
+    deleted: (result: BatchResult, keys: string[]) => void;
+    issueKey?: string;
+  } = $props();
   const origin = untrack(() => ({ notices, refresh }));
+  const remove = untrack(() => useDeleteIssues(notices, deleted));
+  const attempts = $derived(
+    notices.attempts.filter((attempt) => !issueKey || attempt.keys.includes(issueKey))
+  );
+  const entries = $derived(issueKey ? [] : notices.entries);
   const restore = createMutation(() => ({
     mutationFn: (entry: Deletion) => restoreBatch(entry.id, entry.retryKey),
     onSuccess: async (_response, entry) => {
@@ -24,9 +40,49 @@
   }
 </script>
 
-{#if notices.entries.length}
+{#if attempts.length || entries.length}
   <div class="max-h-36 overflow-y-auto shrink-0 border-b" aria-live="polite">
-    {#each notices.entries as entry (entry.id)}
+    {#each attempts as attempt (attempt.retryKey)}
+      <div
+        role={attempt.pending ? 'status' : 'alert'}
+        class="flex flex-wrap items-center gap-2 px-3 py-1.5"
+      >
+        <span>
+          {attempt.pending
+            ? 'Deleting'
+            : attempt.canRetry
+              ? 'Deletion not confirmed:'
+              : 'Could not delete'}
+          {attempt.keys.slice(0, 3).join(', ')}{attempt.keys.length > 3
+            ? ` and ${attempt.keys.length - 3} more`
+            : ''}{attempt.pending ? '…' : '.'}
+          {#if attempt.error}<span class="text-destructive">{attempt.error}</span>{/if}
+          {#if attempt.repeated}
+            <span class="block">
+              Review this deletion before submitting another for the same issues.
+            </span>
+          {/if}
+        </span>
+        {#if attempt.canRetry}
+          <Button
+            size="sm"
+            variant="outline"
+            onclick={() => {
+              const next = notices.retry(attempt);
+              if (next) remove.mutate(next);
+            }}
+          >
+            Retry deletion
+          </Button>
+        {/if}
+        {#if !attempt.pending}
+          <Button size="sm" variant="ghost" onclick={() => notices.removeAttempt(attempt)}>
+            Dismiss
+          </Button>
+        {/if}
+      </div>
+    {/each}
+    {#each entries as entry (entry.id)}
       <div class="flex flex-wrap items-center gap-2 px-3 py-1.5">
         <span role="status">
           Deleted {entry.count}

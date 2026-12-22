@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
   import { Copy, Trash2 } from '@lucide/svelte';
-  import { deleteIssue, duplicateIssue, type BatchResult, type Issue } from '$lib/api/client';
+  import { duplicateIssue, type BatchResult, type Issue } from '$lib/api/client';
+  import { useDeleteIssues } from '$lib/state/delete-issues';
+  import { useSession } from '$lib/state/session';
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
   import { failure } from '$lib/state/requests';
@@ -22,27 +24,35 @@
     deleted: (result: BatchResult, keys: string[]) => void;
     pending: boolean;
   } = $props();
+  const session = useSession();
+  const notices = untrack(() => session.deletionsFor(projectId));
+  const remove = untrack(() => useDeleteIssues(notices, deleted));
   const { draft, save } = untrack(() =>
-    useWrite<'duplicate' | 'delete', Issue | BatchResult>(projectId, issue.id, 'action')
+    useWrite<'duplicate', Issue>(projectId, issue.id, 'action')
   );
-  const deleting = $derived(draft.value === 'delete');
+  let deleting = $state(false);
+  const reserved = $derived(notices.attempts.some((entry) => entry.keys.includes(issue.key)));
   let active = true;
   onDestroy(() => (active = false));
+  function cancel() {
+    if (draft.pending) return;
+    deleting = false;
+    draft.reset();
+  }
   async function confirm() {
-    if (pending || !draft.value || draft.pending) return;
-    // Capture the originating project and issue before a Back navigation can
-    // unmount this panel. A confirmed deletion still needs its Undo notice.
-    const { id, key: sourceKey } = issue;
-    const notifyDeleted = deleted;
-    const request = deleting ? deleteIssue : duplicateIssue;
-    const result = await save({ action: draft.value }, (key) => request(id, key));
-    if (!result) return;
-    if ('affectedCount' in result) {
-      notifyDeleted(result, [sourceKey]);
-    } else {
-      if (active) openIssue(result.key);
-      await refresh();
+    if (pending || draft.pending) return;
+    const { id, key } = issue;
+    if (deleting) {
+      deleting = false;
+      const attempt = notices.begin([key], { id });
+      if (attempt) remove.mutate(attempt);
+      return;
     }
+    if (!draft.value) return;
+    const result = await save({ action: draft.value }, (retryKey) => duplicateIssue(id, retryKey));
+    if (!result) return;
+    if (active) openIssue(result.key);
+    await refresh();
   }
 </script>
 
@@ -59,17 +69,17 @@
 <Button
   size="icon"
   variant="ghost"
-  disabled={pending}
+  disabled={pending || reserved}
   aria-label="Delete issue"
   title="Delete issue"
-  onclick={() => (draft.value = 'delete')}
+  onclick={() => (deleting = true)}
 >
   <Trash2 />
 </Button>
 <Dialog.Root
-  open={!!draft.value}
+  open={deleting || !!draft.value}
   onOpenChange={(value) => {
-    if (!value && !draft.pending) draft.reset();
+    if (!value) cancel();
   }}
 >
   <Dialog.Content
@@ -93,9 +103,7 @@
       {#if draft.error}<p role="alert" class="text-destructive pt-2">{failure(draft.error)}</p>{/if}
     </div>
     <footer class="dialog-footer">
-      <Button variant="outline" disabled={draft.pending} onclick={() => draft.reset()}>
-        Cancel
-      </Button>
+      <Button variant="outline" disabled={draft.pending} onclick={cancel}>Cancel</Button>
       <Button disabled={draft.pending || pending} onclick={confirm}>
         {draft.pending ? 'Working…' : deleting ? 'Confirm delete' : 'Duplicate issue'}
       </Button>
