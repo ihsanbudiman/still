@@ -29,9 +29,12 @@ The local HTTP setup is for development. Deployments handling real users need TL
 ## Work with issues
 
 - **Board** shows stories, tasks and bugs. **My work** opens the current project's default Board with your open cards. The badge counts the same set. Filtering or revealing more cards leaves the saved order intact.
+- Use the board name above the columns to switch boards. An administrator can create a shared view for one epic, assignee, label or issue type. Removing a board keeps its issues. Choose **Display** to arrange cards in rows by epic or assignee.
+- Use the menu on a card to change fields, move it, duplicate it or add a child. To move into an empty epic, group by epic, choose **Move** and then **Find another epic**. Changing the row can take the card outside the saved board scope. You can still find it in **All issues**.
+- Administrators can reorder columns by dragging a heading or using its menu. Column changes apply to every board in the project. A work-in-progress limit counts all cards in that column within the saved board scope, including cards hidden by personal filters. It warns when exceeded and still permits moves. Review the affected counts before changing a category or deleting a column. The destination also applies to deleted issues if restored later.
 - **All issues** shows epics, their stories, tasks and bugs, and the sub-tasks beneath them. Search results retain the path to each match. Select up to 200 visible issues for an atomic bulk update. If a single edit fails, the entire update rolls back.
 - Open a card or row for the issue panel. **Full view** has its own link. If a field changed elsewhere, read the current value before reapplying your draft and saving. Deletion includes descendants. **Undo** restores that deletion batch only. Undo notices and unsaved drafts live in the current signed-in page session. A full reload clears them.
-- Press **?** for shortcuts. Use **/** to filter, **J** and **K** to navigate, **Enter** to open, **M** to focus the comment editor, and **Esc** to close. Editors can use **C** to create and **X** to select a focused issue in All issues.
+- Press **?** for shortcuts. Use **/** to filter, **J** and **K** to navigate, **Enter** to open and **Esc** to close. **Shift+F10** opens card actions. **M** moves a focused card or focuses the comment editor on an open issue. Editors can use **C** to create and **X** to select a focused issue in All issues.
 
 ## Develop and verify
 
