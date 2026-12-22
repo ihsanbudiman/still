@@ -179,3 +179,33 @@ func TestScopedPlacementAnchorLeavesView(t *testing.T) {
 		t.Fatal("restored board mismatch")
 	}
 }
+
+func TestGroupedMoveAfterEpicDeletion(t *testing.T) {
+	s := setup(t)
+	b := s.project(t, "EA", s.admin, api.Workspace)
+	src := s.child(t, b, api.Task, nil, "Source")
+	epic := s.child(t, b, api.Epic, nil, "Destination")
+	anchor := s.child(t, b, api.Story, &epic, "Anchor")
+	foreign := s.project(t, "FA", s.admin, api.Private)
+	other := s.child(t, foreign, api.Story, nil, "Other")
+	input := rankedMove(src, b, 0, &anchor)
+	input["lane"] = fields{"field": "parentId", "expected": nil, "value": epic.Id}
+	expect(t, s.send(s.admin, "DELETE", issuePath(epic), "remove", fields{}), 200)
+	before := viewCards(t, s, b.Id)
+	send := func() response { return s.request(s.admin, movePath(src), "departed-anchor", input) }
+	if problem := decode[api.APIError](t, send(), 409); problem.Code != "stale_anchor" {
+		t.Fatal("expected an actionable placement conflict", problem.Code)
+	}
+	input["beforeId"] = other.Id
+	expect(t, send(), 404)
+	input["beforeId"] = "00000000-0000-0000-0000-000000000000"
+	expect(t, send(), 404)
+	delete(input, "beforeId")
+	delete(input, "beforePositionVersion")
+	expect(t, send(), 404)
+	if !reflect.DeepEqual(viewCards(t, s, b.Id), before) {
+		t.Fatal("departed anchor changed the board")
+	}
+	s.assertWorkflow(t, `SELECT NOT EXISTS(SELECT FROM issue_history WHERE issue_id=$1 AND action='move')
+		AND NOT EXISTS(SELECT FROM idempotency_keys WHERE key='departed-anchor')`, src.Id)
+}

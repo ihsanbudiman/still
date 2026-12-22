@@ -250,7 +250,7 @@ func move(ctx context.Context, tx *change.Tx, id string, in api.MoveIssueInput) 
 	}
 	draft := before
 	if in.Lane != nil {
-		if err := applyRowChange(ctx, tx, &draft, &before, *in.Lane); err != nil {
+		if err := applyRowChange(&draft, &before, *in.Lane); err != nil {
 			return nil, err
 		}
 	}
@@ -278,28 +278,42 @@ func boardCard(kind string) bool {
 	return false
 }
 
-func checkPlacement(ctx context.Context, tx *change.Tx, before *store.Issue, in *api.MoveIssueInput) (*store.Issue, error) {
+func checkPlacement(ctx context.Context, tx *change.Tx, event change.Transition, in *api.MoveIssueInput) (*store.Issue, error) {
+	before := event.Before
 	if !boardCard(before.Type) || before.PositionVersion != in.ExpectedPositionVersion {
 		return nil, change.Conflict("stale_position", "This card changed. Refresh the board and try again.")
 	}
-	if in.BeforeId == nil {
+	// Removing an epic also removes its children. Check a known, in-project
+	// anchor first so this race remains a placement conflict, while an unknown
+	// or foreign anchor still fails the scoped lookup.
+	var anchor *store.Issue
+	if in.BeforeId != nil {
+		a, err := tx.Q.MoveAnchor(ctx, store.MoveAnchorParams{ProjectID: tx.ProjectID, ID: *in.BeforeId})
+		if err != nil {
+			return nil, err
+		}
+		if a.DeletedAt.Valid || !boardCard(a.Type) || a.ID == before.ID ||
+			!strings.EqualFold(a.ColumnID, in.ColumnId) || a.PositionVersion != *in.BeforePositionVersion {
+			return nil, change.Conflict("stale_anchor", "The destination changed. Refresh the board and try again.")
+		}
+		anchor = &a
+	}
+	if in.Lane != nil {
+		refs := newReferences()
+		if err := refs.validateIssue(event.After, before); err != nil {
+			return nil, err
+		}
+		if err := refs.check(ctx, tx); err != nil {
+			return nil, err
+		}
+		if anchor != nil && !sameID(laneID(anchor, in.Lane.Field), in.Lane.Value) {
+			return nil, change.Conflict("stale_anchor", "The destination row changed. Refresh the board and try again.")
+		}
+	}
+	if anchor == nil {
 		return nil, checkBoardMembership(ctx, tx, in, before.ID)
 	}
-	a, err := tx.Q.MoveAnchor(ctx, store.MoveAnchorParams{ProjectID: tx.ProjectID, ID: *in.BeforeId})
-	if err != nil {
-		return nil, err
-	}
-	if a.DeletedAt.Valid || !boardCard(a.Type) || a.ID == before.ID ||
-		!strings.EqualFold(a.ColumnID, in.ColumnId) || a.PositionVersion != *in.BeforePositionVersion {
-		return nil, change.Conflict("stale_anchor", "The destination changed. Refresh the board and try again.")
-	}
-	if in.Lane != nil && !sameID(laneID(&a, in.Lane.Field), in.Lane.Value) {
-		return nil, change.Conflict("stale_anchor", "The destination row changed. Refresh the board and try again.")
-	}
-	if err := checkBoardMembership(ctx, tx, in, before.ID, a.ID); err != nil {
-		return nil, err
-	}
-	return &a, nil
+	return anchor, checkBoardMembership(ctx, tx, in, before.ID, anchor.ID)
 }
 
 // Scalar status changes and drag/drop must agree about order, version and
@@ -346,7 +360,7 @@ func save(ctx context.Context, tx *change.Tx, events []change.Transition, move *
 		// Scope every destination before evaluating board preconditions.
 		var anchor *store.Issue
 		if move != nil {
-			anchor, err = checkPlacement(ctx, tx, events[0].Before, move)
+			anchor, err = checkPlacement(ctx, tx, events[0], move)
 			if err != nil {
 				return err
 			}

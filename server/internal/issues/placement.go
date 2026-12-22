@@ -32,9 +32,9 @@ func laneID(i *store.Issue, field api.MoveLaneField) *string {
 	return i.AssigneeID
 }
 
-// A row change is part of the same ranked movement. Validate its reference
-// before the update and check any hierarchy change before writing history.
-func applyRowChange(ctx context.Context, tx *change.Tx, draft, before *store.Issue, lane api.MoveLane) error {
+// Stage the proposed row on the draft. checkPlacement validates its
+// references together with the destination before any issue is updated.
+func applyRowChange(draft, before *store.Issue, lane api.MoveLane) error {
 	if !boardCard(before.Type) || !sameID(laneID(before, lane.Field), lane.Expected) {
 		return change.Conflict("stale_row", "The card changed rows. Refresh the board and try again.")
 	}
@@ -46,11 +46,7 @@ func applyRowChange(ctx context.Context, tx *change.Tx, draft, before *store.Iss
 	default:
 		return change.Invalid("Choose an assignee or epic row.")
 	}
-	refs := newReferences()
-	if err := refs.validateIssue(*draft, before); err != nil {
-		return err
-	}
-	return refs.check(ctx, tx)
+	return nil
 }
 
 // Hold the project lock throughout the membership check and update. An
