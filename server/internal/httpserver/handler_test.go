@@ -48,7 +48,7 @@ func testHandler(t *testing.T, ready func(context.Context) error) http.Handler {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { web.Close() })
-	handler, err := New(web, "test-build", ready)
+	handler, err := New(web, "test-build", ready, nil, "https://still.test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,6 +58,7 @@ func testHandler(t *testing.T, ready func(context.Context) error) http.Handler {
 func request(h http.Handler, method, path, accept string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, path, nil)
 	r.Header.Set("Accept", accept)
+	r.Header.Set("Origin", "https://still.test")
 	response := httptest.NewRecorder()
 	h.ServeHTTP(response, r)
 	return response

@@ -25,7 +25,8 @@ case "$1" in
         compose up -d --no-deps --no-build --wait --wait-timeout 120 app
         echo 'Still is ready at http://127.0.0.1:8787'
         ;;
+    bootstrap) compose run --rm --no-deps app bootstrap ;;
     down) compose down ;;
     logs) compose logs --tail=100 -f ;;
-    *) echo 'Expected up, down or logs.' >&2; exit 1 ;;
+    *) echo 'Expected up, bootstrap, down or logs.' >&2; exit 1 ;;
 esac

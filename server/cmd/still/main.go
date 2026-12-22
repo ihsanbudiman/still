@@ -38,8 +38,9 @@ func run(ctx context.Context, args []string) error {
 	}
 	serve := len(args) == 1 && args[0] == "serve"
 	migrate := len(args) > 0 && args[0] == "migrate" && (len(args) == 1 || len(args) == 2 && args[1] == "up")
-	if !serve && !migrate {
-		return errors.New("usage: still serve | migrate [up] | healthcheck")
+	bootstrap := len(args) > 0 && args[0] == "bootstrap" && (len(args) == 1 || len(args) == 2 && args[1] == "--stdin")
+	if !serve && !migrate && !bootstrap {
+		return errors.New("usage: still serve | migrate [up] | bootstrap [--stdin] | healthcheck")
 	}
 
 	dsn := os.Getenv("DATABASE_URL")
@@ -72,14 +73,21 @@ func run(ctx context.Context, args []string) error {
 		return nil
 	}
 
+	if bootstrap {
+		if err := schema.Ready(ctx); err != nil {
+			return errors.New("bootstrap requires a migrated database")
+		}
+		return runBootstrap(ctx, pool, os.Stdin, os.Stderr, len(args) == 2)
+	}
+
 	web, err := os.OpenRoot(cmp.Or(os.Getenv("WEB_DIR"), "/app/web"))
 	if err != nil {
 		return fmt.Errorf("open WEB_DIR: %w", err)
 	}
 	defer web.Close()
-	handler, err := httpserver.New(web, version, schema.Ready)
+	handler, err := httpserver.New(web, version, schema.Ready, pool, os.Getenv("APP_ORIGIN"))
 	if err != nil {
-		return fmt.Errorf("load web build: %w", err)
+		return fmt.Errorf("initialize server: %w", err)
 	}
 	return listen(ctx, addr, handler)
 }

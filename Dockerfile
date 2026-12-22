@@ -10,7 +10,7 @@ WORKDIR /src/server
 COPY server/go.mod server/go.sum ./
 RUN go mod download
 COPY server/ ./
-RUN CGO_ENABLED=0 go build -trimpath -tags timetzdata -ldflags="-s -w" -o /out/still ./cmd/still
+RUN --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 go build -trimpath -tags timetzdata -ldflags="-s -w" -o /out/still ./cmd/still
 
 FROM scratch
 WORKDIR /app

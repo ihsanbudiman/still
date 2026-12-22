@@ -2,16 +2,31 @@ package httpserver
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"still/internal/api"
+	"still/internal/auth"
+	"still/internal/httpx"
+	"still/internal/issues"
+	"still/internal/projects"
 )
 
-func New(web *os.Root, version string, ready func(context.Context) error) (http.Handler, error) {
+func New(web *os.Root, version string, ready func(context.Context) error, pool *pgxpool.Pool, origin string) (http.Handler, error) {
+	configured, err := parseOrigin(origin)
+	if err != nil {
+		return nil, err
+	}
+	secure := configured.Scheme == "https"
 	shell, err := web.ReadFile("200.html")
 	if err != nil {
 		return nil, err
@@ -19,20 +34,23 @@ func New(web *os.Root, version string, ready func(context.Context) error) (http.
 	policy := contentSecurityPolicy(shell)
 
 	mux := http.NewServeMux()
+	auth.Register(mux, pool, secure)
+	projects.Register(mux, pool)
+	issues.Register(mux, pool)
 	mux.HandleFunc("/healthz", get(func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, api.Health{Status: "ok"})
+		httpx.JSON(w, http.StatusOK, api.Health{Status: "ok"})
 	}))
 	mux.HandleFunc("/readyz", get(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
 		if err := ready(ctx); err != nil {
-			writeError(w, http.StatusServiceUnavailable, "not_ready", "Service is not ready.")
+			httpx.Error(w, http.StatusServiceUnavailable, "not_ready", "Service is not ready.")
 			return
 		}
-		writeJSON(w, http.StatusOK, api.Health{Status: "ok"})
+		httpx.JSON(w, http.StatusOK, api.Health{Status: "ok"})
 	}))
 	mux.HandleFunc("/api/v1/version", get(func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, api.Version{Name: "Still", Version: version, ApiVersion: "v1"})
+		httpx.JSON(w, http.StatusOK, api.Version{Name: "Still", Version: version, ApiVersion: "v1"})
 	}))
 	mux.HandleFunc("/api", notFound)
 	mux.HandleFunc("/api/", notFound)
@@ -42,6 +60,15 @@ func New(web *os.Root, version string, ready func(context.Context) error) (http.
 		w.Header().Set("Content-Security-Policy", policy)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+		default:
+			values := r.Header.Values("Origin")
+			if len(values) != 1 || values[0] != origin || (!secure && r.Host != configured.Host) {
+				httpx.Error(w, http.StatusForbidden, "invalid_origin", "Origin not allowed.")
+				return
+			}
+		}
 		// Reject ambiguous paths before ServeMux redirects or matches escaped segments.
 		if strings.Contains(r.URL.Path, "/.") || strings.Contains(r.URL.Path, "//") ||
 			strings.Contains(r.URL.Path, "\\") || strings.Contains(strings.ToLower(r.URL.EscapedPath()), "%2f") {
@@ -56,7 +83,7 @@ func get(handler http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
-			writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed.")
+			httpx.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed.")
 			return
 		}
 		handler(w, r)
@@ -64,16 +91,42 @@ func get(handler http.HandlerFunc) http.HandlerFunc {
 }
 
 func notFound(w http.ResponseWriter, r *http.Request) {
-	writeError(w, http.StatusNotFound, "not_found", "Not found.")
+	httpx.Error(w, http.StatusNotFound, "not_found", "Not found.")
 }
 
-func writeError(w http.ResponseWriter, status int, code, message string) {
-	writeJSON(w, status, api.APIError{Code: code, Message: message})
-}
+var dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(body)
+// Only explicit local development origins may use cookies without Secure.
+// Never infer the origin or transport from forwarded request headers.
+func parseOrigin(raw string) (*url.URL, error) {
+	invalid := errors.New("APP_ORIGIN must be an exact HTTPS origin or a loopback HTTP origin")
+	u, err := url.Parse(raw)
+	if err != nil || u.User != nil || u.Hostname() == "" || raw != u.Scheme+"://"+u.Host ||
+		strings.HasSuffix(raw, ":") || strings.Contains(u.Host, "%") {
+		return nil, invalid
+	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 || strconv.Itoa(n) != port {
+			return nil, invalid
+		}
+	}
+	host := u.Hostname()
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		if len(host) > 253 || strings.HasPrefix(u.Host, "[") {
+			return nil, invalid
+		}
+		for _, label := range strings.Split(host, ".") {
+			if !dnsLabel.MatchString(label) {
+				return nil, invalid
+			}
+		}
+	} else if ip.Is6() != strings.HasPrefix(u.Host, "[") {
+		return nil, invalid
+	}
+	if u.Scheme != "https" && !(u.Scheme == "http" && (host == "localhost" || ip.IsLoopback())) {
+		return nil, invalid
+	}
+	return u, nil
 }

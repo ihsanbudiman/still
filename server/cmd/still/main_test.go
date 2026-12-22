@@ -30,12 +30,12 @@ func TestHealthcheck(t *testing.T) {
 
 func TestCommandValidation(t *testing.T) {
 	t.Setenv("DATABASE_URL", "")
-	for _, args := range [][]string{nil, {"migrate", "down"}, {"serve", "extra"}, {"unknown"}} {
+	for _, args := range [][]string{nil, {"migrate", "down"}, {"serve", "extra"}, {"bootstrap", "secret"}, {"unknown"}} {
 		if err := run(t.Context(), args); err == nil || !strings.Contains(err.Error(), "usage:") {
 			t.Errorf("%q: want usage error, got %v", args, err)
 		}
 	}
-	for _, args := range [][]string{{"migrate"}, {"migrate", "up"}, {"serve"}} {
+	for _, args := range [][]string{{"migrate"}, {"migrate", "up"}, {"serve"}, {"bootstrap"}, {"bootstrap", "--stdin"}} {
 		if err := run(t.Context(), args); err == nil || !strings.Contains(err.Error(), "DATABASE_URL") {
 			t.Errorf("%q: want missing database error, got %v", args, err)
 		}
