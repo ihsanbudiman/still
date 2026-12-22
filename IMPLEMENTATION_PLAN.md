@@ -1,11 +1,13 @@
 # Still — implementation plan and tracker
 
-**Status** · Release 1 in progress. See the [quality record](docs/quality/README.md).  
-**Release scope** · M0–M7, offline CSV included. External integrations are deferred.  
-**Product reference:** [Interactive Still mockup](mockups/list-view.html). Warung POS is a fictional project inside Still, not the application to build.
+**Status** · Release 1 in progress. See the [quality record](docs/quality/README.md).
+
+**Release scope** · M0–M7, offline CSV included. External integrations are deferred.
+
+**Product reference** · [Interactive Still mockup](mockups/list-view.html). Warung POS is a fictional project inside Still, not the application to build.
 
 - [Milestones and acceptance tests](#milestones-and-acceptance-tests)
-- [Open decisions](#open-decisions)
+- [Implementation decisions](#implementation-decisions)
 - [Architecture and API](#architecture-and-api)
 - [Data and consistency rules](#data-and-consistency-rules)
 - [Sprint reporting specification](#sprint-reporting-specification)
@@ -56,12 +58,12 @@ Workspace administration is workspace-scoped. Project moderation and configurati
 ### Confirmed behavior
 
 - **Board** is the first and default project view. Tabs: **Board → Backlog → All issues → Timeline → Burndown**.
-- **My work** opens Board, filtered to open issues assigned to the signed-in user. It must not navigate to All issues. Sprint scope and badge semantics remain open in D1.
+- **My work** opens Board, filtered to open issues assigned to the signed-in user. It must not navigate to All issues. D1 includes backlog and counts only matching board cards.
 - **Burndown** is a Jira-style sprint report with a sprint selector, story points or issue count, remaining work versus guideline, non-working days, summary metrics and linked change history.
 - Preserve the mockup's compact visual language, light and dark themes, responsive layout, issue panel and keyboard interactions.
 - Use **SvelteKit, shadcn-svelte, Go, PostgreSQL and a Redis-compatible key/value cache**. The specific cache and supporting libraries below are recommendations.
 
-### Proposed release boundaries
+### Release boundaries
 
 - **Release 1 (M0–M7):** A usable issue tracker with projects, workflows, sprints, reporting, collaboration, Docs, administration and Jira-compatible CSV transfer.
 - **Release 2 (M8–M9):** Live GitHub, Jira Cloud and Confluence integrations, subject to D7. External registrations and credentials are separate prerequisites.
@@ -140,7 +142,7 @@ Workspace administration is workspace-scoped. Project moderation and configurati
 - [ ] Implement background import/export jobs with mapping, preview, progress, resumable checkpoints and a skipped-item report.
 - [ ] **Accept:** Restarting an interrupted transfer cannot duplicate entities. Verify links, permissions and unsupported-content reporting with isolated fixtures before any authorized live integration test.
 
-## Open decisions
+## Implementation decisions
 
 Implementation defaults chosen on 22 December 2026 for autonomous delivery. D5 storage and D7 external integrations follow the user’s explicit scope. Other defaults can be revised.
 
