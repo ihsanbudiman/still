@@ -153,6 +153,14 @@ test('Collapsing a repeated epic keeps a valid page and focus on its toggle', as
   await expect(page).toHaveURL((u) => !u.searchParams.has('page'));
   await expect(page.getByText(/range or page is unavailable/)).toHaveCount(0);
   await expect(toggle).toBeFocused();
+  await page.goBack();
+  await expect(page).toHaveURL((u) => u.searchParams.get('page') === '2');
+  await expect(page.getByText('Page 2 of 2')).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByText(/range or page is unavailable/)).toHaveCount(0);
+  await page.goForward();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByText(/range or page is unavailable/)).toHaveCount(0);
   await toggle.press('Enter');
   await expect(page.getByText('Page 1 of 2')).toBeVisible();
 });

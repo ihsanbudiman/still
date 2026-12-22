@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { goto } from '$app/navigation';
+  import { goto, replaceState } from '$app/navigation';
   import { createQuery } from '@tanstack/svelte-query';
   import {
     ChevronLeft,
@@ -11,7 +11,6 @@
     ChartGantt
   } from '@lucide/svelte';
   import { tick } from 'svelte';
-  import { SvelteSet } from 'svelte/reactivity';
   import { getTimeline, type IssueOptions } from '$lib/api/client';
   import { useSession } from '$lib/state/session';
   import { failure, retryable } from '$lib/state/requests';
@@ -59,7 +58,9 @@
   const stale = $derived(data && data.revision < project.revision && !query.isFetching);
   const columns = $derived(new Map(options.columns.map((c) => [c.id, c])));
   const all = $derived(data ? rows(data) : []);
-  const collapsed = new SvelteSet<string>();
+  const collapsed = $derived(
+    new Set(page.state.timeline?.project === project.id ? page.state.timeline.collapsed : [])
+  );
   const params = $derived(page.url.searchParams);
   const from = $derived(params.get('from'));
   const requested = $derived(params.get('page') ?? '1');
@@ -108,13 +109,17 @@
     void list.current;
     if (grid) void preserveFocus(grid);
   });
-  function navigate(start: string | undefined, index: number = list.index) {
+  function navigate(
+    start: string | undefined,
+    index: number = list.index,
+    state: App.PageState = page.state
+  ) {
     const url = new URL(page.url);
     if (start) url.searchParams.set('from', start);
     else url.searchParams.delete('from');
     if (index > 1) url.searchParams.set('page', String(index));
     else url.searchParams.delete('page');
-    return goto(url, { keepFocus: true, noScroll: true, state: page.state });
+    return goto(url, { keepFocus: true, noScroll: true, state });
   }
   async function jump(n?: number, trigger?: HTMLElement) {
     const opener =
@@ -130,13 +135,16 @@
     if (grid) grid.scrollTop = 0;
   }
   async function toggle(id: string) {
-    if (collapsed.has(id)) collapsed.delete(id);
-    else collapsed.add(id);
+    const next = new Set(collapsed);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
     // A page can start with a repeated parent whose only visible children
     // just disappeared. Keep its actual row and the URL in sync.
-    const target = epicPage(all, collapsed, id);
-    if (target !== +requested) {
-      await navigate(from ?? undefined, target);
+    const target = epicPage(all, next, id);
+    const state = { ...page.state, timeline: { project: project.id, collapsed: [...next] } };
+    if (target === +requested) replaceState(page.url, state);
+    else {
+      await navigate(from ?? undefined, target, state);
       await tick();
       if (document.activeElement === document.body)
         grid?.querySelector<HTMLElement>('[data-epic-toggle="' + CSS.escape(id) + '"]')?.focus();
