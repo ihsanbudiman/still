@@ -10,7 +10,7 @@
     updateBoard,
     type BoardKind,
     type BoardScope,
-    type BoardSummary,
+    type Board,
     type IssueOptions,
     type IssueRef
   } from '$lib/api/client';
@@ -18,7 +18,13 @@
   import { failure } from '$lib/state/requests';
   import ParentPicker from '../issues/ParentPicker.svelte';
   import BoardDialog from './BoardDialog.svelte';
-  import { boardScope, scopes, unavailable } from './configuration';
+  import {
+    boardOptions,
+    boardScope,
+    scopes,
+    unavailable,
+    useParentReference
+  } from './configuration';
   import { personNames } from './lanes';
 
   let {
@@ -29,7 +35,7 @@
     selectBoard,
     close
   }: {
-    board: BoardSummary;
+    board: Board;
     options: IssueOptions;
     action: BoardAction;
     refresh: () => Promise<void>;
@@ -43,6 +49,7 @@
     edit: 'Board settings',
     delete: 'Delete board'
   };
+  const directory = $derived(boardOptions(board, options));
   const origin = untrack(() => ({ board, project: options.project, action, refresh }));
   const creating = origin.action === 'add' || origin.action === 'duplicate';
   const deleting = origin.action === 'delete';
@@ -68,8 +75,24 @@
   );
   let assignee = $state(initial?.scopeAvailable ? (initial.scope.assigneeId ?? '') : '');
   let label = $state(initial?.scopeAvailable ? (initial.scope.labelId ?? '') : '');
-  const personName = $derived(personNames(options.people));
-  const selected = $derived(boardScope(scope, type, epic, assignee, label, options));
+  const resolveEpic = useParentReference(() => ({
+    board,
+    parent: scope === 'epic' && !deleting ? epic : null
+  }));
+  const currentEpic = $derived(resolveEpic());
+  const { people, labels } = $derived(directory);
+  const personName = $derived(personNames(people));
+  const selected = $derived(
+    boardScope(scope, type, currentEpic ?? null, assignee, label, directory)
+  );
+  const missing = $derived(
+    !selected &&
+      currentEpic !== undefined &&
+      ((scope === 'epic' && epic) ||
+        (scope === 'assignee' && assignee) ||
+        (scope === 'label' && label) ||
+        (initial && !board.scopeAvailable && scope === board.scope.kind))
+  );
   const input = $derived.by(() => {
     const expectedVersion = origin.board.version;
     if (deleting) return isDefault ? undefined : { expectedVersion };
@@ -149,7 +172,7 @@
         The default board always includes all cards and can’t be deleted.
       </p>
     {:else}
-      {#if initial && !initial.scopeAvailable}<p role="status">
+      {#if missing}<p role="status">
           This scope is unavailable. Choose a new target or show all cards.
         </p>{/if}
       <label class="field">
@@ -173,7 +196,7 @@
           <ParentPicker
             project={origin.project}
             type="task"
-            parent={epic}
+            parent={currentEpic ?? null}
             choose={(value) => (epic = value)}
           />
         </div>
@@ -182,7 +205,7 @@
           Assignee
           <select bind:value={assignee} required>
             <option value="">Select a person</option>
-            {#each options.people as person (person.id)}<option value={person.id}>
+            {#each people as person (person.id)}<option value={person.id}>
                 {personName(person)}
               </option>{/each}
           </select>
@@ -191,8 +214,8 @@
         <label class="field">
           Label
           <select bind:value={label} required>
-            <option value="">{options.labels.length ? 'Select a label' : 'No labels yet'}</option>
-            {#each options.labels as item (item.id)}<option value={item.id}>
+            <option value="">{labels.length ? 'Select a label' : 'No labels yet'}</option>
+            {#each labels as item (item.id)}<option value={item.id}>
                 {item.name}
               </option>{/each}
           </select>

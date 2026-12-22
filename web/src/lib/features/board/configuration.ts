@@ -1,4 +1,6 @@
+import { createQuery } from '@tanstack/svelte-query';
 import type {
+  Board,
   BoardScope,
   BoardSummary,
   Column,
@@ -8,8 +10,11 @@ import type {
   IssueOptions,
   IssueRef
 } from '$lib/api/client';
-import { ApiError } from '$lib/api/client';
-import { defaults } from '../issues/fields';
+import { ApiError, getIssue } from '$lib/api/client';
+import { parseIssueKey } from '$lib/state/navigation';
+import { useSession } from '$lib/state/session';
+import { draftFor, draftOwners } from '../issues/drafts';
+import { defaults, type Fields } from '../issues/fields';
 
 // A permission or reference may have disappeared since the last board read.
 // Do not refresh an ambiguous result: keep the exact request for retry.
@@ -18,6 +23,116 @@ export function unavailable(error: unknown) {
 }
 
 type Directory = Pick<IssueOptions, 'labels' | 'people'>;
+
+// ProjectBoard resolves the active board. Its workflow and availability can
+// be newer than issue options if only the cards request succeeded.
+export function boardOptions(board: Board, options: IssueOptions): IssueOptions {
+  const missing = board.scopeAvailable ? undefined : board.scope;
+  const people = board.project.revision > options.project.revision ? board.people : options.people;
+  return {
+    ...options,
+    columns: board.workflowVersion > options.workflowVersion ? board.columns : options.columns,
+    people: missing?.assigneeId ? people.filter((p) => p.id !== missing.assigneeId) : people,
+    labels: missing?.labelId
+      ? options.labels.filter((l) => l.id !== missing.labelId)
+      : options.labels
+  };
+}
+
+// A saved epic is resolved by the board read, even when there are no cards.
+// For an independent picker choice, the scoped cards cannot prove absence.
+export function useParentReference(
+  read: () => {
+    board: Board;
+    parent: IssueRef | null;
+  }
+) {
+  const session = useSession();
+  const lookup = createQuery(() => {
+    const { board, parent } = read();
+    const { project } = board;
+    const key = parseIssueKey(parent?.key);
+    return {
+      queryKey: [...session.scope, 'search', project.id, 'parentRef', parent?.id],
+      enabled: !!parent && parent.id !== board.scope.epicId && key?.project === project.key,
+      queryFn: ({ signal }) => getIssue(project.key, key!.number, signal)
+    };
+  });
+  return (): IssueRef | null | undefined => {
+    const { parent, board } = read();
+    if (!parent) return null;
+    if (board.scope.epicId === parent.id) return scopeEpic(board);
+    if (lookup.isFetching) return undefined;
+    return lookup.isSuccess && lookup.data.id === parent.id ? lookup.data : null;
+  };
+}
+
+// Keep the original slot (including its pending write, retry key and nested
+// actions). A surviving column's own draft always takes precedence.
+export function creationOwner(
+  scope: readonly string[],
+  projectId: string,
+  boardId: string,
+  columns: Column[],
+  initialId: string,
+  parentId?: string
+) {
+  const prefix = `create:${boardId}:`;
+  if (parentId) return prefix + 'child:' + parentId;
+  const owner = prefix + initialId + ':';
+  const owners = draftOwners(scope, projectId);
+  if (owners.has(owner)) return owner;
+  const first = columns.find((c) => c.category !== 'done') ?? columns[0];
+  for (const id of owners) {
+    if (!id.startsWith(prefix) || !id.endsWith(':')) continue;
+    const original = id.slice(prefix.length, -1);
+    if (columns.some((c) => c.id === original)) continue;
+    const draft = draftFor<{ fields: Fields }>(scope, projectId, id);
+    if (initialId === first?.id || draft.value?.fields.columnId === initialId) return id;
+  }
+  return owner;
+}
+
+export function creationFields(fields: Fields, options: IssueOptions, parent: IssueRef | null) {
+  const release =
+    fields.release &&
+    (options.releases.find((r) => r.id === fields.release?.id) ?? {
+      id: fields.release.id,
+      name: 'Unavailable release'
+    });
+  const labels = fields.labels.map(
+    ({ id }) =>
+      options.labels.find((l) => l.id === id) ?? {
+        id,
+        name: 'Unavailable label',
+        color: 'transparent'
+      }
+  );
+  let error = '';
+  if (!options.columns.some((c) => c.id === fields.columnId))
+    error = 'The original status is unavailable. Choose a new status.';
+  else if (fields.parent && !parent)
+    error = 'Parent is unavailable. Choose a new parent or remove it.';
+  else if (fields.assigneeId && !options.people.some((p) => p.id === fields.assigneeId))
+    error = 'Assignee is unavailable. Choose another person or leave unassigned.';
+  else if (!options.people.some((p) => p.id === fields.reporterId))
+    error = 'Reporter is unavailable. Choose a new reporter.';
+  else if (release && !options.releases.some((r) => r.id === release.id))
+    error = 'Release is unavailable. Choose a new release or None.';
+  else if (labels.some((label) => !options.labels.some((l) => l.id === label.id)))
+    error = 'Remove unavailable labels.';
+  return { fields: { ...fields, parent, release, labels }, error };
+}
+
+function scopeEpic(board: Pick<BoardSummary, 'scope' | 'scopeAvailable' | 'scopeEpic'>) {
+  const { scope, scopeAvailable, scopeEpic } = board;
+  return scopeAvailable &&
+    scope.kind === 'epic' &&
+    scopeEpic?.type === 'epic' &&
+    scopeEpic.id === scope.epicId
+    ? scopeEpic
+    : null;
+}
 
 export function scopedDefaults(
   board: Pick<BoardSummary, 'scope' | 'scopeAvailable' | 'scopeEpic'>,
@@ -28,11 +143,10 @@ export function scopedDefaults(
 ) {
   const fields = defaults(columnId, userId, parent);
   if (!board.scopeAvailable) return fields;
-  const { scope, scopeEpic } = board;
+  const { scope } = board;
   // Explicit hierarchy actions take precedence over a saved view.
   if (scope.kind === 'type' && scope.type && fields.type !== 'subtask') fields.type = scope.type;
-  if (scope.kind === 'epic' && !parent && scopeEpic && scopeEpic.id === scope.epicId)
-    fields.parent = scopeEpic;
+  if (scope.kind === 'epic' && !parent) fields.parent = scopeEpic(board);
   if (scope.kind === 'assignee' && options.people.some((p) => p.id === scope.assigneeId))
     fields.assigneeId = scope.assigneeId ?? null;
   if (scope.kind === 'label') fields.labels = options.labels.filter((l) => l.id === scope.labelId);

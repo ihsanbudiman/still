@@ -18,6 +18,18 @@ export function clearIssueDrafts() {
   entries = new SvelteMap();
 }
 
+// Include nested actions (e.g. an unfinished new label) even if their main
+// editor hasn't been touched yet. Never recover another session's owners.
+export function draftOwners(scope: readonly string[], projectId: string) {
+  const prefix = [...scope, projectId];
+  const owners = new Set<string>();
+  for (const key of entries.keys()) {
+    const parts: string[] = JSON.parse(key);
+    if (prefix.every((part, i) => part === parts[i])) owners.add(parts[prefix.length]);
+  }
+  return owners;
+}
+
 export function draftFor<T>(scope: readonly string[], projectId: string, ...parts: string[]) {
   const id = JSON.stringify([...scope, projectId, ...parts]);
   const store = entries;

@@ -19,7 +19,13 @@
   import IssueFields from '../issues/IssueFields.svelte';
   import { useWrite } from '../issues/write';
   import { invalidFields, scalars, type Fields } from '../issues/fields';
-  import { scopedDefaults } from './configuration';
+  import {
+    boardOptions,
+    creationFields,
+    creationOwner,
+    scopedDefaults,
+    useParentReference
+  } from './configuration';
   import { plain, textOf } from '../issues/document';
 
   let {
@@ -38,14 +44,23 @@
   type Form = { title: string; body: RichText; fields: Fields };
   const session = useSession();
   const project = $derived(board.project);
-  const owner = untrack(() => ['create', board.id, initial.id, parent?.id].join(':'));
+  const directory = $derived(boardOptions(board, options));
+  const owner = untrack(() =>
+    creationOwner(session.scope, project.id, board.id, directory.columns, initial.id, parent?.id)
+  );
   const { draft, save } = untrack(() => useWrite<Form, Issue>(project.id, owner));
   const empty = untrack(() => ({
     title: '',
     body: plain(),
-    fields: scopedDefaults(board, options, initial.id, session.me.user.id, parent)
+    fields: scopedDefaults(board, directory, initial.id, session.me.user.id, parent)
   }));
   const form = $derived(draft.value ?? empty);
+  const resolveParent = useParentReference(() => ({
+    board,
+    parent: form.fields.parent
+  }));
+  const currentParent = $derived(resolveParent());
+  const checked = $derived(creationFields(form.fields, directory, currentParent ?? null));
   let input: HTMLInputElement;
   let element: HTMLFormElement;
   let another = $state(false);
@@ -61,25 +76,27 @@
     labelIds: form.fields.labels.map((x) => x.id)
   });
   const retry = $derived(draft.retrying(data));
+  // An exact retry can recover a receipt even if the original destination
+  // has since disappeared. Any edit must pass current validation again.
   const error = $derived(
-    invalidFields(form.fields) ||
-      (Array.from(textOf(form.body)).length > 20000
-        ? 'Use at most 20,000 description characters.'
-        : '')
+    retry || currentParent === undefined
+      ? ''
+      : checked.error ||
+          invalidFields(checked.fields) ||
+          (Array.from(textOf(form.body)).length > 20000
+            ? 'Use at most 20,000 description characters.'
+            : '')
   );
+  const disabled = $derived(locked || currentParent === undefined || !form.title.trim() || !!error);
   function change(patch: Partial<Form>) {
     if (!pending) draft.value = { ...form, ...patch };
   }
+  function changeFields(patch: Partial<Fields>) {
+    change({ fields: { ...form.fields, ...patch } });
+  }
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (
-      pending ||
-      adding ||
-      !form.title.trim() ||
-      error ||
-      !session.me.permissions.includes('issue.write')
-    )
-      return;
+    if (disabled || !session.me.permissions.includes('issue.write')) return;
     const { fields } = form;
     const inputData = data;
     const result = await save(inputData, (key) => createIssue(project.key, inputData, key));
@@ -144,16 +161,25 @@
       {/key}
       <div class="mt-3">
         <IssueFields
-          {options}
+          options={directory}
           {owner}
-          fields={form.fields}
+          fields={checked.fields}
           bind:creating={adding}
-          update={(patch) => change({ fields: { ...form.fields, ...patch } })}
+          update={changeFields}
         />
       </div>
     </fieldset>
     {#if error || draft.error}<p class="px-5 pb-3 text-destructive" role="alert">
         {error || failure(draft.error)}
+        {#if form.fields.parent && currentParent === null}
+          <Button
+            variant="outline"
+            disabled={locked}
+            onclick={() => changeFields({ parent: null })}
+          >
+            Remove parent
+          </Button>
+        {/if}
       </p>
     {:else if createdKey}<p class="px-5 pb-3" role="status">Created {createdKey}.</p>{/if}
     <footer class="dialog-footer flex-wrap">
@@ -165,7 +191,7 @@
             Cancel
           </Button>{/snippet}
       </Dialog.Close>
-      <Button type="submit" disabled={locked || !form.title.trim() || !!error}>
+      <Button type="submit" {disabled}>
         {pending ? 'Creating…' : retry ? 'Retry' : 'Create issue'}
       </Button>
     </footer>
