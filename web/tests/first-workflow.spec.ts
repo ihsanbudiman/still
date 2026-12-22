@@ -1,0 +1,270 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import type { Board, Issue, Me, Project } from '../src/lib/api/client';
+import { loginAPI, loginUI, testCredentials } from './fixtures';
+
+const origin = process.env.STILL_TEST_URL!;
+const newKey = () => 'QA' + randomUUID().slice(0, 7).toUpperCase();
+const headers = () => ({ Origin: origin, 'Idempotency-Key': randomUUID() });
+const card = (scope: Page | Locator, key: string) =>
+  scope.locator('[data-issue-key="' + key + '"]');
+const column = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
+
+async function snapshot(request: APIRequestContext, project: Project): Promise<Board> {
+  const response = await request.get('/api/v1/boards/' + project.defaultBoardId + '/cards');
+  expect(response.status()).toBe(200);
+  return response.json();
+}
+
+async function projectWithCards(request: APIRequestContext) {
+  await loginAPI(request, 'admin');
+  const me: Me = await (await request.get('/api/v1/me')).json();
+  const key = newKey();
+  const result = await request.post('/api/v1/projects', {
+    headers: headers(),
+    data: {
+      key,
+      name: 'Zebra test ' + key,
+      visibility: 'private',
+      leadId: me.user.id
+    }
+  });
+  expect(result.status()).toBe(201);
+  const project: Project = await result.json();
+  const board = await snapshot(request, project);
+  for (const title of ['First card', 'Second card', 'Third card']) {
+    const created = await request.post('/api/v1/projects/' + key + '/issues', {
+      headers: headers(),
+      data: { title, columnId: board.columns[0].id }
+    });
+    expect(created.status()).toBe(201);
+  }
+  return snapshot(request, project);
+}
+
+async function audit(page: Page) {
+  const result = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(
+    result.violations.map((item) => ({ id: item.id, nodes: item.nodes.map((node) => node.target) }))
+  ).toEqual([]);
+}
+
+test('first administrator signs in, makes a private project, creates and moves two cards', async ({
+  page
+}) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: /Sign in/ })).toBeVisible();
+  await audit(page);
+  await loginUI(page, 'owner');
+  await expect(page.getByRole('heading', { name: /Welcome/ })).toBeVisible();
+  await expect(page.getByText('Warung POS')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Create project', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const key = newKey();
+  await dialog.getByLabel('Project name').fill('Notebook');
+  await dialog.getByLabel('Project key').fill(key.toLowerCase());
+  await dialog.getByLabel('Visibility').selectOption('private');
+  await expect(dialog.getByLabel('Lead')).toBeEnabled();
+  await audit(page);
+  await dialog.getByRole('button', { name: 'Create project', exact: true }).click();
+  await expect(page).toHaveURL((url) => url.pathname === '/p/' + key + '/board');
+  await expect(page.getByRole('tab', { name: 'Board', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  );
+  await expect(page.locator('[data-issue-key]')).toHaveCount(0);
+  const project: Project = await (await page.request.get('/api/v1/projects/' + key)).json();
+  expect(project.visibility).toBe('private');
+  expect(project.lead.name).toBe('Test Owner');
+  expect((await snapshot(page.request, project)).columns.map((c) => c.name)).toEqual([
+    'To do',
+    'In progress',
+    'In review',
+    'Done'
+  ]);
+  for (const [index, title] of ['Set up notebooks', 'Prepare invitations'].entries()) {
+    await page.getByRole('button', { name: 'Add issue to To do' }).click();
+    await dialog.getByLabel('Issue title').fill(title);
+    await dialog.getByLabel('Description').fill('A synthetic description.');
+    await dialog.getByLabel('Assignee').selectOption({ label: 'Test Owner' });
+    await dialog.getByRole('button', { name: 'Create issue', exact: true }).click();
+    await expect(dialog).not.toBeVisible();
+    await expect(card(column(page, 'To do'), key + '-' + (index + 1))).toContainText(title);
+  }
+  await card(page, key + '-1').focus();
+  await page.keyboard.press('Enter');
+  await dialog
+    .getByRole('combobox', { name: 'Move to', exact: true })
+    .selectOption({ label: 'In progress' });
+  const moved = page.waitForResponse(
+    (res) => res.url().endsWith('/move') && res.request().method() === 'POST'
+  );
+  await dialog.getByRole('button', { name: 'Move issue', exact: true }).click();
+  expect((await moved).status()).toBe(200);
+  await expect(dialog.getByRole('combobox', { name: 'Move to', exact: true })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
+  await page.reload();
+  await expect(card(column(page, 'In progress'), key + '-1')).toBeVisible();
+  await expect(card(column(page, 'To do'), key + '-2')).toBeVisible();
+  await page.goto('/issue/' + key + '-1');
+  await expect(page.getByText('Set up notebooks', { exact: true }).first()).toBeVisible();
+  await page.goto('/p/' + key);
+  await expect(card(page, key + '-2')).toBeVisible();
+  await page
+    .getByRole('complementary', { name: 'Sidebar' })
+    .getByRole('button', { name: 'Test Owner', exact: true })
+    .click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL(/\/login/);
+  expect((await page.request.get('/api/v1/me')).status()).toBe(401);
+  await page.goBack();
+  await expect(page.locator('[data-issue-key]')).toHaveCount(0);
+});
+
+test('a dropped create response can be retried without creating a second card', async ({
+  page
+}) => {
+  const { project } = await projectWithCards(page.request);
+  await page.goto('/p/' + project.key);
+  const url = '**/api/v1/projects/' + project.key + '/issues';
+  const keys: string[] = [];
+  await page.route(url, async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    keys.push(route.request().headers()['idempotency-key']);
+    if (keys.length === 1) {
+      const response = await route.fetch();
+      expect(response.status()).toBe(201);
+      return route.abort('connectionreset');
+    }
+    return route.continue();
+  });
+  await page.getByRole('button', { name: 'Add issue to To do' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Issue title').fill('Only one copy');
+  await dialog.getByRole('button', { name: 'Create issue' }).click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(dialog.getByLabel('Issue title')).toHaveValue('Only one copy');
+  await dialog.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
+  expect(
+    (await snapshot(page.request, project)).cards.filter((i) => i.title === 'Only one copy')
+  ).toHaveLength(1);
+  await page.reload();
+  await expect(page.getByText('Only one copy', { exact: true })).toHaveCount(1);
+});
+
+test('a rejected move restores exact order and a drag persists across reload', async ({ page }) => {
+  const { project, cards } = await projectWithCards(page.request);
+  await page.goto('/p/' + project.key);
+  const first = card(page, cards[0].key);
+  const second = card(page, cards[1].key);
+  await expect(first).toBeVisible();
+  await page.route(
+    '**/api/v1/issues/' + cards[1].id + '/move',
+    (route) =>
+      route.fulfill({
+        status: 409,
+        json: { code: 'stale_position', message: 'Position changed. Refresh and try again.' }
+      }),
+    { times: 1 }
+  );
+  await second.click();
+  const dialog = page.getByRole('dialog');
+  await dialog
+    .getByRole('combobox', { name: 'Move to', exact: true })
+    .selectOption({ label: 'In review' });
+  await dialog.getByRole('button', { name: 'Move issue', exact: true }).click();
+  await expect(page.getByRole('alert').first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
+  const order = () =>
+    column(page, 'To do')
+      .locator('[data-issue-key]')
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-issue-key')));
+  await expect.poll(order).toEqual(cards.map((c) => c.key));
+  expect((await snapshot(page.request, project)).cards).toEqual(cards);
+  await second.dragTo(first, { targetPosition: { x: 18, y: 8 } });
+  const expected = [cards[1].key, cards[0].key, cards[2].key];
+  await expect.poll(order).toEqual(expected);
+  await expect
+    .poll(async () => (await snapshot(page.request, project)).cards.map((c) => c.key))
+    .toEqual(expected);
+  await page.reload();
+  await expect.poll(order).toEqual(expected);
+});
+
+test('viewer sees only permitted data and cannot mutate cards through UI or API', async ({
+  page
+}) => {
+  await loginAPI(page.request, 'viewer');
+  await page.goto('/p/WR');
+  await expect(card(page, 'WR-11')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Create', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Add issue to/ })).toHaveCount(0);
+  await page.keyboard.press('c');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await card(page, 'WR-11').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Move to', exact: true })).toHaveCount(0);
+  const issue: Issue = await (await page.request.get('/api/v1/projects/WR/issues/11')).json();
+  const denied = await page.request.post('/api/v1/projects/WR/issues', {
+    headers: headers(),
+    data: { title: 'Denied', columnId: issue.columnId }
+  });
+  expect(denied.status()).toBe(403);
+  expect((await page.request.get('/api/v1/members')).status()).toBe(403);
+  const badOrigin = await page.request.post('/api/v1/auth/logout', {
+    headers: { Origin: 'https://invalid.test' }
+  });
+  expect(badOrigin.status()).toBe(403);
+  expect((await page.request.get('/api/v1/me')).status()).toBe(200);
+});
+
+test('login respects a direct board destination and removes project data after revocation', async ({
+  page
+}) => {
+  await page.goto('/p/WR/board?assignee=me&status=open&sprint=all');
+  await expect(page).toHaveURL(/\/login\?next=/);
+  await loginUI(page, 'member');
+  await expect(page).toHaveURL(
+    (url) => url.pathname === '/p/WR/board' && url.searchParams.get('assignee') === 'me'
+  );
+  await expect(card(page, 'WR-11')).toBeVisible();
+  await expect(card(page, 'WR-9')).toHaveCount(0);
+  expect(
+    (await page.request.post('/api/v1/auth/logout', { headers: { Origin: origin } })).status()
+  ).toBe(204);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page).toHaveURL(/\/login/);
+  await expect(page.locator('[data-issue-key]')).toHaveCount(0);
+});
+
+test('private projects stay hidden even from ungranted administrators', async ({ page }) => {
+  await loginAPI(page.request, 'owner');
+  expect((await page.request.get('/api/v1/projects/WR')).status()).toBe(404);
+  expect((await page.request.get('/api/v1/projects/WR/issues/11')).status()).toBe(404);
+  await page.goto('/p/WR');
+  await expect(page.getByText(/Project not found|don’t have access/).first()).toBeVisible();
+  await expect(page.getByText('Warung POS')).toHaveCount(0);
+});
+
+test('incorrect credentials stay generic and external return destinations are discarded', async ({
+  page
+}) => {
+  const credentials = testCredentials('viewer');
+  await page.goto('/login?next=' + encodeURIComponent('//invalid.test/'));
+  await page.getByLabel('Email', { exact: true }).fill(credentials.email);
+  await page.getByLabel('Password', { exact: true }).fill('incorrect-synthetic-passphrase');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText(/Email or password is incorrect/);
+  await loginUI(page, 'viewer');
+  await expect(page).toHaveURL((url) => url.origin === origin && url.pathname === '/');
+  await expect(card(page, 'WR-11')).toBeVisible();
+});

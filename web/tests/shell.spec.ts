@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -46,10 +47,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
   for (const width of widths) {
     test(`project shell at ${width}px in ${colorScheme}`, async ({
       browser,
+      adminState,
       baseURL
     }, testInfo) => {
       const context = await browser.newContext({
         baseURL,
+        storageState: adminState,
         colorScheme,
         reducedMotion: 'reduce',
         viewport: { width, height: 900 }
@@ -334,9 +337,9 @@ for (const width of [390, 760, 1024]) {
     await page.setViewportSize({ width, height: 650 });
     await page.goto('/');
     const cards = page.locator('[data-issue-key]');
-    await expect(cards).toHaveCount(11);
+    await expect(cards).toHaveCount(12);
     let previous = -1;
-    for (const i of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 9, 8, 7]) {
+    for (const i of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 10, 9, 8, 7]) {
       await page.keyboard.press(i > previous ? 'j' : 'k');
       previous = i;
       await expect(cards.nth(i)).toBeFocused();
@@ -418,7 +421,7 @@ test('Shift+Tab reveals the previous column after crossing a mobile column bound
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openBoard(page);
-  for (let i = 0; i < 4; i++) await page.keyboard.press('j');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('j');
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Shift+Tab');
   const card = page.locator('[data-issue-key="WR-25"]');
