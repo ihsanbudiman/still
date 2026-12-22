@@ -162,7 +162,7 @@ describe('backlog', () => {
   it('distinguishes a sprint named Backlog without renaming it in the editor', () => {
     const snapshot = backlog(board(), [{ ...planned, name: 'Backlog' }]);
     const group = snapshot.groups.get(planned.id)!;
-    expect(group.name).toBe('Backlog (sprint)');
+    expect(group.name).toBe('Sprint “Backlog”');
     expect(snapshot.groups.get(null)?.name).toBe('Backlog');
     expect(proposal('edit', 18, group).fields.name).toBe('Backlog');
   });

@@ -201,9 +201,22 @@ describe('root page projection', () => {
     expect(directory.sprint.map((c) => c.name)).toEqual([
       'Current sprint',
       'Backlog',
-      'Backlog (sprint)'
+      'Sprint “Backlog”'
     ]);
     expect(jql('SE', params('sprint=abc'), directory)).toContain('sprint IN ("Backlog")');
+  });
+  it('keeps even a sprint named like the generated display label distinct', () => {
+    const names = [
+      'Backlog',
+      'Backlog (sprint)',
+      'Sprint “Backlog”',
+      'Sprint “Sprint “Backlog””',
+      'Current sprint',
+      'Sprint “Current sprint”'
+    ];
+    const sprints = names.map((name, i) => ({ ...options.sprints[0], id: String(i), name }));
+    const values = choices({ ...options, sprints }, me.id).sprint.map((s) => s.name);
+    expect(new Set(values).size).toBe(names.length + 2);
   });
   it('never builds a partial or oversized batch', () => {
     const issues = Array.from({ length: 201 }, (_, i) => row(String(i), 0, true).issue);

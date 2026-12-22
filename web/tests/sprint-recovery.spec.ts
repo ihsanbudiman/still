@@ -117,6 +117,8 @@ test('a backlog query survives refresh and issue navigation and distinguishes a 
 }) => {
   const p = await newProject(page.request);
   const sp = await createSprint(page.request, p, 'Backlog');
+  const similar = await createSprint(page.request, p, 'Backlog (sprint)');
+  const literal = await createSprint(page.request, p, 'Sprint “Backlog”');
   const a = await p.create('Matches this', { sprintId: sp.id });
   const b = await p.create('Other');
   await page.goto('/p/' + p.key + '/backlog');
@@ -132,20 +134,33 @@ test('a backlog query survives refresh and issue navigation and distinguishes a 
   await expect(search).toHaveValue('Matches');
   await search.clear();
   await expect(card(page, b.key)).toBeVisible();
-  await expect(group(page, sp)).toContainText('Backlog (sprint)');
+  await expect(group(page, sp)).toContainText('Sprint “Backlog”');
   await button(page, 'Move ' + b.key).click();
   const pick = combo(dialog(page), 'Destination');
   await expect(pick.locator('option[value=""]')).toHaveText('Backlog');
-  await expect(pick.locator('option[value="' + sp.id + '"]')).toHaveText('Backlog (sprint)');
-  await button(dialog(page), 'Cancel').click();
+  await expect(pick.locator('option[value="' + sp.id + '"]')).toHaveText('Sprint “Backlog”');
+  await expect(pick.locator('option[value="' + similar.id + '"]')).toHaveText(similar.name);
+  await expect(pick.locator('option[value="' + literal.id + '"]')).toHaveText(
+    'Sprint “Sprint “Backlog””'
+  );
+  await pick.selectOption(similar.id);
+  await submitDialog(page, 'Move issue');
+  expect((await p.get(b.number)).sprintId).toBe(similar.id);
   const active = await createSprint(page.request, p, 'Active');
-  await p.create('Active item', { sprintId: active.id });
+  const unfinished = await p.create('Active item', { sprintId: active.id });
   await activate(page.request, p, active);
   await page.reload();
   await button(group(page, active), 'Complete sprint').click();
   const carry = combo(dialog(page), 'Move unfinished issues to');
   await expect(carry.locator('option[value=""]')).toHaveText('Backlog');
-  await expect(carry.locator('option[value="' + sp.id + '"]')).toHaveText('Backlog (sprint)');
+  await expect(carry.locator('option[value="' + sp.id + '"]')).toHaveText('Sprint “Backlog”');
+  await expect(carry.locator('option[value="' + similar.id + '"]')).toHaveText(similar.name);
+  const labels = await carry.locator('option').allTextContents();
+  expect(new Set(labels).size).toBe(labels.length);
+  await carry.selectOption(sp.id);
+  await submitDialog(page, 'Complete sprint');
+  expect((await p.get(unfinished.number)).sprintId).toBe(sp.id);
+  expect((await p.get(b.number)).sprintId).toBe(similar.id);
 });
 
 test('All issues requires a new sprint after a destination closes, including a failed directory refresh', async ({
@@ -204,4 +219,30 @@ test('a conflict converting the selected card to an epic cannot reapply a sprint
   await expect(button(page, 'Choose another sprint')).toHaveCount(0);
   await expect(page.getByText(/Could not reach Still/)).toHaveCount(0);
   expect(await p.get(issue.number)).toMatchObject({ type: 'epic', sprintId: null });
+});
+
+test('the issue conflict distinguishes unplanned work from the sprint named Backlog', async ({
+  page
+}) => {
+  const p = await newProject(page.request);
+  const first = await createSprint(page.request, p, 'First');
+  const next = await createSprint(page.request, p, 'Backlog');
+  const issue = await p.create('Keep the concurrent assignment', { sprintId: first.id });
+  await page.goto('/p/' + p.key + '/board');
+  await card(page, issue.key).click();
+  const panel = dialog(page);
+  const picker = combo(panel, 'Sprint');
+  await expect(picker.locator('option[value="' + next.id + '"]')).toHaveText('Sprint “Backlog”');
+  await picker.selectOption('');
+  await write(page.request, 'PATCH', '/issues/' + issue.id, {
+    changes: [{ field: 'sprintId', expected: first.id, value: next.id }]
+  });
+  await button(panel, 'Save changes').click();
+  await expect(panel.getByText('Sprint: Sprint “Backlog”', { exact: true })).toBeVisible();
+  await expect(picker).toHaveValue('');
+  await expect(picker.locator('option:checked')).toHaveText('Backlog');
+  await expect(button(panel, 'Save changes')).toBeDisabled();
+  await button(panel, 'Cancel').click();
+  await expect(picker).toHaveValue(next.id);
+  expect((await p.get(issue.number)).sprintId).toBe(next.id);
 });

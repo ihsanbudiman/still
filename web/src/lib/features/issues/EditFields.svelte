@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { sprintLabel } from '$lib/sprint-name';
   import { untrack } from 'svelte';
   import { editIssue, type Board, type Issue, type IssueOptions } from '$lib/api/client';
   import { Button } from '$lib/components/ui/button';
@@ -82,13 +83,13 @@
         return 'Assignee: ' + (issue.assignee?.name ?? 'Unassigned');
       case 'reporterId':
         return 'Reporter: ' + issue.reporter.name;
-      case 'sprintId':
+      case 'sprintId': {
+        const sprint = options.sprints.find((s) => s.id === issue.sprintId);
         return (
           'Sprint: ' +
-          (issue.sprintId
-            ? (options.sprints.find((s) => s.id === issue.sprintId)?.name ?? 'Unavailable')
-            : 'Backlog')
+          (!issue.sprintId ? 'Backlog' : sprint ? sprintLabel(sprint.name) : 'Unavailable sprint')
         );
+      }
       case 'releaseId':
         return 'Release: ' + (issue.release?.name ?? 'None');
       case 'parentId':
