@@ -2,6 +2,7 @@ package issues
 
 import (
 	"context"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -75,4 +76,43 @@ func checkBoardMembership(ctx context.Context, tx *change.Tx, in *api.MoveIssueI
 		return change.Conflict("stale_scope", "The card or its destination is no longer on this board.")
 	}
 	return err
+}
+
+// Only on a missing destination, consult the anchor's scoped transition
+// history. An old column, epic or assignee may itself have disappeared since
+// the anchor left it. An unrelated or foreign ID must still look unknown.
+func missingMoveDestination(ctx context.Context, tx *change.Tx, in *api.MoveIssueInput) error {
+	if in == nil || in.BeforeId == nil {
+		return change.NotFound
+	}
+	prior := map[string]any{
+		"column_id":        strings.ToLower(in.ColumnId),
+		"position_version": *in.BeforePositionVersion,
+		"deleted_at":       nil,
+	}
+	if lane := in.Lane; lane != nil {
+		field := "parent_id"
+		if lane.Field == api.LaneAssignee {
+			field = "assignee_id"
+		}
+		prior[field] = nil
+		if lane.Value != nil {
+			prior[field] = strings.ToLower(*lane.Value)
+		}
+	}
+	var known bool
+	err := tx.DB().QueryRow(ctx, `SELECT EXISTS (
+		SELECT FROM issue_history h
+		WHERE h.project_id=$1 AND h.issue_id=$2
+		AND h.before_state @> $3::jsonb
+		AND h.before_state->>'type' IN ('story','task','bug')
+		AND ($4::uuid IS NULL OR EXISTS (SELECT FROM boards b WHERE b.project_id=h.project_id AND b.id=$4))
+	)`, tx.ProjectID, in.BeforeId, prior, in.BoardId).Scan(&known)
+	if err != nil {
+		return err
+	}
+	if !known {
+		return change.NotFound
+	}
+	return change.Conflict("stale_anchor", "The destination changed. Refresh the board and try again.")
 }

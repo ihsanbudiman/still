@@ -283,37 +283,31 @@ func checkPlacement(ctx context.Context, tx *change.Tx, event change.Transition,
 	if !boardCard(before.Type) || before.PositionVersion != in.ExpectedPositionVersion {
 		return nil, change.Conflict("stale_position", "This card changed. Refresh the board and try again.")
 	}
-	// Removing an epic also removes its children. Check a known, in-project
-	// anchor first so this race remains a placement conflict, while an unknown
-	// or foreign anchor still fails the scoped lookup.
-	var anchor *store.Issue
-	if in.BeforeId != nil {
-		a, err := tx.Q.MoveAnchor(ctx, store.MoveAnchorParams{ProjectID: tx.ProjectID, ID: *in.BeforeId})
-		if err != nil {
-			return nil, err
-		}
-		if a.DeletedAt.Valid || !boardCard(a.Type) || a.ID == before.ID ||
-			!strings.EqualFold(a.ColumnID, in.ColumnId) || a.PositionVersion != *in.BeforePositionVersion {
-			return nil, change.Conflict("stale_anchor", "The destination changed. Refresh the board and try again.")
-		}
-		anchor = &a
-	}
 	if in.Lane != nil {
 		refs := newReferences()
 		if err := refs.validateIssue(event.After, before); err != nil {
 			return nil, err
 		}
 		if err := refs.check(ctx, tx); err != nil {
+			if err == change.NotFound {
+				return nil, missingMoveDestination(ctx, tx, in)
+			}
 			return nil, err
 		}
-		if anchor != nil && !sameID(laneID(anchor, in.Lane.Field), in.Lane.Value) {
-			return nil, change.Conflict("stale_anchor", "The destination row changed. Refresh the board and try again.")
-		}
 	}
-	if anchor == nil {
+	if in.BeforeId == nil {
 		return nil, checkBoardMembership(ctx, tx, in, before.ID)
 	}
-	return anchor, checkBoardMembership(ctx, tx, in, before.ID, anchor.ID)
+	anchor, err := tx.Q.MoveAnchor(ctx, store.MoveAnchorParams{ProjectID: tx.ProjectID, ID: *in.BeforeId})
+	if err != nil {
+		return nil, err
+	}
+	if anchor.DeletedAt.Valid || !boardCard(anchor.Type) || anchor.ID == before.ID ||
+		!strings.EqualFold(anchor.ColumnID, in.ColumnId) || anchor.PositionVersion != *in.BeforePositionVersion ||
+		(in.Lane != nil && !sameID(laneID(&anchor, in.Lane.Field), in.Lane.Value)) {
+		return nil, change.Conflict("stale_anchor", "The destination changed. Refresh the board and try again.")
+	}
+	return &anchor, checkBoardMembership(ctx, tx, in, before.ID, anchor.ID)
 }
 
 // Scalar status changes and drag/drop must agree about order, version and
@@ -353,7 +347,7 @@ func save(ctx context.Context, tx *change.Tx, events []change.Transition, move *
 			}
 			complete, ok := done[strings.ToLower(p.ColumnID)]
 			if !ok {
-				return change.NotFound
+				return missingMoveDestination(ctx, tx, move)
 			}
 			params[j].Done = complete
 		}

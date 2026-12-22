@@ -209,3 +209,56 @@ func TestGroupedMoveAfterEpicDeletion(t *testing.T) {
 	s.assertWorkflow(t, `SELECT NOT EXISTS(SELECT FROM issue_history WHERE issue_id=$1 AND action='move')
 		AND NOT EXISTS(SELECT FROM idempotency_keys WHERE key='departed-anchor')`, src.Id)
 }
+
+func TestDepartedAnchorAfterDestinationRemoval(t *testing.T) {
+	for _, kind := range []string{"column", "epic"} {
+		t.Run(kind, func(t *testing.T) {
+			s := setup(t)
+			b := s.project(t, "DA", s.admin, api.Workspace)
+			src := s.card(t, b, "Source", 1)
+			unrelated := s.card(t, b, "Unrelated", 2)
+			epic := s.child(t, b, api.Epic, nil, "Destination")
+			anchor := s.child(t, b, api.Story, &epic, "Anchor")
+			foreign := s.project(t, "OF", s.admin, api.Private)
+			other := s.child(t, foreign, api.Epic, nil, "Foreign")
+			input := rankedMove(src, b, 0, &anchor)
+			if kind == "epic" {
+				input["lane"] = fields{"field": "parentId", "expected": nil, "value": epic.Id}
+				expect(t, s.send(s.admin, "PATCH", issuePath(anchor), "remove-parent", edit(patch("parentId", epic.Id, nil))), 200)
+				expect(t, s.send(s.admin, "DELETE", issuePath(epic), "remove-epic", fields{}), 200)
+			} else {
+				srcCol := b.Columns[0]
+				impact := s.impact(t, b, srcCol)
+				expect(t, s.request(s.admin, "/projects/DA/columns/"+srcCol.Id+"/delete", "remove-column", api.DeleteColumnInput{
+					ExpectedWorkflowVersion: impact.WorkflowVersion, ExpectedProjectRevision: impact.ProjectRevision, DestinationId: &b.Columns[2].Id,
+				}), 200)
+			}
+			before := viewCards(t, s, b.Id)
+			s.exec(t, `CREATE TABLE prior_positions AS SELECT id,rank,position_version FROM issues WHERE project_id=$1`, b.Project.Id)
+			send := func() response { return s.request(s.admin, movePath(src), "prior-destination", input) }
+			if problem := decode[api.APIError](t, send(), 409); problem.Code != "stale_anchor" {
+				t.Fatal("expected a stale anchor conflict", problem.Code)
+			}
+			// A different known anchor never occupied this removed destination.
+			input["beforeId"] = unrelated.Id
+			input["beforePositionVersion"] = unrelated.PositionVersion
+			expect(t, send(), 404)
+			input["beforeId"] = anchor.Id
+			input["beforePositionVersion"] = anchor.PositionVersion
+			for _, id := range []string{other.Id, "00000000-0000-0000-0000-000000000000"} {
+				if kind == "epic" {
+					input["lane"] = fields{"field": "parentId", "expected": nil, "value": id}
+				} else {
+					input["columnId"] = id
+				}
+				expect(t, send(), 404)
+			}
+			if !reflect.DeepEqual(before, viewCards(t, s, b.Id)) {
+				t.Fatal("rejected movement changed the board")
+			}
+			s.assertWorkflow(t, `SELECT NOT EXISTS (SELECT FROM issue_history WHERE project_id=$1 AND action='move')
+				AND NOT EXISTS (SELECT FROM idempotency_keys WHERE key='prior-destination')
+				AND NOT EXISTS (SELECT FROM issues i JOIN prior_positions pp ON pp.id=i.id WHERE i.rank<>pp.rank OR i.position_version<>pp.position_version)`, b.Project.Id)
+		})
+	}
+}
