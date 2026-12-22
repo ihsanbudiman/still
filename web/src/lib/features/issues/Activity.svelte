@@ -1,22 +1,28 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
+  import { page as route } from '$app/state';
   import { createQuery } from '@tanstack/svelte-query';
-  import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from '@lucide/svelte';
-  import { getComments, getHistory } from '$lib/api/client';
+  import { ArrowDown, ArrowUp } from '@lucide/svelte';
+  import { getHistory, type IssueOptions } from '$lib/api/client';
   import { useSession } from '$lib/state/session';
   import { failure, retryable } from '$lib/state/requests';
   import { Button } from '$lib/components/ui/button';
   import Avatar from '$lib/components/Avatar.svelte';
-  import RichDraft from './RichDraft.svelte';
+  import Discussion from '../collaboration/Discussion.svelte';
+  import Time from '../collaboration/Time.svelte';
+  import Pager from '../collaboration/Pager.svelte';
   import { dated } from './fields';
 
   let {
-    projectId,
+    options,
+    issueKey,
     issueId,
     refresh
-  }: { projectId: string; issueId: string; refresh: () => Promise<void> } = $props();
+  }: { options: IssueOptions; issueKey: string; issueId: string; refresh: () => Promise<void> } =
+    $props();
   const session = useSession();
-  const tabs = ['All', 'Comments', 'History'] as const;
+  const projectId = $derived(options.project.id);
+  const tabs = ['All', 'Comments', 'History', 'Time'] as const;
   const actions: Record<string, string> = {
     create: 'created this issue',
     edit: 'updated this issue',
@@ -32,33 +38,34 @@
     restore: 'restored this issue',
     'comment.create': 'added a comment',
     'comment.edit': 'edited a comment',
-    'comment.delete': 'deleted a comment'
+    'comment.delete': 'deleted a comment',
+    'worklog.create': 'logged time',
+    'worklog.edit': 'edited a time entry',
+    'worklog.delete': 'removed a time entry',
+    'estimate.set': 'updated the time estimate',
+    'link.create': 'added a link',
+    'link.delete': 'removed a link'
   };
   let tab = $state<(typeof tabs)[number]>('All');
-  let commentPage = $state(1);
+  $effect(() => {
+    if (route.url.searchParams.has('comment') && untrack(() => tab === 'History' || tab === 'Time'))
+      tab = 'Comments';
+  });
   let historyPage = $state(1);
   let direction = $state<'asc' | 'desc'>('desc');
   const params = (page: number, order: string) =>
     new URLSearchParams({ page: String(page), direction: order, limit: '10' });
-  const comments = createQuery(() => {
-    const query = params(commentPage, direction);
-    return {
-      queryKey: [...session.scope, 'comments', projectId, issueId, query.toString()],
-      queryFn: ({ signal }) => getComments(issueId, query, signal),
-      enabled: tab !== 'History'
-    };
-  });
   const history = createQuery(() => {
     const query = params(historyPage, direction);
     return {
       queryKey: [...session.scope, 'history', projectId, issueId, query.toString()],
       queryFn: ({ signal }) => getHistory(issueId, query, signal),
-      enabled: tab !== 'Comments'
+      enabled: tab === 'All' || tab === 'History'
     };
   });
   $effect(() => {
-    if (comments.data && commentPage > Math.max(1, comments.data.pageCount))
-      commentPage = Math.max(1, comments.data.pageCount);
+    if (history.data && historyPage > Math.max(1, history.data.pageCount))
+      historyPage = Math.max(1, history.data.pageCount);
   });
   const id = $props.id();
   let group: HTMLDivElement;
@@ -97,7 +104,7 @@
     )
       return;
     event.preventDefault();
-    if (tab === 'History') tab = 'Comments';
+    if (tab === 'History' || tab === 'Time') tab = 'Comments';
     await tick();
     try {
       await import('./Tiptap.svelte');
@@ -120,32 +127,6 @@
 </script>
 
 <svelte:window onkeydown={commentShortcut} />
-
-{#snippet pager(name: string, page: number, total: number, go: (page: number) => void)}
-  {#if total > 1}
-    <div class="flex justify-end items-center gap-2">
-      <Button
-        variant="outline"
-        size="icon-sm"
-        aria-label={'Previous ' + name}
-        disabled={page <= 1}
-        onclick={() => go(page - 1)}
-      >
-        <ChevronLeft />
-      </Button>
-      <span class="text-muted-foreground">{page} / {total}</span>
-      <Button
-        variant="outline"
-        size="icon-sm"
-        aria-label={'Next ' + name}
-        disabled={page >= total}
-        onclick={() => go(page + 1)}
-      >
-        <ChevronRight />
-      </Button>
-    </div>
-  {/if}
-{/snippet}
 
 <div class="mt-6 flex flex-wrap items-center justify-between gap-2 mb-2">
   <div
@@ -170,65 +151,33 @@
       </button>
     {/each}
   </div>
-  <Button
-    variant="ghost"
-    size="sm"
-    onclick={() => {
-      direction = direction === 'desc' ? 'asc' : 'desc';
-      commentPage = historyPage = 1;
-    }}
-  >
-    {#if direction === 'desc'}<ArrowDown />Newest first{:else}<ArrowUp />Oldest first{/if}
-  </Button>
+  {#if tab !== 'Time'}
+    <Button
+      variant="ghost"
+      size="sm"
+      onclick={() => {
+        direction = direction === 'desc' ? 'asc' : 'desc';
+        historyPage = 1;
+      }}
+    >
+      {#if direction === 'desc'}<ArrowDown />Newest first{:else}<ArrowUp />Oldest first{/if}
+    </Button>
+  {/if}
 </div>
 <div role="tabpanel" id={id + '-stream'} aria-labelledby={id + tab}>
-  {#if tab !== 'History'}
-    {#if session.me.permissions.includes('comment.write')}
-      <div class="my-3">
-        <RichDraft
-          {projectId}
-          {issueId}
-          {refresh}
-          posted={() => {
-            direction = 'desc';
-            commentPage = 1;
-          }}
-        />
-      </div>
-    {/if}
-    {#if comments.isError}
-      <p role="alert">
-        {failure(comments.error)}
-        <Button size="sm" variant="outline" onclick={() => comments.refetch()}>Retry</Button>
-      </p>
-    {/if}
-    {#if comments.isPending}
-      <p role="status">Loading comments…</p>
-    {:else if comments.data && (!comments.isError || retryable(comments.error))}
-      <h4 class="font-medium text-muted-foreground">Comments ({comments.data.total})</h4>
-      {#each comments.data.items as comment (comment.id)}
-        <div class="flex items-start gap-2 py-2">
-          <Avatar person={comment.author} />
-          <div class="grow">
-            <div class="flex items-baseline gap-x-2 flex-wrap mb-1">
-              <b class="font-medium">{comment.author.name}</b>
-              <time datetime={comment.createdAt} class="text-xs text-muted-foreground">
-                {dated(comment.createdAt)}{comment.editedAt ? ' · Edited' : ''}
-              </time>
-            </div>
-            <RichDraft {projectId} {issueId} {refresh} {comment} />
-          </div>
-        </div>
-      {:else}<p class="text-muted-foreground mt-1">No comments yet.</p>{/each}
-      {@render pager(
-        'comments',
-        commentPage,
-        comments.data.pageCount,
-        (page) => (commentPage = page)
-      )}
-    {/if}
+  {#if tab === 'All' || tab === 'Comments'}
+    <Discussion
+      {options}
+      {issueKey}
+      target={{ kind: 'issue', id: issueId }}
+      {refresh}
+      bind:direction
+    />
   {/if}
-  {#if tab !== 'Comments'}
+  {#if tab === 'All' || tab === 'Time'}
+    <Time {projectId} {issueId} {refresh} compact={tab === 'All'} />
+  {/if}
+  {#if tab === 'All' || tab === 'History'}
     {#if history.isError}
       <p role="alert">
         {failure(history.error)}
@@ -258,12 +207,12 @@
           </div>
         </div>
       {:else}<p class="text-muted-foreground mt-1">No history yet.</p>{/each}
-      {@render pager(
-        'history',
-        historyPage,
-        history.data.pageCount,
-        (page) => (historyPage = page)
-      )}
+      <Pager
+        name="history"
+        page={historyPage}
+        total={history.data.pageCount}
+        go={(page) => (historyPage = page)}
+      />
     {/if}
   {/if}
 </div>

@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import { Pencil, Trash2 } from '@lucide/svelte';
   import {
     createComment,
+    createDocComment,
+    type IssueOptions,
     deleteComment,
     editComment,
     saveBody,
@@ -19,24 +21,35 @@
   import { emptyDocument, plain, textOf } from './document';
   import { useWrite } from './write';
 
-  // A description, an existing comment or the new comment composer.
+  import type { AttachmentTarget } from '../files/transport';
+
   let {
-    projectId,
-    issueId,
+    options,
+    target,
     description,
     comment,
+    parentId,
     refresh,
     saved,
-    posted
+    posted,
+    cancelled,
+    actions
   }: {
-    projectId: string;
-    issueId: string;
+    options: IssueOptions;
+    target: AttachmentTarget;
     description?: Issue;
     comment?: IssueComment;
+    parentId?: string;
     refresh: () => Promise<void>;
     saved?: (issue: Issue) => Promise<void>;
-    posted?: () => void;
+    posted?: (comment: IssueComment) => void;
+    cancelled?: () => void;
+    actions?: Snippet;
   } = $props();
+  const projectId = $derived(options.project.id);
+  const owner = $derived(target.kind === 'issue' ? target.id : 'doc:' + target.id);
+  const source = $derived({ options, target, uploaded: () => void refresh() });
+  let uploading = $state(false);
   const session = useSession();
   const composing = $derived(!comment && !description);
   const editable = $derived(
@@ -51,15 +64,25 @@
   const { draft, save } = untrack(() =>
     useWrite<{ body: RichText; version: number }, Issue | IssueComment>(
       projectId,
-      issueId,
-      name,
-      comment?.id ?? ''
+      owner,
+      parentId ? 'reply' : name,
+      parentId ?? comment?.id ?? ''
     )
   );
   const { draft: removal, save: remove } = untrack(() =>
-    useWrite<number, BatchResult>(projectId, issueId, 'delete-comment', comment?.id ?? '')
+    useWrite<number, BatchResult>(projectId, owner, 'delete-comment', comment?.id ?? '')
   );
-  const changed = $derived(!!draft.value && version !== draft.value.version);
+  // A refresh can reveal the saved version before the response is received.
+  // Allow only the identical retry to use the old expectation in that case.
+  const changed = $derived(
+    !!draft.value &&
+      version !== draft.value.version &&
+      !draft.retrying(
+        description
+          ? { expectedBodyVersion: draft.value.version, body: draft.value.body }
+          : { expectedVersion: draft.value.version, body: draft.value.body }
+      )
+  );
   const content = $derived(draft.value?.body ?? body);
   const text = $derived(textOf(content));
   const limit = $derived(description ? 20000 : 10000);
@@ -67,27 +90,32 @@
   const invalid = $derived(length > limit || (!description && !text.trim()));
   let generation = $state(0);
   async function submit() {
-    if (!draft.value || !editable || draft.pending || changed || invalid) return;
+    if (!draft.value || !editable || draft.pending || uploading || changed || invalid) return;
+    const { id, kind } = target;
+    const after = posted;
+    const reload = refresh;
     const { version: expected, body } = draft.value;
     let result;
     if (description) {
       const input = { expectedBodyVersion: expected, body };
-      result = await save(input, (key) => saveBody(issueId, input, key));
+      result = await save(input, (key) => saveBody(id, input, key));
     } else if (comment) {
       const input = { expectedVersion: expected, body };
       result = await save(input, (key) => editComment(comment!.id, input, key));
     } else {
-      result = await save({ body }, (key) => createComment(issueId, { body }, key));
+      const input = parentId ? { body, parentId } : { body };
+      const create = kind === 'doc' ? createDocComment : createComment;
+      result = await save(input, (key) => create(id, input, key));
     }
     if (!result) {
-      if (draft.conflict) await refresh();
+      if (draft.conflict) await reload();
       return;
     }
     if ('bodyVersion' in result) await saved?.(result);
     else {
       generation++;
-      if (composing) posted?.();
-      await refresh();
+      if (composing) after?.(result);
+      await reload();
     }
   }
   async function confirmDelete() {
@@ -118,9 +146,21 @@
   {#key generation}
     <Document
       body={content}
-      label={description ? 'Description' : composing ? 'Comment' : 'Edit comment'}
-      focus={!composing}
-      placeholder={description ? 'Describe the work' : 'Add a comment…'}
+      {source}
+      busy={(value) => (uploading = value)}
+      label={description
+        ? 'Description'
+        : parentId
+          ? 'Reply'
+          : composing
+            ? 'Comment'
+            : 'Edit comment'}
+      focus={!composing || !!parentId}
+      placeholder={description
+        ? 'Describe the work'
+        : parentId
+          ? 'Write a reply…'
+          : 'Add a comment…'}
       disabled={draft.pending}
       {submit}
       update={(body) => {
@@ -140,34 +180,41 @@
     reapply={() => draft.reapply({ version, body: content })}
   >
     <p class="font-medium">Current {name}</p>
-    <Document {body} />
+    <Document {body} {source} />
   </Conflict>
   <div class="mt-2 flex items-center gap-1 justify-end">
-    {#if !composing || draft.value}
+    {#if !composing || draft.value || parentId}
       <Button
         variant="ghost"
         size="sm"
-        disabled={draft.pending}
+        disabled={draft.pending || uploading}
         onclick={() => {
           draft.reset();
           generation++;
+          cancelled?.();
         }}
       >
-        {composing ? 'Discard' : 'Cancel'}
+        {composing && !parentId ? 'Discard' : 'Cancel'}
       </Button>
     {/if}
-    <Button size="sm" disabled={invalid || draft.pending || changed} onclick={submit}>
-      {draft.pending ? 'Saving…' : composing ? 'Post comment' : 'Save ' + name}
+    <Button size="sm" disabled={invalid || draft.pending || changed || uploading} onclick={submit}>
+      {draft.pending
+        ? 'Saving…'
+        : parentId
+          ? 'Post reply'
+          : composing
+            ? 'Post comment'
+            : 'Save ' + name}
     </Button>
   </div>
 {:else if !composing}
   {#if description && emptyDocument(body)}
     <p class="text-muted-foreground">No description.</p>
   {:else}
-    <Document {body} />
+    <Document {body} {source} />
   {/if}
-  {#if comment && editable}
-    {#if removal.value !== undefined}
+  {#if comment}
+    {#if editable && removal.value !== undefined}
       <div class="rounded-lg border mt-1 p-2">
         <p>Delete this comment? This cannot be undone.</p>
         {#if removal.error}
@@ -198,23 +245,26 @@
         </Button>
       </div>
     {:else}
-      <div class="flex gap-1 mt-1">
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label="Edit comment"
-          onclick={() => (draft.value = { version, body })}
-        >
-          <Pencil />Edit
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label="Delete comment"
-          onclick={() => (removal.value = version)}
-        >
-          <Trash2 />Delete
-        </Button>
+      <div class="flex items-center flex-wrap gap-1 mt-1">
+        {@render actions?.()}
+        {#if editable}
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label="Edit comment"
+            onclick={() => (draft.value = { version, body })}
+          >
+            <Pencil />Edit
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label="Delete comment"
+            onclick={() => (removal.value = version)}
+          >
+            <Trash2 />Delete
+          </Button>
+        {/if}
       </div>
     {/if}
   {/if}

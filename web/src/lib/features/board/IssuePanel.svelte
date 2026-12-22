@@ -27,6 +27,9 @@
   import Title from '../issues/Title.svelte';
   import EditFields from '../issues/EditFields.svelte';
   import Activity from '../issues/Activity.svelte';
+  import Attachments from '../files/Attachments.svelte';
+  import Links from '../collaboration/Links.svelte';
+  import Watchers from '../collaboration/Watchers.svelte';
   import IssueActions from '../issues/IssueActions.svelte';
   import RichDraft from '../issues/RichDraft.svelte';
   import Children from '../issues/Children.svelte';
@@ -261,6 +264,9 @@
             {/key}
           {/if}
           {#if moveAlert}<div class="mt-3">{@render moveAlert()}</div>{/if}
+          {#if !fallback}
+            <Watchers {projectId} issueId={issue.id} {refresh} />
+          {/if}
           <div class="pt-3 text-xs text-muted-foreground">
             <p>Created {dated(issue.createdAt)}</p>
             <p>Updated {dated(issue.updatedAt)}</p>
@@ -271,14 +277,17 @@
             <h3 class="font-semibold mb-2">Description</h3>
             <p class="whitespace-pre-wrap">{issue.description || 'No description.'}</p>
           {:else}
-            <RichDraft {projectId} issueId={issue.id} description={issue} {refresh} {saved} />
+            {const target = $derived({ kind: 'issue' as const, id: issue.id })}
+            <RichDraft options={directory} {target} description={issue} {refresh} {saved} />
+            <Attachments options={directory} {target} {refresh} />
             <Children
               {issue}
               options={directory}
               {openIssue}
               createIssue={writable ? createIssue : undefined}
             />
-            <Activity {projectId} issueId={issue.id} {refresh} />
+            <Links options={directory} issueId={issue.id} {refresh} {openIssue} />
+            <Activity options={directory} issueId={issue.id} issueKey={issue.key} {refresh} />
           {/if}
         </div>
       </div>
