@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Board, Issue } from '$lib/api/client';
-import { configuredBoard, currentEdit, editedBoard } from '$lib/state/board-updates';
+import {
+  afterDeletion,
+  configuredBoard,
+  currentEdit,
+  editedBoard,
+  workflowColumns
+} from '$lib/state/board-updates';
 import { filterIssues, filterQuery, inScope, mine, parseFilters, scopeIdentity } from './filters';
 import { boardDisplay, chunk, columnOrder, dropAnchor, laneEnd } from './lanes';
 import { confirmMove, nextIssue, placement, projectMove } from './move';
@@ -402,7 +408,7 @@ describe('versioned placement', () => {
 });
 
 describe('confirmed writes and split refreshes', () => {
-  it('keeps eligible cards on a rename and drops stale targets and out-of-scope cards after a scope change', () => {
+  it('narrows complete snapshots but never treats a prior subset as a complete new scope', () => {
     const old: Board = {
       ...board,
       isDefault: false,
@@ -412,22 +418,67 @@ describe('confirmed writes and split refreshes', () => {
     };
     const renamed = { ...old, name: 'Another name', version: 2 };
     expect(scopeIdentity(renamed)).toBe(scopeIdentity(old));
+    expect(configuredBoard(old, renamed)).toMatchObject({
+      name: renamed.name,
+      cards: old.cards,
+      version: 2
+    });
     const { id, name, kind, isDefault, scopeAvailable } = old;
-    const next = configuredBoard(old, {
+    const summary = {
       id,
       name,
       kind,
       isDefault,
       scopeAvailable,
       version: 3,
-      scope: { kind: 'type', type: 'task' }
-    });
-    expect(next.cards).toEqual([]);
+      scope: { kind: 'type' as const, type: 'task' as const }
+    };
+    expect(configuredBoard(old, summary)).toBe(old);
+    expect(configuredBoard(old, { ...summary, scope: { kind: 'all' } })).toBe(old);
+    const next = configuredBoard({ ...board, scopeLabel: 'Previous' }, summary);
+    expect(next.cards).toEqual([second]);
     expect(next.scopeLabel).toBeUndefined();
     expect(scopeIdentity(next)).not.toBe(scopeIdentity(old));
     expect(configuredBoard(next, renamed)).toBe(next);
     expect(configuredBoard(next, { ...renamed, id: 'elsewhere', version: 4 })).toBe(next);
     expect(old.cards).toEqual([item, third]);
+  });
+  it('applies saved limits, insertions, moves and removals without changing the old workflow', () => {
+    const [first, last] = board.columns;
+    const limited = workflowColumns(board.columns, { ...first, wipLimit: 1 });
+    expect(limited.map((c) => c.wipLimit)).toEqual([1, null]);
+    const inserted = workflowColumns(limited, { ...first, id: 'extra', position: 1 });
+    expect(inserted.map((c) => [c.id, c.position])).toEqual([
+      ['queue', 0],
+      ['extra', 1],
+      ['closed', 2]
+    ]);
+    expect(workflowColumns(inserted, { id: 'extra', affectedCount: 0 })).toEqual(limited);
+    const moved = [
+      { ...last, position: 0 },
+      { ...first, position: 1 }
+    ];
+    expect(workflowColumns(board.columns, moved)).toEqual(moved);
+    expect(first.wipLimit).toBeNull();
+    expect(last.position).toBe(1);
+  });
+  it('removes deleted cards, cascade children and unavailable epic scopes from snapshots', () => {
+    expect(afterDeletion(board, new Set([second.key])).cards).toEqual([item, third]);
+    expect(afterDeletion(grouped, new Set([epic.key])).cards).toEqual([b, c]);
+    const scoped: Board = {
+      ...grouped,
+      scope: { kind: 'epic', epicId: epic.id },
+      scopeEpic: epic,
+      scopeLabel: epic.title,
+      cards: [a]
+    };
+    expect(afterDeletion(scoped, new Set([epic.key]))).toMatchObject({
+      scopeAvailable: false,
+      scopeEpic: undefined,
+      scopeLabel: undefined,
+      cards: []
+    });
+    expect(afterDeletion(board, new Set(['other']))).toBe(board);
   });
   it('never replays a prior edit over newer work, even within a millisecond', () => {
     const saved = { ...item, updatedAt: '2026-12-20T08:00:00.001156Z', title: 'Saved' };

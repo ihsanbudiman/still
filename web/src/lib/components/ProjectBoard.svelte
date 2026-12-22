@@ -72,13 +72,15 @@
   // The directory and the cards are independent snapshots. A newer directory
   // can invalidate the saved view even if the cards request fails. Do not
   // carry old cards, scope labels or creation defaults into a changed view.
+  const selection = $derived(options.data?.boards.find((b) => b.id === selectedId));
   const directoryCurrent = $derived(
     needsBoard &&
       query.data &&
       options.data &&
-      options.data.project.revision >= query.data.project.revision
+      (options.data.project.revision >= query.data.project.revision ||
+        (selection && selection.version > query.data.version) ||
+        options.data.workflowVersion > query.data.workflowVersion)
   );
-  const selection = $derived(options.data?.boards.find((b) => b.id === selectedId));
   // Preserve the rendered cells, focused controls and editors during a
   // compatible refresh. Immediately discard cards if eligibility changes.
   const changed = $derived(
@@ -90,7 +92,8 @@
         (!query.isFetching &&
           (selection.version !== query.data.version ||
             selection.scopeLabel !== query.data.scopeLabel ||
-            options.data.workflowVersion !== query.data.workflowVersion ||
+            (options.data.workflowVersion > query.data.workflowVersion &&
+              (query.isError || options.data.project.revision > query.data.project.revision)) ||
             (query.isError &&
               selection.scope.kind !== 'all' &&
               options.data.project.revision > query.data.project.revision))))

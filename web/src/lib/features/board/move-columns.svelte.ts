@@ -7,6 +7,8 @@ type Order = { key: string; input: OrderColumnsInput; retryKey: string };
 // Capture the exact permutation and version the drag started from. A
 // concurrent configuration refresh must not silently rebase the user's drop.
 export class ColumnMoves {
+  constructor(private readonly confirmed?: (version: number, columns: Column[]) => Promise<void>) {}
+
   source = $state.raw<{ id: string; columns: Column[]; version: number }>();
   target = $state<string>();
   pending = $state(false);
@@ -52,7 +54,8 @@ export class ColumnMoves {
     this.error = '';
     this.retry = undefined;
     try {
-      await orderColumns(order.key, order.input, order.retryKey);
+      const columns = await orderColumns(order.key, order.input, order.retryKey);
+      await this.confirmed?.(order.input.expectedWorkflowVersion, columns);
     } catch (error) {
       this.error = 'Could not reorder columns. ' + failure(error);
       if (retryable(error)) this.retry = order;

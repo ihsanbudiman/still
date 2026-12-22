@@ -36,6 +36,7 @@
     type Column,
     type Issue
   } from '$lib/api/client';
+  import { useBoardUpdates } from '$lib/state/board-updates';
   import { useSession } from '$lib/state/session';
   import { failure, retryable } from '$lib/state/requests';
   import type { Attempt, MoveFailure } from '$lib/features/board/move-state.svelte';
@@ -136,6 +137,7 @@
 
   // Workspace keys this subtree by project and selected board. Capture the same state even
   // for callbacks that finish after the user navigates to another route.
+  const updates = useBoardUpdates(untrack(() => board.project.id));
   const deletions = untrack(() => session.deletionsFor(board.project.id));
   const moves = untrack(() => session.movesFor(board.project.id));
   const origin = untrack(() => ({ confirmed, refresh }));
@@ -244,7 +246,7 @@
   function deleted(result: BatchResult, keys: string[]) {
     deletions.add(result, keys[0]);
     if (active && issueKey && keys.includes(issueKey.toUpperCase())) openIssue();
-    void origin.refresh();
+    void updates.removed(keys).then(origin.refresh);
   }
 
   async function created(issue: Issue, another = false) {

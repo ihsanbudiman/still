@@ -1,6 +1,14 @@
 import { useQueryClient } from '@tanstack/svelte-query';
-import type { Board, BoardSummary, DeletedBoard, Issue, IssueOptions } from '$lib/api/client';
-import { inScope } from '$lib/features/board/filters';
+import type {
+  Board,
+  BoardSummary,
+  Column,
+  DeletedBoard,
+  DeletedColumn,
+  Issue,
+  IssueOptions
+} from '$lib/api/client';
+import { inScope, scopeIdentity } from '$lib/features/board/filters';
 import { useSession } from './session';
 
 // A retry can return a receipt from before a more recent field edit. The
@@ -42,6 +50,14 @@ export function editedBoard(board: Board, saved: Issue) {
 
 export function configuredBoard(cached: Board, summary: BoardSummary): Board {
   if (cached.id !== summary.id || cached.version >= summary.version) return cached;
+  // A scoped subset cannot supply cards that were never loaded. Retain
+  // its version so a newer directory forces recovery until a complete GET.
+  if (
+    (cached.scope.kind !== 'all' || !cached.scopeAvailable) &&
+    summary.scopeAvailable &&
+    scopeIdentity(cached) !== scopeIdentity(summary)
+  )
+    return cached;
   // Do not retain optional labels or targets from a previous scope.
   const { project, columns, people, workflowVersion } = cached;
   return {
@@ -52,6 +68,30 @@ export function configuredBoard(cached: Board, summary: BoardSummary): Board {
     workflowVersion,
     cards: cached.cards.filter((card) => inScope(summary, card))
   };
+}
+
+export type WorkflowResult = Column | Column[] | DeletedColumn;
+
+export function workflowColumns(columns: Column[], result: WorkflowResult) {
+  if (Array.isArray(result)) return result;
+  const next = columns.filter((c) => c.id !== result.id);
+  if ('category' in result) next.splice(result.position, 0, result);
+  return next.map((c, position) => (c.position === position ? c : { ...c, position }));
+}
+
+export function afterDeletion(board: Board, keys: ReadonlySet<string>): Board {
+  const cards = board.cards.filter(
+    (c) => !keys.has(c.key) && !(c.parent && keys.has(c.parent.key))
+  );
+  if (board.scopeEpic && keys.has(board.scopeEpic.key))
+    return {
+      ...board,
+      scopeAvailable: false,
+      scopeLabel: undefined,
+      scopeEpic: undefined,
+      cards: []
+    };
+  return cards.length === board.cards.length ? board : { ...board, cards };
 }
 
 // Apply confirmed writes to existing snapshots before their refresh. A failed
@@ -98,5 +138,61 @@ export function useBoardUpdates(projectId: string) {
       return { ...cached, boards: next };
     });
   }
-  return { edited, configured };
+  async function workflow(expected: number, result: WorkflowResult) {
+    await Promise.all([
+      client.cancelQueries({ queryKey: boards }),
+      client.cancelQueries({ queryKey: directory })
+    ]);
+    // The workflow version advances exactly once under the project lock.
+    // Never patch a newer snapshot with an old receipt. Status transitions
+    // require a fresh read for the authoritative timestamps and versions.
+    client.setQueriesData<Board>({ queryKey: boards }, (cached) => {
+      if (!cached || cached.workflowVersion !== expected) return cached;
+      const columns = workflowColumns(cached.columns, result);
+      if (!Array.isArray(result)) {
+        const old = cached.columns.find((c) => c.id === result.id);
+        if (
+          old &&
+          (!('category' in result) || old.category !== result.category) &&
+          cached.cards.some((i) => i.columnId === old.id)
+        )
+          return cached;
+      }
+      return { ...cached, columns, workflowVersion: expected + 1 };
+    });
+    client.setQueryData<IssueOptions>(directory, (cached) =>
+      cached && cached.workflowVersion === expected
+        ? {
+            ...cached,
+            columns: workflowColumns(cached.columns, result),
+            workflowVersion: expected + 1
+          }
+        : cached
+    );
+  }
+
+  async function removed(keys: string[]) {
+    const deleted = new Set(keys);
+    await Promise.all([
+      client.cancelQueries({ queryKey: boards }),
+      client.cancelQueries({ queryKey: directory })
+    ]);
+    client.setQueriesData<Board>(
+      { queryKey: boards },
+      (current) => current && afterDeletion(current, deleted)
+    );
+    client.setQueryData<IssueOptions>(
+      directory,
+      (current) =>
+        current && {
+          ...current,
+          boards: current.boards.map((b) =>
+            b.scopeEpic && deleted.has(b.scopeEpic.key)
+              ? { ...b, scopeAvailable: false, scopeEpic: undefined, scopeLabel: undefined }
+              : b
+          )
+        }
+    );
+  }
+  return { edited, configured, workflow, removed };
 }

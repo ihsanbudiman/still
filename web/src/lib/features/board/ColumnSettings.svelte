@@ -16,6 +16,7 @@
     type ColumnCategory,
     type ColumnImpact
   } from '$lib/api/client';
+  import { useBoardUpdates, type WorkflowResult } from '$lib/state/board-updates';
   import { failure } from '$lib/state/requests';
   import { useWrite } from '../issues/write';
   import BoardDialog from './BoardDialog.svelte';
@@ -64,7 +65,8 @@
   const neighbor =
     columns[columns.findIndex((c) => c.id === id) + (origin.action === 'left' ? -1 : 1)];
   const order = moving && neighbor ? columnOrder(columns, id, neighbor.id) : undefined;
-  const { draft, save } = useWrite<never, unknown>(project.id, 'column', id, origin.action);
+  const updates = useBoardUpdates(project.id);
+  const { draft, save } = useWrite<never, WorkflowResult>(project.id, 'column', id, origin.action);
 
   let active = true;
   onDestroy(() => (active = false));
@@ -140,18 +142,17 @@
       if (!('name' in data)) return deleteColumn(key, id, data, token);
       return adding ? createColumn(key, data, token) : updateColumn(key, id, data, token);
     });
-    if (result && moving) {
-      // Firefox can blur a focused button when its column is reordered.
-      // Keep the dialog locked until the new order has been reconciled.
+    if (result) {
+      // A reorder should restore focus after the keyed controls have moved.
+      // For removal, focus the destination while the source is still mounted.
       settling = true;
+      if (!moving && active) close(deleting ? destination : undefined);
       try {
+        await updates.workflow(expectedWorkflowVersion, result);
         await origin.refresh();
       } finally {
-        if (active) close();
+        if (moving && active) close();
       }
-    } else if (result) {
-      if (active) close(deleting ? destination : undefined);
-      await origin.refresh();
     } else if (draft.conflict) {
       // Never resubmit a destructive operation on fresh counts automatically.
       // Clear both the counts and reassignment before fetching another preview.
