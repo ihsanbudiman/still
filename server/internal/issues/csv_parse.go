@@ -322,7 +322,9 @@ func (p *csvPlan) parseLabels(r *csvItem, cell string) {
 			p.invalid(r.line, "labels", "Use label names of 1–60 characters.")
 			continue
 		}
-		if !slices.ContainsFunc(r.labels, func(s string) bool { return strings.EqualFold(s, label) }) {
+		// PostgreSQL lower(name) decides identity. EqualFold can collapse
+		// distinct labels such as Greek final sigma before resolution.
+		if !slices.Contains(r.labels, label) {
 			r.labels = append(r.labels, label)
 		}
 	}

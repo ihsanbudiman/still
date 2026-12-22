@@ -352,3 +352,27 @@ func TestCSVParentFirstRoundTripAndSelection(t *testing.T) {
 	in.Selection = sel
 	expect(t, s.request(s.admin, path+"export", "", in), 409)
 }
+
+func TestCSVLabelIdentityMatchesDatabaseOnRoundTrip(t *testing.T) {
+	s := csvSite(t)
+	s.project(t, "GR", s.admin, api.Private)
+	s.project(t, "CP", s.admin, api.Private)
+	apply := func(key, csv string) {
+		t.Helper()
+		input := s.csvConfirm(t, key, csvFile(csv))
+		r := s.request(s.admin, "/projects/"+key+"/csv/apply", "labels-"+key, input)
+		expect(t, r, 200)
+		s.assertWorkflow(t, `SELECT count(*)=3 AND count(*) FILTER (WHERE l.name IN ('σ','ς'))=2
+			AND count(*) FILTER (WHERE lower(l.name)='alpha')=1
+			FROM issue_labels a JOIN labels l ON l.id=a.label_id JOIN projects p ON p.id=a.project_id WHERE p.key=$1`, key)
+	}
+	// Go EqualFold conflates the two sigmas, while lower(name) retains both.
+	apply("GR", "Issue key,Summary,Labels,Labels\nGR-1,Review,σ;ALPHA,ς;alpha;σ\n")
+	all := api.CsvSelection{Scope: "all"}
+	native := s.csvDownload(t, s.admin, "GR", all)
+	copyCSV := strings.ReplaceAll(native.Csv, "GR-", "CP-")
+	apply("CP", copyCSV)
+	if s.csvDownload(t, s.admin, "CP", all).Csv != copyCSV {
+		t.Fatal("native CSV round trip changed label identity")
+	}
+}

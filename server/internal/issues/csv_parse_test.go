@@ -17,7 +17,7 @@ func TestCSVParsingAndLimits(t *testing.T) {
 	}
 	r := p.rows[0]
 	if r.issue.Title != `Quoted, "title"` || r.issue.Description != "one\ntwo" || r.issue.Number != 3 || len(r.issue.Body) == 0 ||
-		!r.issue.Points.Valid || r.issue.Points.Int32 != 0 || r.minutes == nil || *r.minutes != 0 || !slices.Equal(r.labels, []string{"blue", "green"}) ||
+		!r.issue.Points.Valid || r.issue.Points.Int32 != 0 || r.minutes == nil || *r.minutes != 0 || !slices.Equal(r.labels, []string{"blue", "Blue", "green"}) ||
 		p.rows[1].issue.Points.Valid || p.rows[1].minutes != nil || p.rows[1].line != 4 {
 		t.Fatal("multiline or nullable fields lost")
 	}

@@ -87,8 +87,11 @@ func (p *csvPlan) insert(ctx context.Context, tx *change.Tx) error {
 			events = append(events, change.Transition{After: *i})
 			if len(r.labels) > 0 {
 				edit := labelEdit{Issue: i.ID}
+				// Multiple spellings can resolve to the same project label.
 				for _, name := range r.labels {
-					edit.Add = append(edit.Add, p.labels[name])
+					if id := p.labels[name]; !slices.Contains(edit.Add, id) {
+						edit.Add = append(edit.Add, id)
+					}
 				}
 				edits = append(edits, edit)
 			}
