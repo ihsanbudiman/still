@@ -86,7 +86,8 @@
     box-shadow: var(--raised);
     border-radius: 12px;
   }
-  .admin-page :global(.empty) {
+  .admin-page :global(p.empty),
+  .admin-page :global(.panel.empty) {
     padding: 40px 16px;
     text-align: center;
     color: var(--muted-foreground);

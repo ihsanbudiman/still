@@ -48,9 +48,11 @@ test('lost invitation receipt, one-time redemption, role change and revoked memb
     const url = await getLink(page, 'invite');
     loss.check();
     await expect(page.getByLabel('Private link')).toHaveCount(0);
-    await expect(page.locator('[data-entry=invite]').filter({ hasText: user.email })).toHaveCount(
-      1
-    );
+    const invited = page.locator('[data-entry=invite]').filter({ hasText: user.email });
+    await expect(invited).toHaveCount(1);
+    // The empty-state panel spacing must not stretch an invitation's placeholder avatar.
+    await expect(invited.locator('.avatar')).toBeVisible();
+    expect(await invited.locator('.avatar').boundingBox()).toMatchObject({ width: 28, height: 28 });
 
     await openPrivate(guest, url);
     await field(guest, 'Name').fill(user.name);
