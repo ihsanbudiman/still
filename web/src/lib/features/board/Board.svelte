@@ -1,11 +1,12 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { CircleDot, Plus, SquareKanban, User, X } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import type { Board, Column, Issue } from '$lib/api/client';
   import { focusWhenScrollable } from '$lib/scrollable';
   import IssueCard from './IssueCard.svelte';
   import StatusMark from './StatusMark.svelte';
-  import { filterIssues, type Filters } from './filters';
+  import { filterIssues, filterQuery, type Filters } from './filters';
   import { label } from './options';
   import { type Move, placement, nextIssue } from './move';
 
@@ -30,6 +31,23 @@
     move?: (request: Move) => void;
     pending: boolean;
   } = $props();
+
+  // Search and all counts span the complete result. Limit only the initial
+  // DOM work. Each column can reveal more without changing the saved order.
+  const chunk = 50;
+  const search = $derived(filterQuery(filters));
+  let shown = $state.raw<{ search: string; sizes: Record<string, number> }>();
+  const sizes = $derived(shown?.search === search ? shown.sizes : {});
+  function expand(column: Column) {
+    shown = { search, sizes: { ...sizes, [column.id]: (sizes[column.id] ?? chunk) + chunk } };
+  }
+  async function showMore(column: Column, firstNext: Issue) {
+    expand(column);
+    await tick();
+    const next = document.querySelector<HTMLElement>('[data-issue-key="' + firstNext.key + '"]');
+    next?.focus({ preventScroll: true });
+    next?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
 
   const visible = $derived(filterIssues(board, filters, userId));
   const groups = $derived(
@@ -64,16 +82,20 @@
     const buttons = (event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(
       '[data-issue-key]'
     );
+    // The first undisplayed card is the anchor after the last visible card.
+    // Appending to the whole column here would skip every unloaded issue.
     const before = cards.find((item, index) => {
+      if (index === buttons.length) return true;
       if (item.id === dragged?.id) return false;
       const rect = buttons[index].getBoundingClientRect();
       return event.clientY < rect.top + rect.height / 2;
     });
     target = placement(dragged, column.id, before);
   }
-  function drop(event: DragEvent, column: Column) {
+  function drop(event: DragEvent, column: Column, firstNext?: Issue) {
     if (!dragged || !target || target.input.columnId !== column.id) return;
     event.preventDefault();
+    if (firstNext && firstNext.id === target.input.beforeId) expand(column);
     if (
       !pending &&
       (dragged.columnId !== column.id ||
@@ -138,11 +160,13 @@
   {:else}
     <div class="columns" style:--count={groups.length}>
       {#each groups as { column, cards } (column.id)}
+        {const limit = $derived(sizes[column.id] ?? chunk)}
+        {const next = $derived(cards[limit])}
         <section
           aria-label={column.name}
           class={{ target: target?.input.columnId === column.id }}
           ondragover={(event) => dragOver(event, column, cards)}
-          ondrop={(event) => drop(event, column)}
+          ondrop={(event) => drop(event, column, next)}
         >
           <div class="flex h-[30px] items-center gap-[7px] pl-1.5 pr-1">
             <StatusMark {column} />
@@ -161,7 +185,7 @@
             {/if}
           </div>
           <div class="grid grid-cols-1 gap-1.5">
-            {#each cards as issue (issue.key)}
+            {#each cards.slice(0, limit) as issue (issue.key)}
               <div class={['grid relative', { anchor: target?.input.beforeId === issue.id }]}>
                 <IssueCard
                   {issue}
@@ -175,6 +199,18 @@
             {/each}
             {#if target?.input.columnId === column.id && !target.input.beforeId}
               <div class="anchor relative"></div>
+            {/if}
+            {#if next}
+              <div class={['relative grid', { anchor: target?.input.beforeId === next.id }]}>
+                <Button
+                  data-more-cards
+                  variant="outline"
+                  disabled={pending}
+                  onclick={() => showMore(column, next)}
+                >
+                  Show {Math.min(cards.length - limit, chunk)} more · {cards.length - limit} left
+                </Button>
+              </div>
             {/if}
             {#if !cards.length}
               <p

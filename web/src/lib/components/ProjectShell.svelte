@@ -246,7 +246,9 @@
     else if (key === '?') overlay = 'shortcuts';
     else if (view === 'board' && key === '/' && input) input.focus();
     else if (view === 'board' && (key === 'j' || key === 'k')) {
-      const cards = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-issue-key]'));
+      const cards = Array.from(
+        document.querySelectorAll<HTMLButtonElement>('[data-issue-key],[data-more-cards]')
+      );
       const index = cards.findIndex((card) => card === document.activeElement);
       const next = cards[Math.max(0, Math.min(cards.length - 1, index + (key === 'j' ? 1 : -1)))];
       if (next === document.activeElement) {
