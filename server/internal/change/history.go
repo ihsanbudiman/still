@@ -15,13 +15,17 @@ type Transition struct {
 	Before                    *store.Issue
 	After                     store.Issue
 	LabelsBefore, LabelsAfter []string
+	// Recategorization replaces the source column in place before Record.
+	PreviousColumn *store.Column
 }
 
 type snapshot struct {
 	store.Issue
 	// sqlc maps jsonb to []byte. Preserve the actual document, not base64.
-	Body   json.RawMessage `json:"body,omitempty"`
-	Labels []string        `json:"labels,omitempty"`
+	Body           json.RawMessage `json:"body,omitempty"`
+	Labels         []string        `json:"labels,omitempty"`
+	ColumnName     string          `json:"column_name,omitempty"`
+	ColumnCategory string          `json:"column_category,omitempty"`
 }
 
 // Record is the single issue-change hook for history and, from M4, sprint
@@ -54,6 +58,13 @@ func (t *Tx) recordHistory(ctx context.Context, source, action string, changes [
 		events[j].Current = snapshot{Issue: c.After, Labels: c.LabelsAfter}
 		if c.Before != nil {
 			events[j].Previous = &snapshot{Issue: *c.Before, Labels: c.LabelsBefore}
+			if prior := c.PreviousColumn; prior != nil {
+				if prior.ProjectID != t.ProjectID || prior.ID != c.Before.ColumnID {
+					return errors.New("invalid history column")
+				}
+				events[j].Previous.ColumnName = prior.Name
+				events[j].Previous.ColumnCategory = prior.Category
+			}
 			if c.Before.BodyVersion != c.After.BodyVersion {
 				if len(c.Before.Body) == 0 {
 					return errors.New("missing previous document")
@@ -65,10 +76,14 @@ func (t *Tx) recordHistory(ctx context.Context, source, action string, changes [
 	tag, err := t.db.Exec(ctx, `INSERT INTO issue_history (workspace_id,project_id,issue_id,actor_id,source,action,
 		issue_key,title,before_state,after_state,created_at)
 		SELECT p.workspace_id,p.id,i.id,$2,$3,$4,p.key||'-'||i.number,i.title,
-			CASE WHEN e.previous ? 'body' THEN e.previous ELSE e.previous || jsonb_build_object('body',i.body) END,
-			e.current_state || jsonb_build_object('body',i.body),statement_timestamp()
+			jsonb_build_object('column_name',prior.name,'column_category',prior.category) ||
+				CASE WHEN e.previous ? 'body' THEN e.previous ELSE e.previous || jsonb_build_object('body',i.body) END,
+			e.current_state || jsonb_build_object('body',i.body,'column_name',col.name,'column_category',col.category),
+			statement_timestamp()
 		FROM jsonb_to_recordset($5::jsonb) e(previous jsonb,current_state jsonb)
 		JOIN issues i ON i.id=(e.current_state->>'id')::uuid AND i.body_version=(e.current_state->>'body_version')::bigint
+		JOIN columns col ON col.project_id=i.project_id AND col.id=(e.current_state->>'column_id')::uuid
+		LEFT JOIN columns prior ON prior.project_id=i.project_id AND prior.id=(e.previous->>'column_id')::uuid
 		JOIN projects p ON p.id=i.project_id WHERE p.id=$1`, t.ProjectID, t.Actor.UserID, source, action, events)
 	if err == nil && tag.RowsAffected() != int64(len(changes)) {
 		return errors.New("missing issue history row")

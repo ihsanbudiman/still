@@ -231,7 +231,8 @@ func (h handler) move(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	change.Write(w, r, h.pool, change.Mutation{
 		Input: &input, Status: http.StatusOK, Permission: "issue.write", CheckReplay: checkReplay, Resolve: resolveIssue(id),
-		Apply: func(ctx context.Context, tx *change.Tx) (any, error) { return move(ctx, tx, id, input) },
+		Nullable: []string{"lane.expected", "lane.value"},
+		Apply:    func(ctx context.Context, tx *change.Tx) (any, error) { return move(ctx, tx, id, input) },
 	})
 }
 
@@ -240,15 +241,28 @@ func move(ctx context.Context, tx *change.Tx, id string, in api.MoveIssueInput) 
 		(in.BeforeId != nil && (!change.ValidID(*in.BeforeId) || *in.BeforePositionVersion < 1)) {
 		return nil, change.Invalid("Provide the current card version and, if placing before a card, its ID and version.")
 	}
+	if err := checkMoveView(in); err != nil {
+		return nil, err
+	}
 	before, err := live(ctx, tx, id)
 	if err != nil {
 		return nil, err
 	}
 	draft := before
+	if in.Lane != nil {
+		if err := applyRowChange(ctx, tx, &draft, &before, *in.Lane); err != nil {
+			return nil, err
+		}
+	}
 	draft.ColumnID = in.ColumnId
 	events := []change.Transition{{Before: &before, After: draft}}
 	if err := save(ctx, tx, events, &in); err != nil {
 		return nil, err
+	}
+	if !sameID(before.ParentID, draft.ParentID) {
+		if err := checkTree(ctx, tx, []string{before.ID}); err != nil {
+			return nil, err
+		}
 	}
 	if err := tx.Record(ctx, "api", "move", events...); err != nil {
 		return nil, err
@@ -269,7 +283,7 @@ func checkPlacement(ctx context.Context, tx *change.Tx, before *store.Issue, in 
 		return nil, change.Conflict("stale_position", "This card changed. Refresh the board and try again.")
 	}
 	if in.BeforeId == nil {
-		return nil, nil
+		return nil, checkBoardMembership(ctx, tx, in, before.ID)
 	}
 	a, err := tx.Q.MoveAnchor(ctx, store.MoveAnchorParams{ProjectID: tx.ProjectID, ID: *in.BeforeId})
 	if err != nil {
@@ -278,6 +292,12 @@ func checkPlacement(ctx context.Context, tx *change.Tx, before *store.Issue, in 
 	if a.DeletedAt.Valid || !boardCard(a.Type) || a.ID == before.ID ||
 		!strings.EqualFold(a.ColumnID, in.ColumnId) || a.PositionVersion != *in.BeforePositionVersion {
 		return nil, change.Conflict("stale_anchor", "The destination changed. Refresh the board and try again.")
+	}
+	if in.Lane != nil && !sameID(laneID(&a, in.Lane.Field), in.Lane.Value) {
+		return nil, change.Conflict("stale_anchor", "The destination row changed. Refresh the board and try again.")
+	}
+	if err := checkBoardMembership(ctx, tx, in, before.ID, a.ID); err != nil {
+		return nil, err
 	}
 	return &a, nil
 }

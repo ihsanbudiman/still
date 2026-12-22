@@ -42,8 +42,12 @@ func (h handler) options(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		out := api.IssueOptions{Project: project, Columns: make([]api.Column, len(cols)), People: make([]api.Person, len(people))}
+		out.Boards, out.WorkflowVersion, err = boardDirectory(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
 		for j, c := range cols {
-			out.Columns[j] = api.Column{Id: c.ID, Name: c.Name, Category: api.ColumnCategory(c.Category), Color: c.Color, Position: int(c.Position)}
+			out.Columns[j] = boardColumn(c)
 		}
 		for j, u := range people {
 			out.People[j] = api.Person{Id: u.ID, Name: u.Name}

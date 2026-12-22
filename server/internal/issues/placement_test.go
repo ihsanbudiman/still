@@ -1,0 +1,181 @@
+package issues_test
+
+import (
+	"fmt"
+	"reflect"
+	"testing"
+
+	"still/internal/api"
+)
+
+func scopedView(t *testing.T, s *site, b api.Board, name string, scope fields) api.BoardSummary {
+	t.Helper()
+	return decode[api.BoardSummary](t, s.request(s.admin, "/projects/"+b.Project.Key+"/boards", "make-"+name, fields{"name": name, "kind": "flow", "scope": scope}), 201)
+}
+
+func viewCards(t *testing.T, s *site, id string) api.Board {
+	t.Helper()
+	return decode[api.Board](t, s.request(s.admin, "/boards/"+id+"/cards", "", nil), 200)
+}
+
+func rankedMove(i api.Issue, b api.Board, column int, anchor *api.Issue) fields {
+	m := fields{"boardId": b.Id, "expectedBoardVersion": b.Version, "columnId": b.Columns[column].Id, "expectedPositionVersion": i.PositionVersion}
+	if anchor != nil {
+		m["beforeId"] = anchor.Id
+		m["beforePositionVersion"] = anchor.PositionVersion
+	}
+	return m
+}
+
+func TestScopedViewMovements(t *testing.T) {
+	s := setup(t)
+	person := s.person(t, s.admin.workspace, "member")
+	other := s.person(t, "", "member")
+	b := s.project(t, "GR", person, api.Workspace)
+	foreign := s.project(t, "ZZ", s.admin, api.Private)
+	epic := s.child(t, b, api.Epic, nil, "Epic")
+	source := s.child(t, b, api.Story, &epic, "Source")
+	anchor := s.card(t, b, "Destination", 1)
+	target := s.card(t, b, "Other", 1)
+	task := s.child(t, b, api.Task, nil, "Task")
+	s.child(t, b, api.Subtask, &task, "Subtask")
+	tag := decode[api.Label](t, s.request(s.admin, "/projects/GR/labels", "label", fields{"name": "Pilot"}), 201)
+	for j, i := range []api.Issue{source, anchor} {
+		expect(t, s.send(s.admin, "PATCH", issuePath(i), fmt.Sprint("add-", j), fields{"addLabelIds": []string{tag.Id}}), 200)
+	}
+
+	named := scopedView(t, s, b, "Pilot", fields{"kind": "label", "labelId": tag.Id})
+	var epicBoard api.Board
+	for _, tc := range []struct {
+		name  string
+		scope fields
+		want  []string
+	}{
+		{"All", fields{"kind": "all"}, []string{source.Id, anchor.Id, target.Id, task.Id}},
+		{"Stories", fields{"kind": "type", "type": "story"}, []string{source.Id}},
+		{"Mine", fields{"kind": "assignee", "assigneeId": s.admin.id}, []string{source.Id, task.Id}},
+		{"Epic", fields{"kind": "epic", "epicId": epic.Id}, []string{source.Id}},
+	} {
+		view := scopedView(t, s, b, tc.name, tc.scope)
+		got := viewCards(t, s, view.Id)
+		var ids []string
+		for _, i := range got.Cards {
+			ids = append(ids, i.Id)
+		}
+		if got.IsDefault || got.Project.Id != b.Project.Id || !got.ScopeAvailable || got.Version != 1 || got.WorkflowVersion != 1 || !reflect.DeepEqual(ids, tc.want) {
+			t.Fatalf("%s scope produced %v", tc.name, ids)
+		}
+		if tc.name == "Epic" {
+			epicBoard = got
+		}
+	}
+	if epicBoard.ScopeEpic == nil || epicBoard.ScopeEpic.Id != epic.Id || epicBoard.ScopeEpic.Title != epic.Title {
+		t.Fatal("missing epic defaults")
+	}
+	current := viewCards(t, s, named.Id)
+	if len(current.Cards) != 2 || current.Cards[0].Id != source.Id || current.Cards[1].Id != anchor.Id {
+		t.Fatal("wrong label scope")
+	}
+	options := decode[api.IssueOptions](t, s.request(s.admin, "/projects/GR/issue-options", "", nil), 200)
+	if len(options.Boards) != 6 || !options.Boards[0].IsDefault || options.Boards[0].Id != b.Id || options.MyWorkCount != 2 {
+		t.Fatal("directory or project-wide My work count incorrect")
+	}
+	rev := current.Project.Revision
+	checkUnchanged := func() {
+		t.Helper()
+		got := viewCards(t, s, named.Id)
+		if got.Project.Revision != rev || !reflect.DeepEqual(got.Cards, current.Cards) {
+			t.Fatal("failed placement changed project state")
+		}
+		var count int
+		if err := s.db.QueryRow(t.Context(), "SELECT count(*) FROM issue_history WHERE issue_id=$1 AND action='move'", source.Id).Scan(&count); err != nil || count != 0 {
+			t.Fatal("failed movement left history")
+		}
+	}
+	request := func(m fields) response { return s.request(person, movePath(source), "same-key", m) }
+	for _, tc := range []struct {
+		changes fields
+		code    int
+	}{
+		{fields{"expectedBoardVersion": 2}, 409},
+		{fields{"boardId": foreign.Id}, 404},
+		{fields{"beforeId": target.Id}, 409},
+		{fields{"lane": fields{"field": "assigneeId", "value": nil}}, 400},
+		{fields{"lane": fields{"field": "assigneeId", "expected": s.admin.id}}, 400},
+		{fields{"lane": fields{"field": "assigneeId", "expected": nil, "value": nil}}, 409},
+		{fields{"lane": fields{"field": "assigneeId", "expected": s.admin.id, "value": other.id}}, 404},
+		{fields{"lane": fields{"field": "assigneeId", "expected": s.admin.id, "value": person.id}}, 409},
+		{fields{"lane": fields{"field": "parentId", "expected": epic.Id, "value": task.Id}, "beforeId": nil}, 400},
+	} {
+		m := rankedMove(source, current, 1, &anchor)
+		for k, v := range tc.changes {
+			m[k] = v
+		}
+		expect(t, request(m), tc.code)
+	}
+	invalid := rankedMove(source, current, 3, nil)
+	invalid["lane"] = fields{"field": "parentId", "expected": epic.Id, "value": task.Id}
+	expect(t, request(invalid), 400)
+	checkUnchanged()
+
+	ok := rankedMove(source, current, 1, &anchor)
+	ok["lane"] = fields{"field": "assigneeId", "expected": s.admin.id, "value": nil}
+	result := request(ok)
+	moved := decode[api.Issue](t, result, 200)
+	if result != request(ok) || moved.Assignee != nil || moved.ColumnId != anchor.ColumnId || moved.PositionVersion != 2 || moved.Parent == nil || moved.Parent.Id != epic.Id {
+		t.Fatal("assignee, placement or retry diverged")
+	}
+	cards := viewCards(t, s, named.Id)
+	if cards.Project.Revision != rev+1 || cards.Cards[0].Id != source.Id || cards.Cards[1].Id != anchor.Id {
+		t.Fatal("unconfirmed order or revision")
+	}
+	opt := decode[api.IssueOptions](t, s.request(s.admin, "/projects/GR/issue-options", "", nil), 200)
+	if opt.MyWorkCount != 1 {
+		t.Fatal("project count stale after change")
+	}
+	m := rankedMove(moved, epicBoard, 3, nil)
+	m["lane"] = fields{"field": "parentId", "expected": epic.Id, "value": nil}
+	final := decode[api.Issue](t, s.request(person, movePath(moved), "leave", m), 200)
+	if final.Parent != nil || final.DoneAt == nil || len(viewCards(t, s, epicBoard.Id).Cards) != 0 || len(viewCards(t, s, b.Id).Cards) != 4 {
+		t.Fatal("a card leaving its epic did not move atomically")
+	}
+	history := decode[api.HistoryPage](t, s.request(person, issuePath(source)+"/history", "", nil), 200)
+	if history.Total != 4 || history.Items[0].Action != "move" || history.Items[1].Action != "move" {
+		t.Fatalf("unexpected transition count: %d", history.Total)
+	}
+}
+
+func TestScopedPlacementAnchorLeavesView(t *testing.T) {
+	s := setup(t)
+	b := s.project(t, "EV", s.admin, api.Workspace)
+	epic := s.child(t, b, api.Epic, nil, "Group")
+	card := s.child(t, b, api.Task, &epic, "One")
+	anchor := s.child(t, b, api.Task, &epic, "Two")
+	named := scopedView(t, s, b, "Group", fields{"kind": "epic", "epicId": epic.Id})
+	view := viewCards(t, s, named.Id)
+	m := rankedMove(card, view, 0, &anchor)
+	changed := decode[api.Issue](t, s.send(s.admin, "PATCH", issuePath(anchor), "leave", edit(patch("parentId", epic.Id, nil))), 200)
+	if changed.PositionVersion != anchor.PositionVersion {
+		t.Fatal("test requires unchanged rank")
+	}
+	expect(t, s.request(s.admin, movePath(card), "stale", m), 409)
+	outside := rankedMove(changed, view, 1, nil)
+	expect(t, s.request(s.admin, movePath(anchor), "outside", outside), 409)
+	noBoard := rankedMove(card, b, 0, &changed)
+	noBoard["lane"] = fields{"field": "parentId", "expected": epic.Id, "value": epic.Id}
+	expect(t, s.request(s.admin, movePath(card), "row", noBoard), 409)
+	delete(noBoard, "boardId")
+	delete(noBoard, "expectedBoardVersion")
+	expect(t, s.request(s.admin, movePath(card), "no-board", noBoard), 400)
+
+	removed := decode[api.BatchResult](t, s.send(s.admin, "DELETE", issuePath(epic), "delete", fields{}), 200)
+	empty := viewCards(t, s, named.Id)
+	if empty.ScopeAvailable || len(empty.Cards) != 0 || empty.ScopeEpic != nil || empty.ScopeLabel != nil {
+		t.Fatal("unavailable scope exposed data")
+	}
+	expect(t, s.request(s.admin, "/delete-batches/"+*removed.BatchId+"/restore", "restore", fields{}), 200)
+	restored := viewCards(t, s, named.Id)
+	if !restored.ScopeAvailable || len(restored.Cards) != 1 || restored.Cards[0].Id != card.Id {
+		t.Fatal("restored board mismatch")
+	}
+}

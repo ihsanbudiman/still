@@ -21,6 +21,7 @@ type handler struct{ pool *pgxpool.Pool }
 func Register(mux *http.ServeMux, pool *pgxpool.Pool) {
 	h := handler{pool}
 	h.registerDiscovery(mux)
+	h.registerBoards(mux)
 	mux.HandleFunc("GET /api/v1/boards/{id}/cards", auth.Require(pool, h.board))
 	mux.HandleFunc("GET /api/v1/projects/{key}/issues", auth.Require(pool, h.read))
 	mux.HandleFunc("GET /api/v1/projects/{key}/issues/{number}", auth.Require(pool, h.read))
@@ -61,7 +62,7 @@ func (h handler) read(w http.ResponseWriter, r *http.Request) {
 type issueSelection struct {
 	number int64 // only detail reads include the document
 	ids    []string
-	board  bool
+	board  *api.BoardSummary
 }
 
 func summaries(ctx context.Context, tx *change.Tx, projectID string, ids []string) ([]api.Issue, error) {
@@ -113,8 +114,8 @@ func projectIssues(ctx context.Context, tx *change.Tx, projectID string, selecti
 	case selection.number != 0:
 		where, body = " AND i.number=@number", "i.body"
 		args["number"] = selection.number
-	case selection.board:
-		where = " AND i.type IN ('story','task','bug')"
+	case selection.board != nil:
+		where = boardSelection(*selection.board, args)
 	case selection.ids != nil:
 		where = " AND i.id=ANY(@ids::text[]::uuid[])"
 		args["ids"] = selection.ids
@@ -192,7 +193,11 @@ func (h handler) board(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		cards, err := projectIssues(ctx, tx, project.Id, issueSelection{board: true})
+		view, workflow, err := lookupBoardView(ctx, tx, project.Id, b.ID)
+		if err != nil {
+			return nil, err
+		}
+		cards, err := projectIssues(ctx, tx, project.Id, issueSelection{board: &view})
 		if err != nil {
 			return nil, err
 		}
@@ -205,13 +210,13 @@ func (h handler) board(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		out := api.Board{
-			Id: b.ID, Kind: api.BoardKind(b.Kind), Name: b.Name, Project: project, Cards: cards,
+			Id: view.Id, Kind: view.Kind, Name: view.Name, Project: project, Cards: cards,
+			IsDefault: view.IsDefault, Version: view.Version, Scope: view.Scope, ScopeLabel: view.ScopeLabel,
+			ScopeAvailable: view.ScopeAvailable, ScopeEpic: view.ScopeEpic, WorkflowVersion: workflow,
 			Columns: make([]api.Column, len(columns)), People: make([]api.Person, len(people)),
 		}
 		for j, c := range columns {
-			out.Columns[j] = api.Column{
-				Id: c.ID, Name: c.Name, Category: api.ColumnCategory(c.Category), Color: c.Color, Position: int(c.Position),
-			}
+			out.Columns[j] = boardColumn(c)
 		}
 		for j, u := range people {
 			out.People[j] = api.Person{Id: u.ID, Name: u.Name}

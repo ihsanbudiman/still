@@ -55,7 +55,8 @@ func (h handler) timeline(w http.ResponseWriter, r *http.Request, read func(cont
 const historyProjection = `SELECT c.id,u.id,u.name,c.created_at,c.source,c.action,
 	(SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
 		'Title',s->>'title','Type',s->>'type','Priority',s->>'priority',
-		'Status',col.name,'Assignee',a.name,'Reporter',r.name,'Release',rel.name,
+		'Status',coalesce(s->>'column_name',col.name),'StatusID',s->>'column_id',
+		'Category',coalesce(s->>'column_category',col.category),'Assignee',a.name,'Reporter',r.name,'Release',rel.name,
 		'AssigneeID',a.id::text,'ReporterID',r.id::text,
 		'Parent',p.key||'-'||par.number,'Start date',s->>'start_date','Due date',s->>'due_date',
 		'Points',s->>'points','Flagged',CASE s->>'flagged' WHEN 'true' THEN 'Yes' WHEN 'false' THEN 'No' END,
@@ -66,7 +67,7 @@ const historyProjection = `SELECT c.id,u.id,u.name,c.created_at,c.source,c.actio
 		'Description','Version '||(s->>'body_version')
 	)) ORDER BY ord)
 	FROM (VALUES (1,c.before_state),(2,c.after_state)) states(ord,s)
-	LEFT JOIN columns col ON col.project_id=c.project_id AND col.id=(s->>'column_id')::uuid
+	LEFT JOIN legacy_statuses col ON col.project_id=c.project_id AND col.column_id=(s->>'column_id')::uuid
 	LEFT JOIN users a ON a.id=(s->>'assignee_id')::uuid
 	LEFT JOIN users r ON r.id=(s->>'reporter_id')::uuid
 	LEFT JOIN releases rel ON rel.project_id=c.project_id AND rel.id=(s->>'release_id')::uuid
@@ -93,14 +94,14 @@ func (h handler) history(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return entry, err
 			}
-			fields := []string{"Title", "Type", "Priority", "Status", "Assignee", "Reporter", "Parent", "Start date", "Due date", "Points", "Release", "Flagged", "Labels", "Description"}
+			fields := []string{"Title", "Type", "Priority", "Status", "Category", "Assignee", "Reporter", "Parent", "Start date", "Due date", "Points", "Release", "Flagged", "Labels", "Description"}
 			if entry.Action == "create" || entry.Action == "duplicate" {
 				fields = fields[:1]
 			}
 			for _, field := range fields {
 				before, after := states[0][field], states[1][field]
-				// A move between namesakes is still an assignment change.
-				if before != nil && after != nil && *before == *after && (field == "Assignee" || field == "Reporter") {
+				// Do not hide identity changes between namesakes.
+				if before != nil && after != nil && *before == *after && (field == "Assignee" || field == "Reporter" || field == "Status") {
 					from, to := states[0][field+"ID"], states[1][field+"ID"]
 					if from != nil && to != nil && *from != *to {
 						n := 8
