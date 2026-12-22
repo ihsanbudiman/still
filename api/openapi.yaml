@@ -1,0 +1,85 @@
+openapi: 3.0.3
+info:
+  title: Still
+  version: 1.0.0
+paths:
+  /api/v1/version:
+    get:
+      operationId: getVersion
+      summary: Public build metadata
+      responses:
+        '200':
+          description: Running server version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Version'
+        default:
+          $ref: '#/components/responses/Error'
+  /healthz:
+    get:
+      operationId: getHealth
+      summary: Process liveness
+      responses:
+        '200':
+          $ref: '#/components/responses/Healthy'
+  /readyz:
+    get:
+      operationId: getReadiness
+      summary: PostgreSQL availability and migration compatibility
+      responses:
+        '200':
+          $ref: '#/components/responses/Healthy'
+        '503':
+          $ref: '#/components/responses/Error'
+components:
+  responses:
+    Healthy:
+      description: Check passed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Health'
+    Error:
+      description: Request failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/APIError'
+  schemas:
+    Version:
+      type: object
+      required: [name, version, apiVersion]
+      properties:
+        name:
+          type: string
+          example: Still
+        version:
+          type: string
+          description: Application build version, or dev for an unversioned build
+          example: dev
+        apiVersion:
+          type: string
+          example: v1
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          example: ok
+    APIError:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        fields:
+          type: object
+          additionalProperties:
+            type: string
+        current:
+          type: object
+          additionalProperties: true

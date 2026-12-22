@@ -1,0 +1,142 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"still/db"
+	"still/internal/httpserver"
+)
+
+// Override for release builds with -ldflags="-X main.version=...".
+var version = "dev"
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, os.Args[1:]); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(ctx context.Context, args []string) error {
+	addr := cmp.Or(os.Getenv("HTTP_ADDR"), ":8080")
+	if len(args) == 1 && args[0] == "healthcheck" {
+		return healthcheck(ctx, addr)
+	}
+	serve := len(args) == 1 && args[0] == "serve"
+	migrate := len(args) > 0 && args[0] == "migrate" && (len(args) == 1 || len(args) == 2 && args[1] == "up")
+	if !serve && !migrate {
+		return errors.New("usage: still serve | migrate [up] | healthcheck")
+	}
+
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		return errors.New("DATABASE_URL is required")
+	}
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		// A parse error can contain the original connection string.
+		return errors.New("invalid DATABASE_URL")
+	}
+	defer pool.Close()
+	schema, err := db.NewSchema(pool)
+	if err != nil {
+		return fmt.Errorf("load embedded migrations: %w", err)
+	}
+	defer schema.Close()
+
+	if migrate {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+		if err := schema.Up(ctx); err != nil {
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) {
+				return fmt.Errorf("migration failed (SQLSTATE %s)", pgErr.Code)
+			}
+			return errors.New("migration failed: check database connectivity and schema compatibility")
+		}
+		log.Print("database schema is up to date")
+		return nil
+	}
+
+	web, err := os.OpenRoot(cmp.Or(os.Getenv("WEB_DIR"), "/app/web"))
+	if err != nil {
+		return fmt.Errorf("open WEB_DIR: %w", err)
+	}
+	defer web.Close()
+	handler, err := httpserver.New(web, version, schema.Ready)
+	if err != nil {
+		return fmt.Errorf("load web build: %w", err)
+	}
+	return listen(ctx, addr, handler)
+}
+
+func listen(ctx context.Context, addr string, handler http.Handler) error {
+	server := &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       90 * time.Second,
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- server.ListenAndServe()
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdown); err != nil {
+			server.Close()
+			return err
+		}
+		return nil
+	}
+}
+
+// Probe only this container. Do not follow redirects to another host.
+func healthcheck(ctx context.Context, addr string) error {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	loopback := "127.0.0.1"
+	if ip := net.ParseIP(host); ip != nil && ip.To4() == nil {
+		loopback = "::1"
+	}
+	url := "http://" + net.JoinHostPort(loopback, port) + "/readyz"
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	client := &http.Client{
+		Timeout:       3 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("readiness check: %s", response.Status)
+	}
+	return nil
+}
