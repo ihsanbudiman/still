@@ -1,4 +1,5 @@
 import { createContext } from 'svelte';
+import type { Deletions } from './deletions.svelte';
 import type { ProjectMoves } from '$lib/features/board/move-state.svelte';
 import type { Me, Project } from '$lib/api/client';
 
@@ -7,6 +8,7 @@ export const [useSession, provideSession] = createContext<{
   readonly scope: readonly string[];
   readonly signingOut: boolean;
   movesFor: (projectId: string) => ProjectMoves;
+  deletionsFor: (projectId: string) => Deletions;
   signOut: () => Promise<void>;
   signedIn: (me: Me) => void;
 }>();

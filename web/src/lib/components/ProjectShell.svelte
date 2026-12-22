@@ -10,6 +10,8 @@
   import ProjectTabs from './ProjectTabs.svelte';
   import CommandPalette from './CommandPalette.svelte';
   import Shortcuts from './Shortcuts.svelte';
+  import IssueList from '$lib/features/list/IssueList.svelte';
+  import UndoDeletion from './UndoDeletion.svelte';
   import Board from '$lib/features/board/Board.svelte';
   import BoardFilters from '$lib/features/board/BoardFilters.svelte';
   import CreateIssue from '$lib/features/board/CreateIssue.svelte';
@@ -25,6 +27,9 @@
   import {
     ApiError,
     moveIssue,
+    type BatchResult,
+    type IssueOptions,
+    type IssueRef,
     type Board as BoardData,
     type Project,
     type Column,
@@ -39,6 +44,8 @@
   let {
     view,
     board,
+    boardReady,
+    options,
     projects,
     directIssue,
     newProject,
@@ -48,6 +55,8 @@
   }: {
     view: View;
     board: BoardData;
+    boardReady: boolean;
+    options: IssueOptions;
     projects: Project[];
     directIssue?: string;
     newProject?: () => void;
@@ -73,6 +82,7 @@
   let input = $state<HTMLInputElement>();
   let overlay = $state<'search' | 'create' | 'shortcuts'>();
   let initial = $state<Column>();
+  let parent = $state.raw<IssueRef>();
   let createdKey = $state<string>();
   let active = true;
   onDestroy(() => {
@@ -93,17 +103,22 @@
 
   // Workspace keys this subtree by project ID. Capture the same state even
   // for callbacks that finish after the user navigates to another route.
+  const deletions = untrack(() => session.deletionsFor(board.project.id));
   const moves = untrack(() => session.movesFor(board.project.id));
-  const onMove = untrack(() => ({ confirmed, refresh }));
+  const origin = untrack(() => ({ confirmed, refresh }));
   const display = $derived(moves.optimistic ? projectMove(board, moves.optimistic) : board);
-  const count = $derived(filterIssues(display, mine, userId).length);
+  const count = $derived(
+    view === 'board' && boardReady
+      ? filterIssues(display, mine, userId).length
+      : options.myWorkCount
+  );
   const moving = createMutation(() => ({
     mutationFn: ({ request, retryKey }: Attempt) => moveIssue(request.id, request.input, retryKey),
-    onSuccess: (result, attempt) => onMove.confirmed(result, attempt.request),
+    onSuccess: (result, attempt) => origin.confirmed(result, attempt.request),
     onError: (error, attempt) => moves.reject(attempt, error),
     onSettled: async (_result, _error, attempt) => {
       try {
-        await onMove.refresh();
+        await origin.refresh();
       } finally {
         moves.settle(attempt);
       }
@@ -130,6 +145,10 @@
     const url = new URL(page.url);
     createdKey = undefined;
     if (key) {
+      if (directIssue || !key.startsWith(projectKey + '-')) {
+        void goto('/issue/' + encodeURIComponent(key));
+        return;
+      }
       if (url.pathname === '/') {
         // Pin both history entries to this project. After a reload we can
         // still match the filtered board below the panel and close via Back.
@@ -137,7 +156,14 @@
         replaceState(url, page.state);
       }
       url.searchParams.set('issue', key);
-      pushState(url, { ...page.state, issuePanelKey: key });
+      // Child/parent navigation stays one panel above the filtered view.
+      if (issueKey)
+        replaceState(url, {
+          ...page.state,
+          issuePanelKey: key,
+          issuePanelBack: page.state.issuePanelBack ?? false
+        });
+      else pushState(url, { ...page.state, issuePanelKey: key, issuePanelBack: true });
       return;
     }
     if (directIssue) {
@@ -147,23 +173,41 @@
       return;
     }
     url.searchParams.delete('issue');
-    if (page.state.issuePanelKey || previousPageMatches(url)) {
+    if (page.state.issuePanelBack || previousPageMatches(url)) {
       history.back();
       return;
     }
     void goto(url, { keepFocus: true, noScroll: true, replaceState: true });
   }
 
-  function create(column: Column = board.columns[0]) {
+  function createRelated(issue?: IssueRef) {
+    create(board.columns.find((c) => c.category !== 'done') ?? board.columns[0], issue);
+  }
+
+  function create(
+    column: Column = board.columns.find((c) => c.category !== 'done') ?? board.columns[0],
+    related?: IssueRef
+  ) {
     if (!canWrite) return;
+    parent = related;
     initial = column;
     overlay = 'create';
   }
 
-  async function created(issue: Issue) {
-    await refresh();
-    if (!active) return;
+  function deleted(result: BatchResult) {
+    deletions.add(result);
+    if (active && issueKey) openIssue();
+    void origin.refresh();
+  }
+
+  async function created(issue: Issue, another = false) {
+    await origin.refresh();
+    if (!active || another) return;
     overlay = undefined;
+    if (issueKey) {
+      openIssue(issue.key);
+      return;
+    }
     if (
       view !== 'board' ||
       !filterIssues(board, filters, userId).some((card) => card.id === issue.id)
@@ -193,13 +237,14 @@
     if (event.altKey || event.ctrlKey || event.metaKey || (drawer && mobile.current)) return;
     if (
       event.target instanceof HTMLElement &&
-      event.target.matches('input,textarea,select,[contenteditable="true"]')
+      (event.target.isContentEditable ||
+        event.target.closest('input,textarea,select,[role="combobox"]'))
     )
       return;
 
     if (key === 'c' && canWrite) create();
     else if (key === '?') overlay = 'shortcuts';
-    else if (key === '/' && input) input.focus();
+    else if (view === 'board' && key === '/' && input) input.focus();
     else if (view === 'board' && (key === 'j' || key === 'k')) {
       const cards = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-issue-key]'));
       const index = cards.findIndex((card) => card === document.activeElement);
@@ -214,7 +259,9 @@
   }
 </script>
 
-<svelte:head><title>{current.name} · {board.project.name} · Still</title></svelte:head>
+<svelte:head>
+  <title>{directIssue ?? current.name} · {board.project.name} · Still</title>
+</svelte:head>
 <svelte:window onkeydown={keyboard} />
 
 {#snippet moveAlert(failed: MoveFailure)}
@@ -254,6 +301,31 @@
   />
 {/snippet}
 
+{#snippet details()}
+  {#if issueKey}
+    {#key issueKey}
+      <IssuePanel
+        {issueKey}
+        {options}
+        {refresh}
+        {openIssue}
+        {deleted}
+        createIssue={canWrite ? createRelated : undefined}
+        board={display}
+        direct={!!directIssue}
+        close={() => openIssue()}
+        move={canWrite && boardReady ? move : undefined}
+        pending={!!moves.pending}
+        {refreshWarning}
+        moveAlert={panelFailed ? panelAlert : undefined}
+        dismiss={() => {
+          if (panelFailed) moves.dismiss(panelFailed.request.id);
+        }}
+      />
+    {/key}
+  {/if}
+{/snippet}
+
 <div class="shell">
   {#if !mobile.current && !collapsed}
     {@render sidebar()}
@@ -270,82 +342,100 @@
   {/if}
 
   <main class={{ collapsed }}>
-    <ProjectHeader
-      project={board.project}
-      title={view === 'board' ? board.name : current.name}
-      {expanded}
-      toggle={() => {
-        if (mobile.current) drawer = !drawer;
-        else collapsed = !collapsed;
-      }}
-      create={canWrite ? () => create() : undefined}
-    />
-    <div class="toolbar">
-      <ProjectTabs {view} {projectKey} />
-      {#if view === 'board'}
-        <BoardFilters
-          people={board.people}
-          {userId}
-          {filters}
-          {update}
-          bind:showAssignee
-          bind:input
-        />
-      {/if}
-    </div>
-    {#if !issueKey}{@render refreshWarning?.()}{/if}
-    <div
-      role="tabpanel"
-      aria-labelledby={'tab-' + view}
-      id="project-view"
-      class="flex flex-1 min-h-0 flex-col overflow-hidden"
-    >
-      {#if view === 'board'}
-        {#if !issueKey}
-          {#if moves.failures.length}
-            <div class="max-h-36 shrink-0 overflow-y-auto px-3 py-2 border-b">
-              {#each moves.failures as failed (failed.request.id)}
-                {@render moveAlert(failed)}
-              {/each}
-            </div>
-          {/if}
-          {#if moves.pending}
-            <p role="status" class="sr-only">Moving issue…</p>
-          {:else if createdKey}
-            <div role="status" class="flex items-center gap-2 px-3 py-2 border-b">
-              Created {createdKey}. <Button variant="outline" onclick={() => openIssue(createdKey)}>
-                Open issue
-              </Button>
-              <Button variant="ghost" onclick={() => (createdKey = undefined)}>Dismiss</Button>
-            </div>
-          {/if}
+    {#if directIssue}
+      {@render details()}
+    {:else}
+      <ProjectHeader
+        project={board.project}
+        title={view === 'board' ? board.name : current.name}
+        {expanded}
+        toggle={() => {
+          if (mobile.current) drawer = !drawer;
+          else collapsed = !collapsed;
+        }}
+        create={canWrite ? () => create() : undefined}
+      />
+      <div class="toolbar">
+        <ProjectTabs {view} {projectKey} />
+        {#if view === 'board'}
+          <BoardFilters
+            people={board.people}
+            {userId}
+            {filters}
+            {update}
+            bind:showAssignee
+            bind:input
+          />
         {/if}
-        <Board
-          board={display}
-          {userId}
-          {filters}
-          {update}
-          {showAssignee}
-          create={canWrite ? create : undefined}
-          open={openIssue}
-          move={canWrite ? move : undefined}
-          pending={!!moves.pending}
-        />
-      {:else}
-        <section class="grid justify-items-center gap-1 px-5 py-[72px] text-center overflow-auto">
-          <span
-            class="grid place-items-center mb-2.5 size-11 rounded-xl shadow-raised text-muted-foreground"
-          >
-            <current.icon />
-          </span>
-          <h2 class="text-sm font-semibold">{current.name}</h2>
-          <p class="text-muted-foreground">This view isn’t available yet.</p>
-          <Button class="mt-3.5" variant="outline" href={viewPath(projectKey, 'board')}>
-            Back to Board
-          </Button>
-        </section>
+      </div>
+      {#if !issueKey}
+        {@render refreshWarning?.()}
+        {#if canWrite}<UndoDeletion notices={deletions} {refresh} />{/if}
       {/if}
-    </div>
+      <div
+        role="tabpanel"
+        aria-labelledby={'tab-' + view}
+        id="project-view"
+        class="flex flex-1 min-h-0 flex-col overflow-hidden"
+      >
+        {#if view === 'board'}
+          {#if !issueKey}
+            {#if moves.failures.length}
+              <div class="max-h-36 shrink-0 overflow-y-auto px-3 py-2 border-b">
+                {#each moves.failures as failed (failed.request.id)}
+                  {@render moveAlert(failed)}
+                {/each}
+              </div>
+            {/if}
+            {#if moves.pending}
+              <p role="status" class="sr-only">Moving issue…</p>
+            {:else if createdKey}
+              <div role="status" class="flex items-center gap-2 px-3 py-2 border-b">
+                Created {createdKey}. <Button
+                  variant="outline"
+                  onclick={() => openIssue(createdKey)}
+                >
+                  Open issue
+                </Button>
+                <Button variant="ghost" onclick={() => (createdKey = undefined)}>Dismiss</Button>
+              </div>
+            {/if}
+          {/if}
+          <Board
+            board={display}
+            {userId}
+            {filters}
+            {update}
+            {showAssignee}
+            create={canWrite ? create : undefined}
+            open={openIssue}
+            move={canWrite ? move : undefined}
+            pending={!!moves.pending}
+          />
+        {:else if view === 'issues'}
+          <IssueList
+            {options}
+            {openIssue}
+            createIssue={canWrite ? createRelated : undefined}
+            {refresh}
+            {deleted}
+          />
+        {:else}
+          <section class="grid justify-items-center gap-1 px-5 py-[72px] text-center overflow-auto">
+            <span
+              class="grid place-items-center mb-2.5 size-11 rounded-xl shadow-raised text-muted-foreground"
+            >
+              <current.icon />
+            </span>
+            <h2 class="text-sm font-semibold">{current.name}</h2>
+            <p class="text-muted-foreground">This view isn’t available yet.</p>
+            <Button class="mt-3.5" variant="outline" href={viewPath(projectKey, 'board')}>
+              Back to Board
+            </Button>
+          </section>
+        {/if}
+      </div>
+    {/if}
   </main>
 </div>
 
@@ -366,28 +456,12 @@
       shortcuts={() => (overlay = 'shortcuts')}
     />
   {:else if overlay === 'create'}
-    {#if initial && canWrite}<CreateIssue {initial} {board} {created} />{/if}
+    {#if initial && canWrite}<CreateIssue {initial} {board} {options} {parent} {created} />{/if}
   {:else if overlay === 'shortcuts'}
     <Shortcuts {canWrite} />
   {/if}
 </Dialog.Root>
-{#if issueKey}
-  {#key issueKey}
-    <IssuePanel
-      {issueKey}
-      board={display}
-      direct={!!directIssue}
-      close={() => openIssue()}
-      move={canWrite ? move : undefined}
-      pending={!!moves.pending}
-      {refreshWarning}
-      moveAlert={panelFailed ? panelAlert : undefined}
-      dismiss={() => {
-        if (panelFailed) moves.dismiss(panelFailed.request.id);
-      }}
-    />
-  {/key}
-{/if}
+{#if !directIssue}{@render details()}{/if}
 
 <style>
   .shell {

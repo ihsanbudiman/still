@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { page } from '$app/state';
   import { untrack } from 'svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { getBoard, type Board, type Issue, type Project } from '$lib/api/client';
+  import { getBoard, getIssueOptions, type Board, type Issue, type Project } from '$lib/api/client';
   import { confirmMove, type Move } from '$lib/features/board/move';
   import type { View } from '$lib/state/navigation';
   import { failure, retryable } from '$lib/state/requests';
@@ -31,12 +32,34 @@
   const scope = [...session.scope];
   const queryKey = [...scope, 'board', defaultBoardId];
   const issuePrefix = [...scope, 'issue', projectId];
+  const optionsKey = [...scope, 'issueOptions', projectId];
+  // Neither query may miss a transition while the other is still loading.
+  // The shell can short-circuit before reading the second observer's data.
+  const options = createQuery(() => ({
+    notifyOnChangeProps: 'all',
+    queryKey: optionsKey,
+    queryFn: ({ signal }) => getIssueOptions(projectKey, signal)
+  }));
+  const needsBoard = $derived(
+    view === 'board' ||
+      !!directIssue ||
+      !!page.state.issuePanelKey ||
+      page.url.searchParams.has('issue')
+  );
   const query = createQuery(() => ({
+    notifyOnChangeProps: 'all',
     queryKey,
+    enabled: needsBoard,
     queryFn: ({ signal }) => getBoard(defaultBoardId, signal)
   }));
+  const board = $derived.by((): Board | undefined => {
+    if (needsBoard && query.data) return query.data;
+    if (view === 'board' || !options.data) return;
+    const { project, columns, people } = options.data;
+    return { id: defaultBoardId, name: 'Board', kind: 'flow', project, columns, people, cards: [] };
+  });
   $effect(() => {
-    if (query.isSuccess && project.id === projectId) remember(scope, project);
+    if (options.isSuccess && project?.id === projectId) remember(scope, project);
   });
   async function confirmed(result: Issue, request: Move) {
     if (
@@ -57,9 +80,22 @@
     );
     const card = updated?.cards.find((item) => item.id === result.id);
     if (card) {
-      client.setQueryData<Issue>(issueKey, (cached) =>
-        cached?.id === card.id && cached.positionVersion >= card.positionVersion ? cached : card
-      );
+      client.setQueryData<Issue>(issueKey, (cached) => {
+        if (!cached || cached.id !== card.id) return card.body ? card : undefined;
+        if (cached.positionVersion >= card.positionVersion) return cached;
+        // A movement response can be a replay. Preserve independent field
+        // edits already known to the detail cache, including unsaved drafts.
+        return {
+          ...cached,
+          columnId: card.columnId,
+          doneAt: card.doneAt,
+          positionVersion: card.positionVersion,
+          updatedAt:
+            Date.parse(card.updatedAt) > Date.parse(cached.updatedAt)
+              ? card.updatedAt
+              : cached.updatedAt
+        };
+      });
     }
   }
 
@@ -67,27 +103,47 @@
     await Promise.all([
       client.invalidateQueries({ queryKey }),
       client.invalidateQueries({ queryKey: issuePrefix }),
+      client.invalidateQueries({ queryKey: optionsKey }),
+      ...['issueView', 'comments', 'history'].map((kind) =>
+        client.invalidateQueries({ queryKey: [...scope, kind, projectId] })
+      ),
+      client.invalidateQueries({ queryKey: [...scope, 'search'] }),
       client.invalidateQueries({ queryKey: [...scope, 'projects'] })
     ]);
   }
+
+  const blockingError = $derived(
+    options.isError && (!options.data || !retryable(options.error))
+      ? options.error
+      : needsBoard && query.isError && (!query.data || !retryable(query.error))
+        ? query.error
+        : undefined
+  );
 </script>
 
-{#if query.isError && (!query.data || !retryable(query.error))}
-  <Notice message={failure(query.error)} retry={refresh} home signOut={session.signOut} />
-{:else if query.data}
+{#if blockingError}
+  <Notice message={failure(blockingError)} retry={refresh} home signOut={session.signOut} />
+{:else if options.data && board}
   {#snippet warning()}
-    <RefreshWarning inline resource="the board" busy={query.isFetching} retry={refresh} />
+    <RefreshWarning
+      inline
+      resource={query.isError && needsBoard ? 'the board' : 'project details'}
+      busy={query.isFetching || options.isFetching}
+      retry={refresh}
+    />
   {/snippet}
   <ProjectShell
     {view}
     {projects}
     {directIssue}
     {newProject}
-    board={query.data}
+    {board}
+    options={options.data}
+    boardReady={needsBoard && !!query.data}
     {confirmed}
     {refresh}
-    refreshWarning={query.isError ? warning : undefined}
+    refreshWarning={(needsBoard && query.isError) || options.isError ? warning : undefined}
   />
 {:else}
-  <Notice message="Loading board…" />
+  <Notice message="Loading project…" />
 {/if}
