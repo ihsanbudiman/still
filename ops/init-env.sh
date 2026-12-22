@@ -1,22 +1,35 @@
 #!/bin/sh
 set -eu
 
-# Never source .env as shell code or overwrite credentials for an existing stack.
-if [ -f .env ]; then
-    exit 0
-fi
-
+# Keep existing deployment secrets intact. Older installs only need the
+# limited attachment account. Never source an environment file as shell code.
 umask 077
 tmp=$(mktemp .env.XXXXXXXX)
 trap 'rm -f "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
-for key in POSTGRES_PASSWORD DB_PASSWORD S3_ACCESS_KEY S3_SECRET_KEY; do
-    case "$key" in
-        S3_ACCESS_KEY) bytes=10 ;;
-        S3_SECRET_KEY) bytes=20 ;;
-        *) bytes=32 ;;
-    esac
-    value=$(openssl rand -hex "$bytes")
-    printf 'STILL_%s=%s\n' "$key" "$value" >> "$tmp"
-done
-ln "$tmp" .env
+generate() {
+    value=$(openssl rand -hex "$2")
+    printf 'STILL_%s=%s\n' "$1" "$value" >> "$tmp"
+}
+upgrade=false
+if [ -f .env ]; then
+    upgrade=true
+    if grep -Eq '^STILL_FILES_(ACCESS|SECRET)_KEY=' .env; then
+        grep -q '^STILL_FILES_ACCESS_KEY=.' .env && grep -q '^STILL_FILES_SECRET_KEY=.' .env ||
+            { echo 'Both attachment account keys are required in .env.' >&2; exit 1; }
+        exit 0
+    fi
+    printf '\n' >> "$tmp"
+else
+    generate POSTGRES_PASSWORD 32
+    generate DB_PASSWORD 32
+    generate S3_ACCESS_KEY 10
+    generate S3_SECRET_KEY 20
+fi
+generate FILES_ACCESS_KEY 10
+generate FILES_SECRET_KEY 20
+if [ "$upgrade" = true ]; then
+    cat "$tmp" >> .env
+else
+    ln "$tmp" .env
+fi

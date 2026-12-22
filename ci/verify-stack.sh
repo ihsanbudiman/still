@@ -37,6 +37,7 @@ compose build app
 compose up -d --wait --wait-timeout 120 db valkey rustfs
 if [ "$focused" = 1 ]; then
     compose run --rm --no-deps bucket-init
+    compose run --rm --no-deps attachment-user
 else
     . ci/storage.sh
     compose run --rm --no-deps app migrate

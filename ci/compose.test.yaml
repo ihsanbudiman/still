@@ -4,3 +4,35 @@ services:
       - "127.0.0.1:${STILL_TEST_PORT:?}:8080"
     environment:
       APP_ORIGIN: ${STILL_TEST_ORIGIN:?}
+
+  attachment-access:
+    image: amazon/aws-cli:2.36.44@sha256:e8467f2c319f9bc9a1471808a69949a76915e9c95eaf4a09ece9f9e85fd32747
+    profiles: [setup]
+    networks: [backend]
+    user: "65532:65532"
+    environment:
+      AWS_ACCESS_KEY_ID: ${STILL_FILES_ACCESS_KEY:?}
+      AWS_SECRET_ACCESS_KEY: ${STILL_FILES_SECRET_KEY:?}
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_ENDPOINT_URL_S3: http://rustfs:9000
+      AWS_EC2_METADATA_DISABLED: "true"
+      HOME: /tmp
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        deny() {
+            if aws s3api "$$@" >/dev/null 2>/tmp/failure || ! grep -Eq 'AccessDenied|Forbidden' /tmp/failure; then
+                echo "Expected access denied for $$1" >&2
+                exit 1
+            fi
+        }
+        printf "Only private objects" >/tmp/source
+        aws s3api put-object --bucket still-files --key attachments/probe --body /tmp/source >/dev/null
+        aws s3api get-object --bucket still-files --key attachments/probe /tmp/actual >/dev/null
+        test "$$(cat /tmp/actual)" = "Only private objects"
+        aws s3api delete-object --bucket still-files --key attachments/probe >/dev/null
+        deny put-object --bucket still-files --key outside --body /tmp/source
+        deny get-object --bucket still-files --key smoke /tmp/admin-only
+        deny list-objects-v2 --bucket still-files
+        deny get-bucket-policy-status --bucket still-files
+        echo 'Attachment account permissions passed'
