@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"still/internal/admin"
 	"still/internal/api"
 	"still/internal/auth"
 	"still/internal/cache"
@@ -47,6 +48,7 @@ func NewApplication(web *os.Root, version string, ready func(context.Context) er
 
 	mux := http.NewServeMux()
 	auth.Register(mux, pool, secure)
+	admin.Register(mux, pool, origin)
 	projects.Register(mux, pool)
 	issues.RegisterWithCache(mux, pool, c)
 	docs.Register(mux, pool)
