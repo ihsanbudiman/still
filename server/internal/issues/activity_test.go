@@ -209,3 +209,39 @@ func TestHistoryDistinguishesPeopleWithTheSameName(t *testing.T) {
 		}
 	}
 }
+
+func TestHistoryDistinguishesLabelsContainingDelimiters(t *testing.T) {
+	s := setup(t)
+	b := s.project(t, "LC", s.admin, api.Private)
+	label := func(name, key string) string {
+		t.Helper()
+		return decode[api.Label](t, s.request(s.admin, "/projects/LC/labels", key, fields{"name": name}), 201).Id
+	}
+	single := label("API, Web", "joined")
+	alpha := label("API", "first")
+	beta := label("Web", "second")
+	quoted := label(`"API, Web"`, "quoted")
+	i := decode[api.Issue](t, s.request(s.admin, "/projects/LC/issues", "create", fields{
+		"title": "Distinct labels", "columnId": b.Columns[0].Id, "labelIds": []string{single},
+	}), 201)
+	for j, tc := range []struct {
+		remove, add   []string
+		before, after string
+	}{
+		{[]string{single}, []string{alpha, beta}, `"API, Web"`, `API, Web`},
+		{[]string{alpha, beta}, []string{single}, `API, Web`, `"API, Web"`},
+		{[]string{single}, []string{quoted}, `"API, Web"`, `"\"API, Web\""`},
+	} {
+		in := fields{"removeLabelIds": tc.remove, "addLabelIds": tc.add}
+		expect(t, s.send(s.admin, "PATCH", issuePath(i), fmt.Sprintf("swap-%d", j), in), 200)
+		page := decode[api.HistoryPage](t, s.request(s.admin, issuePath(i)+"/history?limit=1", "", nil), 200)
+		changes := page.Items[0].Changes
+		if len(changes) != 1 || changes[0].Field != "Labels" || changes[0].Before == nil || changes[0].After == nil ||
+			*changes[0].Before != tc.before || *changes[0].After != tc.after {
+			if len(changes) == 1 && changes[0].Before != nil && changes[0].After != nil {
+				t.Fatalf("label change %d got %q -> %q, want %q -> %q", j, *changes[0].Before, *changes[0].After, tc.before, tc.after)
+			}
+			t.Fatalf("missing label change %d: %+v", j, changes)
+		}
+	}
+}

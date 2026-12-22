@@ -59,7 +59,10 @@ const historyProjection = `SELECT c.id,u.id,u.name,c.created_at,c.source,c.actio
 		'AssigneeID',a.id::text,'ReporterID',r.id::text,
 		'Parent',p.key||'-'||par.number,'Start date',s->>'start_date','Due date',s->>'due_date',
 		'Points',s->>'points','Flagged',CASE s->>'flagged' WHEN 'true' THEN 'Yes' WHEN 'false' THEN 'No' END,
-		'Labels',(SELECT string_agg(name,', ' ORDER BY n) FROM jsonb_array_elements_text(s->'labels') WITH ORDINALITY AS labels(name,n)),
+		'LabelSet',s->>'labels',
+		'Labels',(SELECT string_agg(CASE WHEN strpos(name,',')>0 OR strpos(name,'"')>0
+			THEN to_json(name)::text ELSE name END,', ' ORDER BY n)
+			FROM jsonb_array_elements_text(s->'labels') WITH ORDINALITY AS labels(name,n)),
 		'Description','Version '||(s->>'body_version')
 	)) ORDER BY ord)
 	FROM (VALUES (1,c.before_state),(2,c.after_state)) states(ord,s)
@@ -108,7 +111,12 @@ func (h handler) history(w http.ResponseWriter, r *http.Request) {
 						before, after = &oldName, &newName
 					}
 				}
-				if valueOr(before, "") != valueOr(after, "") {
+				changed := valueOr(before, "") != valueOr(after, "")
+				if field == "Labels" {
+					// Compare canonical arrays. A comma may be part of a label.
+					changed = valueOr(states[0]["LabelSet"], "[]") != valueOr(states[1]["LabelSet"], "[]")
+				}
+				if changed {
 					entry.Changes = append(entry.Changes, api.HistoryChange{Field: field, Before: before, After: after})
 				}
 			}
