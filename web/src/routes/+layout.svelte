@@ -5,14 +5,10 @@
   import { onMount } from 'svelte';
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
-  import {
-    QueryClient,
-    QueryClientProvider,
-    QueryCache,
-    MutationCache
-  } from '@tanstack/svelte-query';
+  import { QueryClient, QueryClientProvider, MutationCache } from '@tanstack/svelte-query';
   import { getMe, logout, type Me } from '$lib/api/client';
-  import { failure, retryable, unauthorized } from '$lib/state/requests';
+  import { sessionCache } from '$lib/state/session-cache';
+  import { failure, unauthorized } from '$lib/state/requests';
   import { provideSession, scopeFor } from '$lib/state/session';
   import { Deletions } from '$lib/state/deletions.svelte';
   import { clearIssueDrafts } from '$lib/features/issues/drafts';
@@ -52,22 +48,7 @@
       if (client === sessionClient && unauthorized(error)) clear();
     }
     const sessionClient = new QueryClient({
-      queryCache: new QueryCache({
-        onError(error, query) {
-          onError(error);
-          // A denied read invalidates the previous snapshot. A later network
-          // failure must not make those rows usable as stale data again.
-          if (!retryable(error)) {
-            if (query.state.data !== undefined)
-              query.setState({ data: undefined, dataUpdatedAt: 0 });
-            // Switching unit, date range or event cursor must not recover
-            // another snapshot of a resource that was just denied.
-            const family = query.meta?.resourceKey;
-            if (Array.isArray(family))
-              sessionClient.removeQueries({ queryKey: family, type: 'inactive' });
-          }
-        }
-      }),
+      queryCache: sessionCache(scopeFor(identity), onError),
       mutationCache: new MutationCache({ onError }),
       defaultOptions: {
         queries: { retry: false, refetchOnWindowFocus: false, networkMode: 'always' },

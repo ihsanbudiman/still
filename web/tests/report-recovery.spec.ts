@@ -148,3 +148,33 @@ test('Burndown returns to the original event after navigating to a parent and re
   await expect(later).toBeFocused();
   await expect(page).toHaveURL((u) => u.pathname === base + 'burndown' && !u.search);
 });
+
+test('A project denial in Timeline invalidates Burndown across tabs and browser Back', async ({
+  page
+}) => {
+  const { base, p, issue, active } = await reportSample(page);
+  await page.goto(base + 'burndown');
+  await expect(card(page, issue.key)).toHaveCount(2);
+  const timeline = '**/projects/' + p.key + '/timeline';
+  const report = '**/sprints/' + active.id + '/burndown*';
+  await page.route(timeline, (r) =>
+    r.fulfill({ status: 404, json: { code: 'not_found', message: 'This project is hidden.' } })
+  );
+  await page.route(report, (r) =>
+    r.fulfill({ status: 503, json: { code: 'temporary', message: 'No current report.' } })
+  );
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  await expect(page.getByRole('alert')).toContainText('This project is hidden.');
+  await page.goBack();
+  await expect(page).toHaveURL((u) => u.pathname === base + 'burndown');
+  // Revalidate project options, then lose the connection during the report read.
+  if (await page.getByText('This project is hidden.').isVisible())
+    await button(page, 'Retry').click();
+  await expect(page.getByRole('alert')).toContainText('No current report.');
+  await expect(card(page, issue.key)).toHaveCount(0);
+  await expect(page.getByRole('slider')).toHaveCount(0);
+  await expect(page.getByText(issue.title, { exact: true })).toHaveCount(0);
+  await page.unroute(report);
+  await button(page, 'Retry').click();
+  await expect(card(page, issue.key)).toHaveCount(2);
+});
