@@ -74,4 +74,70 @@ UPDATE issues SET body=jsonb_build_object('type','doc','content',jsonb_build_arr
     jsonb_build_object('type','paragraph','content',jsonb_build_array(jsonb_build_object('type','text','text',description)))))
 WHERE description <> '';
 
+-- Reproduce the release plan's two Sprint 24 series with a frozen closing instant.
+-- Reuse the synthetic WR identities without changing the current board or assignments.
+INSERT INTO sprints (workspace_id,project_id,name,state,start_date,end_date,timezone,
+    event_seq,started_at,baseline_at,completed_at)
+SELECT workspace_id,id,'Sprint 24','completed','2026-12-14','2026-12-25','UTC',6,
+    '2026-12-14 09:00Z','2026-12-14 09:00Z','2026-12-22 18:00Z'
+FROM projects WHERE key='WR';
+
+WITH sample(number,points) AS (VALUES
+    (11,8),(14,5),(16,5),(25,3),(6,5),(7,2),(13,1),(19,2),(5,5),
+    (10,3),(9,1),(15,2)
+), cards AS (
+    SELECT s.workspace_id,s.project_id,s.id AS sprint_id,i.id AS issue_id,p.lead_id,
+      i.number,jsonb_build_object('id',i.id,'key',p.key||'-'||i.number,'type',i.type,
+        'title',i.title,'points',sample.points,'done',false,'columnName','To do') AS state
+    FROM sample JOIN issues i USING(number)
+    JOIN projects p ON p.id=i.project_id
+    JOIN sprints s ON s.project_id=p.id
+    WHERE p.key='WR' AND s.name='Sprint 24'
+), baseline AS (
+    INSERT INTO sprint_baseline (workspace_id,project_id,sprint_id,issue_id,actor_id,source,action,occurred_at,state)
+    SELECT workspace_id,project_id,sprint_id,issue_id,lead_id,'fixture','start','2026-12-14 09:00Z',state
+    FROM cards WHERE number NOT IN (10,9,15)
+), events(seq,number,action,days) AS (VALUES
+    (1,14,'remove',1),(2,10,'add',2),(3,13,'complete',3),
+    (4,6,'complete',4),(5,9,'add',7),(6,15,'add',8)
+)
+INSERT INTO sprint_events (workspace_id,project_id,sprint_id,seq,issue_id,actor_id,
+    source,action,occurred_at,before_state,after_state)
+SELECT workspace_id,project_id,sprint_id,seq,issue_id,lead_id,'fixture',action,
+    timestamptz '2026-12-14 11:00Z'+days*interval '1 day',
+    CASE WHEN action <> 'add' THEN state END,
+    CASE action WHEN 'add' THEN state
+      WHEN 'complete' THEN state || '{"done":true,"columnName":"Done"}'::jsonb END
+FROM cards JOIN events USING(number);
+
+-- Imported and scheduled history can legitimately lack an effective baseline.
+INSERT INTO sprints (workspace_id,project_id,name,state,start_date,end_date,timezone,tracking,
+    started_at,baseline_at,completed_at)
+SELECT p.workspace_id,p.id,s.name,'completed',s.start_date,s.start_date+13,'UTC',s.tracking,
+    s.start_date-interval '1 day',s.start_date,s.start_date+interval '13 days'
+FROM projects p CROSS JOIN (VALUES ('Sprint 22',date '2026-11-16','untracked'),
+    ('Sprint 23',date '2026-11-30','tracked')) s(name,start_date,tracking) WHERE p.key='WR';
+
+-- More than one calendar window and more than one change page for the same issue.
+WITH long_sprint AS (
+    INSERT INTO sprints (workspace_id,project_id,name,state,start_date,end_date,timezone,
+        event_seq,started_at,baseline_at,completed_at)
+    SELECT workspace_id,id,'Archive','completed','2024-02-28','2025-04-04','UTC',101,
+        '2024-02-28 09:00Z','2024-02-28 09:00Z','2025-04-04 18:00Z'
+    FROM projects WHERE key='WR' RETURNING *
+), baseline AS (
+    INSERT INTO sprint_baseline (workspace_id,project_id,sprint_id,issue_id,actor_id,source,action,occurred_at,state)
+    SELECT s.workspace_id,s.project_id,s.id,i.id,i.reporter_id,'fixture','start',s.started_at,
+        jsonb_build_object('id',i.id,'key','WR-11','type',i.type,'title',i.title,'points',1,
+            'done',false,'columnName','To do')
+    FROM long_sprint s JOIN issues i ON i.project_id=s.project_id AND i.number=11
+    RETURNING *
+)
+INSERT INTO sprint_events (workspace_id,project_id,sprint_id,seq,issue_id,actor_id,
+    source,action,occurred_at,before_state,after_state)
+SELECT workspace_id,project_id,sprint_id,n,issue_id,actor_id,source,'estimate',
+    occurred_at+n*interval '3 days',
+    state || jsonb_build_object('points',1+(n-1)%2),state || jsonb_build_object('points',1+n%2)
+FROM baseline CROSS JOIN generate_series(1,101) n;
+
 COMMIT;

@@ -1,0 +1,89 @@
+import { test, expect } from './fixtures';
+import { button, card } from './board-fixtures';
+import { newProject } from './issue-fixtures';
+import { date, reportSample, auditReport } from './reports-fixtures';
+
+for (const [width, theme] of [
+  [1440, 'light'],
+  [390, 'dark']
+] as const) {
+  test(
+    'Timeline hierarchy, dates and panel at ' + width + 'px in ' + theme,
+    async ({ page }, info) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+      const { base, active, next, epic, issue, sub, bug, task, undated } = await reportSample(page);
+      await page.goto(base + 'timeline');
+      const timeline = page.getByRole('region', { name: 'Project timeline' });
+      await expect(timeline).toBeVisible();
+      await expect(timeline).toContainText(active.name);
+      await expect(timeline).toContainText(next.name);
+      for (const i of [epic, issue, bug, task, undated])
+        await expect(card(page, i.key)).toBeVisible();
+      await expect(card(page, sub.key)).toHaveCount(0);
+      await expect(timeline.locator('[data-today]').first()).toBeVisible();
+      await expect(timeline.locator('[data-timeline-bar]')).toHaveCount(6);
+      await expect(timeline.locator('[draggable="true"]')).toHaveCount(0);
+      await auditReport(page, info, 'timeline', width);
+      const toggle = button(page, 'Toggle issues for ' + epic.key);
+      await toggle.press('Enter');
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(card(page, issue.key)).toHaveCount(0);
+      await expect(card(page, bug.key)).toHaveCount(0);
+      await expect(card(page, task.key)).toBeVisible();
+      await toggle.press('Space');
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      await card(page, issue.key).press('Enter');
+      const panel = page.getByRole('dialog');
+      await expect(panel).toContainText(issue.title);
+      await expect(page).toHaveURL(
+        (u) => u.searchParams.get('issue') === issue.key && u.pathname === base + 'timeline'
+      );
+      await page.reload();
+      await expect(panel).toContainText(issue.title);
+      await button(panel, 'Close').click();
+      await expect(card(page, issue.key)).toBeFocused();
+      await expect(timeline.locator('[data-timeline-bar]')).toHaveCount(6);
+    }
+  );
+}
+
+test('Sparse dates stay bounded and can be revisited by URL', async ({ page }) => {
+  const p = await newProject(page.request);
+  const a = await p.create('Current release', { startDate: date(-4), dueDate: date(3) });
+  const b = await p.create('Later release', { startDate: date(100), dueDate: date(105) });
+  const path = '/p/' + p.key + '/timeline';
+  await page.goto(path);
+  await expect(card(page, a.key)).toBeVisible();
+  await expect(card(page, b.key)).toBeVisible();
+  const mark = page.locator('[data-today]').first();
+  await expect(mark).toBeVisible();
+  await button(page, 'Next dates').click();
+  await expect(page).toHaveURL((u) => !!u.searchParams.get('from'));
+  await expect(mark).toBeHidden();
+  await page.reload();
+  await expect(button(page, 'Previous dates')).toBeEnabled();
+  await expect(mark).toBeHidden();
+  await button(page, 'Today').click();
+  await expect(mark).toBeVisible();
+});
+
+test('Timeline retry recovers without requesting board cards', async ({ page }) => {
+  const p = await newProject(page.request);
+  const issue = await p.create('No dates set');
+  const match = '**/projects/' + p.key + '/timeline';
+  let boards = 0;
+  page.on('request', (r) => {
+    if (/\/boards\/[^/]+\/cards/.test(r.url())) boards++;
+  });
+  await page.route(match, (r) =>
+    r.fulfill({ status: 503, json: { code: 'unavailable', message: 'Please retry' } })
+  );
+  await page.goto('/p/' + p.key + '/timeline');
+  await expect(button(page, 'Retry')).toBeVisible();
+  await page.unroute(match);
+  await button(page, 'Retry').click();
+  await expect(card(page, issue.key)).toBeVisible();
+  await expect(page.locator('[data-timeline-bar]')).toHaveCount(0);
+  expect(boards).toBe(0);
+});
