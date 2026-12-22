@@ -31,6 +31,7 @@ func RegisterWithCache(mux *http.ServeMux, pool *pgxpool.Pool, c cache.Store) {
 	h.registerDiscovery(mux)
 	h.registerBoards(mux)
 	h.registerSprints(mux)
+	h.registerCollaboration(mux)
 	mux.HandleFunc("GET /api/v1/sprints/{id}/burndown", auth.Require(pool, h.burndown))
 	mux.HandleFunc("GET /api/v1/projects/{key}/timeline", auth.Require(pool, h.timeline))
 	mux.HandleFunc("POST /api/v1/issues/{id}/plan", auth.Require(pool, h.planIssue))
