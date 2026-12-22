@@ -346,11 +346,11 @@ func save(ctx context.Context, tx *change.Tx, events []change.Transition, move *
 	// sqlc sends all conditional updates in one pgx batch. Use RETURNING
 	// values rather than draft values for each immutable history snapshot.
 	var failure error
-	tx.Q.UpdateIssue(ctx, params).QueryRow(func(j int, saved store.Issue, err error) {
+	tx.Q.UpdateIssue(ctx, params).QueryRow(func(j int, saved store.UpdateIssueRow, err error) {
 		if failure == nil {
 			failure = err
 		}
-		events[j].After = saved
+		events[j].After = store.Issue(saved)
 	})
 	return failure
 }

@@ -21,6 +21,8 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $
         statement_timestamp(), statement_timestamp())
 RETURNING *;
 
+-- Bulk edits, moves and deletion keep the current document in PostgreSQL.
+-- Project every other column in schema order for the immutable snapshots.
 -- name: UpdateIssue :batchone
 UPDATE issues SET column_id = $3, rank = CASE WHEN sqlc.arg(moving)::boolean THEN $4 ELSE rank END,
     title = $5, type = $6, priority = $7,
@@ -31,7 +33,10 @@ UPDATE issues SET column_id = $3, rank = CASE WHEN sqlc.arg(moving)::boolean THE
     done_at = CASE WHEN NOT sqlc.arg(moving)::boolean THEN done_at
                    WHEN sqlc.arg(done)::boolean THEN coalesce(done_at, statement_timestamp()) END
 WHERE project_id = $1 AND id = $2 AND deleted_at IS NULL
-RETURNING *;
+RETURNING id, workspace_id, project_id, number, title, description, type, priority,
+          column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at,
+          created_at, updated_at, parent_id, NULL::jsonb AS body, body_version, start_date,
+          due_date, points, release_id, flagged, deletion_batch_id;
 
 -- name: UpdateBody :one
 UPDATE issues SET body = $3, description = $4, body_version = body_version + 1,
@@ -59,7 +64,14 @@ UPDATE issues SET deletion_batch_id = sqlc.narg(batch_id)::uuid,
     deleted_at = CASE WHEN sqlc.narg(batch_id)::uuid IS NOT NULL THEN statement_timestamp() END,
     updated_at = statement_timestamp(), position_version = position_version + 1
 WHERE project_id = sqlc.arg(project_id) AND id = ANY(sqlc.arg(ids)::text[]::uuid[])
-RETURNING *;
+RETURNING id, workspace_id, project_id, number, title, description, type, priority,
+          column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at,
+          created_at, updated_at, parent_id, NULL::jsonb AS body, body_version, start_date,
+          due_date, points, release_id, flagged, deletion_batch_id;
 
 -- name: IssuesByID :many
-SELECT * FROM issues WHERE project_id = sqlc.arg(project_id) AND id = ANY(sqlc.arg(ids)::text[]::uuid[]);
+SELECT id, workspace_id, project_id, number, title, description, type, priority,
+          column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at,
+          created_at, updated_at, parent_id, NULL::jsonb AS body, body_version, start_date,
+          due_date, points, release_id, flagged, deletion_batch_id
+FROM issues WHERE project_id = sqlc.arg(project_id) AND id = ANY(sqlc.arg(ids)::text[]::uuid[]);

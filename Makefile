@@ -28,5 +28,5 @@ e2e:
 	sh ci/verify-stack.sh
 
 test-scale:
-	STILL_RUN_LOAD_TESTS=1 sh ci/test-go.sh -race=false -v -run '^TestLargeIssueView$$' ./internal/issues
+	STILL_RUN_LOAD_TESTS=1 sh ci/test-go.sh -race=false -v -run '^TestLarge(IssueView|DocumentHistory)$$' ./internal/issues
 	STILL_RUN_LOAD_TESTS=1 sh ci/verify-stack.sh tests/scale.spec.ts --reporter=list --output=test-results/scale

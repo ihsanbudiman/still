@@ -143,7 +143,7 @@ func setDeletion(ctx context.Context, tx *change.Tx, ids []string, batch *string
 		}
 		before := make(map[string]*store.Issue, len(old))
 		for j := range old {
-			before[old[j].ID] = &old[j]
+			before[old[j].ID] = (*store.Issue)(&old[j])
 		}
 		rows, err := tx.Q.SetDeletion(ctx, store.SetDeletionParams{ProjectID: tx.ProjectID, Ids: group, BatchID: batch})
 		if err != nil {
@@ -154,7 +154,7 @@ func setDeletion(ctx context.Context, tx *change.Tx, ids []string, batch *string
 		}
 		events := make([]change.Transition, len(rows))
 		for j, i := range rows {
-			events[j] = change.Transition{Before: before[i.ID], After: i}
+			events[j] = change.Transition{Before: before[i.ID], After: store.Issue(i)}
 		}
 		if err := tx.Record(ctx, source, action, events...); err != nil {
 			return err

@@ -116,7 +116,7 @@ func editIssues(ctx context.Context, tx *change.Tx, items []api.BulkItem, source
 		if i.DeletedAt.Valid {
 			return 0, change.NotFound
 		}
-		current[i.ID] = &rows[j]
+		current[i.ID] = (*store.Issue)(&rows[j])
 	}
 	var tree []string
 	var labels []labelEdit

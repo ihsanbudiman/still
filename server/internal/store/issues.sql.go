@@ -126,7 +126,11 @@ func (q *Queries) InsertIssue(ctx context.Context, arg InsertIssueParams) (Issue
 }
 
 const issuesByID = `-- name: IssuesByID :many
-SELECT id, workspace_id, project_id, number, title, description, type, priority, column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at, created_at, updated_at, parent_id, body, body_version, start_date, due_date, points, release_id, flagged, deletion_batch_id FROM issues WHERE project_id = $1 AND id = ANY($2::text[]::uuid[])
+SELECT id, workspace_id, project_id, number, title, description, type, priority,
+          column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at,
+          created_at, updated_at, parent_id, NULL::jsonb AS body, body_version, start_date,
+          due_date, points, release_id, flagged, deletion_batch_id
+FROM issues WHERE project_id = $1 AND id = ANY($2::text[]::uuid[])
 `
 
 type IssuesByIDParams struct {
@@ -134,15 +138,44 @@ type IssuesByIDParams struct {
 	Ids       []string `json:"ids"`
 }
 
-func (q *Queries) IssuesByID(ctx context.Context, arg IssuesByIDParams) ([]Issue, error) {
+type IssuesByIDRow struct {
+	ID              string             `json:"id"`
+	WorkspaceID     string             `json:"workspace_id"`
+	ProjectID       string             `json:"project_id"`
+	Number          int64              `json:"number"`
+	Title           string             `json:"title"`
+	Description     string             `json:"description"`
+	Type            string             `json:"type"`
+	Priority        string             `json:"priority"`
+	ColumnID        string             `json:"column_id"`
+	AssigneeID      *string            `json:"assignee_id"`
+	ReporterID      string             `json:"reporter_id"`
+	Rank            int64              `json:"rank"`
+	PositionVersion int64              `json:"position_version"`
+	DoneAt          pgtype.Timestamptz `json:"done_at"`
+	DeletedAt       pgtype.Timestamptz `json:"deleted_at"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	ParentID        *string            `json:"parent_id"`
+	Body            []byte             `json:"body"`
+	BodyVersion     int64              `json:"body_version"`
+	StartDate       pgtype.Date        `json:"start_date"`
+	DueDate         pgtype.Date        `json:"due_date"`
+	Points          pgtype.Int4        `json:"points"`
+	ReleaseID       *string            `json:"release_id"`
+	Flagged         bool               `json:"flagged"`
+	DeletionBatchID *string            `json:"deletion_batch_id"`
+}
+
+func (q *Queries) IssuesByID(ctx context.Context, arg IssuesByIDParams) ([]IssuesByIDRow, error) {
 	rows, err := q.db.Query(ctx, issuesByID, arg.ProjectID, arg.Ids)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Issue{}
+	items := []IssuesByIDRow{}
 	for rows.Next() {
-		var i Issue
+		var i IssuesByIDRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.WorkspaceID,
@@ -320,7 +353,10 @@ UPDATE issues SET deletion_batch_id = $1::uuid,
     deleted_at = CASE WHEN $1::uuid IS NOT NULL THEN statement_timestamp() END,
     updated_at = statement_timestamp(), position_version = position_version + 1
 WHERE project_id = $2 AND id = ANY($3::text[]::uuid[])
-RETURNING id, workspace_id, project_id, number, title, description, type, priority, column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at, created_at, updated_at, parent_id, body, body_version, start_date, due_date, points, release_id, flagged, deletion_batch_id
+RETURNING id, workspace_id, project_id, number, title, description, type, priority,
+          column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at,
+          created_at, updated_at, parent_id, NULL::jsonb AS body, body_version, start_date,
+          due_date, points, release_id, flagged, deletion_batch_id
 `
 
 type SetDeletionParams struct {
@@ -329,15 +365,44 @@ type SetDeletionParams struct {
 	Ids       []string `json:"ids"`
 }
 
-func (q *Queries) SetDeletion(ctx context.Context, arg SetDeletionParams) ([]Issue, error) {
+type SetDeletionRow struct {
+	ID              string             `json:"id"`
+	WorkspaceID     string             `json:"workspace_id"`
+	ProjectID       string             `json:"project_id"`
+	Number          int64              `json:"number"`
+	Title           string             `json:"title"`
+	Description     string             `json:"description"`
+	Type            string             `json:"type"`
+	Priority        string             `json:"priority"`
+	ColumnID        string             `json:"column_id"`
+	AssigneeID      *string            `json:"assignee_id"`
+	ReporterID      string             `json:"reporter_id"`
+	Rank            int64              `json:"rank"`
+	PositionVersion int64              `json:"position_version"`
+	DoneAt          pgtype.Timestamptz `json:"done_at"`
+	DeletedAt       pgtype.Timestamptz `json:"deleted_at"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	ParentID        *string            `json:"parent_id"`
+	Body            []byte             `json:"body"`
+	BodyVersion     int64              `json:"body_version"`
+	StartDate       pgtype.Date        `json:"start_date"`
+	DueDate         pgtype.Date        `json:"due_date"`
+	Points          pgtype.Int4        `json:"points"`
+	ReleaseID       *string            `json:"release_id"`
+	Flagged         bool               `json:"flagged"`
+	DeletionBatchID *string            `json:"deletion_batch_id"`
+}
+
+func (q *Queries) SetDeletion(ctx context.Context, arg SetDeletionParams) ([]SetDeletionRow, error) {
 	rows, err := q.db.Query(ctx, setDeletion, arg.BatchID, arg.ProjectID, arg.Ids)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Issue{}
+	items := []SetDeletionRow{}
 	for rows.Next() {
-		var i Issue
+		var i SetDeletionRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.WorkspaceID,

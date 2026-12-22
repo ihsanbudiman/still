@@ -48,6 +48,12 @@ func TestBulkMultibyteTitleRequests(t *testing.T) {
 	}
 	input := fields{"action": "edit", "items": items}
 	send := func() response { return s.request(s.admin, "/projects/MB/issues/bulk", "large-edit", input) }
+	// The final history statement fails after earlier groups have succeeded.
+	// Neither the edited issues nor any preceding snapshots may commit.
+	s.exec(t, `ALTER TABLE issue_history ADD CONSTRAINT stop_last_edit CHECK (issue_key <> 'MB-200' OR action <> 'edit')`)
+	expect(t, send(), 500)
+	s.counts(t, b.Project.Id, 200, 0)
+	s.exec(t, "ALTER TABLE issue_history DROP CONSTRAINT stop_last_edit")
 	r := send()
 	changes := decode[api.BatchResult](t, r, 200)
 	if changes.AffectedCount != len(items) || r != send() {
@@ -61,5 +67,26 @@ func TestBulkMultibyteTitleRequests(t *testing.T) {
 		if card.Title != next {
 			t.Fatalf("wrong title for %s", card.Key)
 		}
+	}
+}
+
+func TestHistoryKeepsDocumentVersions(t *testing.T) {
+	s := setup(t)
+	b := s.project(t, "HV", s.admin, api.Private)
+	const path = "/projects/HV/issues"
+	old := richtext.Plain("First\nversion")
+	next := richtext.Plain("Second version")
+	i := decode[api.Issue](t, s.request(s.admin, path, "create", api.CreateIssueInput{Title: "Test", ColumnId: b.Columns[0].Id, Body: &old}), 201)
+	expect(t, s.send(s.admin, "PUT", issuePath(i)+"/body", "replace", api.SaveBodyInput{Body: next, ExpectedBodyVersion: 1}), 200)
+	expect(t, s.request(s.admin, movePath(i), "move", api.MoveIssueInput{ColumnId: b.Columns[1].Id, ExpectedPositionVersion: 1}), 200)
+	var intact bool
+	err := s.db.QueryRow(t.Context(), `SELECT count(*)=3 AND bool_and((CASE action
+		 WHEN 'create' THEN before_state IS NULL AND after_state->'body'=$2::jsonb
+		 WHEN 'body' THEN before_state->'body'=$2::jsonb AND after_state->'body'=$3::jsonb
+		 WHEN 'move' THEN before_state->'body'=$3::jsonb AND after_state->'body'=$3::jsonb
+		 ELSE false END) IS TRUE)
+		FROM issue_history WHERE issue_id=$1`, i.Id, old, next).Scan(&intact)
+	if err != nil || !intact {
+		t.Fatalf("historical bodies did not retain their versions: %v", err)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"still/internal/store"
 )
@@ -19,7 +20,7 @@ type Transition struct {
 type snapshot struct {
 	store.Issue
 	// sqlc maps jsonb to []byte. Preserve the actual document, not base64.
-	Body   json.RawMessage `json:"body"`
+	Body   json.RawMessage `json:"body,omitempty"`
 	Labels []string        `json:"labels,omitempty"`
 }
 
@@ -27,6 +28,18 @@ type snapshot struct {
 // events. Large subtree operations send bounded groups, not a round trip per
 // descendant. The caller holds the project lock through this entire change.
 func (t *Tx) Record(ctx context.Context, source, action string, changes ...Transition) error {
+	// A 200-issue edit can exceed PostgreSQL's per-array JSONB size
+	// limit when the snapshots contain long, richly formatted documents.
+	// Bound each statement while retaining the transaction and lock.
+	for group := range slices.Chunk(changes, 16) {
+		if err := t.recordHistory(ctx, source, action, group); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (t *Tx) recordHistory(ctx context.Context, source, action string, changes []Transition) error {
 	type event struct {
 		Previous *snapshot `json:"previous"`
 		Current  snapshot  `json:"current_state"`
@@ -36,16 +49,26 @@ func (t *Tx) Record(ctx context.Context, source, action string, changes ...Trans
 		if c.After.ProjectID != t.ProjectID || (c.Before != nil && c.Before.ID != c.After.ID) {
 			return errors.New("invalid issue history scope")
 		}
-		events[j].Current = snapshot{c.After, c.After.Body, c.LabelsAfter}
+		// Reuse the stored document under the project lock when its version
+		// matches. Only a replaced document needs to cross the wire again.
+		events[j].Current = snapshot{Issue: c.After, Labels: c.LabelsAfter}
 		if c.Before != nil {
-			events[j].Previous = &snapshot{*c.Before, c.Before.Body, c.LabelsBefore}
+			events[j].Previous = &snapshot{Issue: *c.Before, Labels: c.LabelsBefore}
+			if c.Before.BodyVersion != c.After.BodyVersion {
+				if len(c.Before.Body) == 0 {
+					return errors.New("missing previous document")
+				}
+				events[j].Previous.Body = c.Before.Body
+			}
 		}
 	}
 	tag, err := t.db.Exec(ctx, `INSERT INTO issue_history (workspace_id,project_id,issue_id,actor_id,source,action,
 		issue_key,title,before_state,after_state,created_at)
-		SELECT p.workspace_id,p.id,i.id,$2,$3,$4,p.key||'-'||i.number,i.title,e.previous,e.current_state,statement_timestamp()
+		SELECT p.workspace_id,p.id,i.id,$2,$3,$4,p.key||'-'||i.number,i.title,
+			CASE WHEN e.previous ? 'body' THEN e.previous ELSE e.previous || jsonb_build_object('body',i.body) END,
+			e.current_state || jsonb_build_object('body',i.body),statement_timestamp()
 		FROM jsonb_to_recordset($5::jsonb) e(previous jsonb,current_state jsonb)
-		JOIN issues i ON i.id=(e.current_state->>'id')::uuid
+		JOIN issues i ON i.id=(e.current_state->>'id')::uuid AND i.body_version=(e.current_state->>'body_version')::bigint
 		JOIN projects p ON p.id=i.project_id WHERE p.id=$1`, t.ProjectID, t.Actor.UserID, source, action, events)
 	if err == nil && tag.RowsAffected() != int64(len(changes)) {
 		return errors.New("missing issue history row")
