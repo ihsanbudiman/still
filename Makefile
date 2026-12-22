@@ -40,5 +40,5 @@ test-cache:
 	sh ci/verify-stack.sh --cache
 
 test-scale:
-	STILL_RUN_LOAD_TESTS=1 sh ci/test-go.sh -race=false -v -run '^TestLarge(IssueView|DocumentHistory)$$' ./internal/issues
+	STILL_RUN_LOAD_TESTS=1 sh ci/test-go.sh -race=false -v -run '^TestLarge(IssueView|DocumentHistory|Burndown)$$' ./internal/issues
 	STILL_RUN_LOAD_TESTS=1 sh ci/verify-stack.sh tests/scale.spec.ts --reporter=list --output=test-results/scale
