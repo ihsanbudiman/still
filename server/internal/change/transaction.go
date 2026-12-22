@@ -25,6 +25,10 @@ type Tx struct {
 	ProjectID string
 }
 
+// DB exposes the same transaction for parameterized projections and batched
+// writes. Callers must not commit, roll back or leave rows open.
+func (t *Tx) DB() pgx.Tx { return t.db }
+
 func (t *Tx) Check(ctx context.Context, projectID, permission string) error {
 	status, err := access.Check(ctx, t.db, t.Actor, projectID, permission)
 	if err != nil {
@@ -34,7 +38,7 @@ func (t *Tx) Check(ctx context.Context, projectID, permission string) error {
 	case 0:
 		return nil
 	case http.StatusForbidden:
-		return forbidden
+		return Forbidden
 	default:
 		return NotFound
 	}
@@ -145,7 +149,7 @@ func (p *problem) Error() string { return p.message }
 
 var (
 	NotFound  = &problem{404, "not_found", "Not found."}
-	forbidden = &problem{403, "forbidden", "Permission denied."}
+	Forbidden = &problem{403, "forbidden", "Permission denied."}
 	uuid      = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 )
 
