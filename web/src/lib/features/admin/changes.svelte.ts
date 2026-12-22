@@ -76,9 +76,15 @@ export class Changes {
       if (this.pending || this.disposed) return;
       this.clear();
       this.pending = true;
+      const tag = this.session.me.sessionTag;
       try {
         await send(key);
       } catch (error) {
+        if (error instanceof ApiError && error.status === 401) {
+          this.session.expire(tag);
+          this.pending = false;
+          return;
+        }
         // A denied form can finish after Back already restored the Board.
         // Evict the project even if its settings component has unmounted.
         if (this.projectId && error instanceof ApiError && [403, 404, 410].includes(error.status)) {
@@ -88,10 +94,6 @@ export class Changes {
         if (retryable(error)) {
           this.retry = attempt;
           this.error = 'Could not confirm the change. Retry to safely check or complete it.';
-        } else if (error instanceof ApiError && error.status === 401) {
-          this.resetting = true;
-          await this.session.refresh();
-          if (!this.disposed) await this.reload();
         } else if (
           error instanceof ApiError &&
           ([403, 404, 410].includes(error.status) || stale.has(error.body.code))

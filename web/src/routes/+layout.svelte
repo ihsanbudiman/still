@@ -130,6 +130,10 @@
     },
     signOut,
     refresh: check,
+    expire(tag) {
+      // A pending form can outlive navigation or a complete account change.
+      if (me && me.sessionTag === tag) clear();
+    },
     signedIn
   });
 

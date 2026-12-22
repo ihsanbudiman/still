@@ -12,6 +12,7 @@ export const [useSession, provideSession] = createContext<{
   signOut: () => Promise<void>;
   signedIn: (me: Me) => void;
   refresh: () => Promise<void>;
+  expire: (sessionTag: Me['sessionTag']) => void;
 }>();
 
 // Calendar and workspace name changes can refresh without dropping open drafts.

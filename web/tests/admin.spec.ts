@@ -139,17 +139,19 @@ test('roles, activity, people and server metrics stay accessible in both themes 
   await auditReport(page, info, 'personal-security-narrow', 360);
 });
 
-for (const { method, late } of [
+for (const { method, late, revoked } of [
   { method: 'GET' },
   { method: 'PATCH' },
-  { method: 'PATCH', late: true }
+  { method: 'PATCH', late: true },
+  { method: 'PATCH', late: true, revoked: true }
 ]) {
   test(
     'project settings ' +
       method +
       ' denial ' +
       (late ? 'after' : 'before') +
-      ' Back hides the private Board during an outage',
+      ' Back ' +
+      (revoked ? 'ends a revoked session' : 'hides the private Board during an outage'),
     async ({ page }) => {
       const p = await newProject(page.request);
       const secret = 'Private issue ' + p.key;
@@ -172,6 +174,11 @@ for (const { method, late } of [
             await wait;
           }
           denied = true;
+          if (revoked)
+            return route.fulfill({
+              status: 401,
+              json: { code: 'unauthorized', message: 'Sign in again.' }
+            });
           return route.fulfill({
             status: 404,
             json: { code: 'not_found', message: 'Project unavailable.' }
@@ -201,6 +208,13 @@ for (const { method, late } of [
         await expect(page.getByRole('alert').first()).toBeVisible();
         expect(denied).toBe(true);
         await page.goBack();
+      }
+      if (revoked) {
+        await expect(page).toHaveURL(/\/login\?next=/);
+        await expect(heading(page, 'Sign in to Still')).toBeVisible();
+        await expect(page.locator('body')).not.toContainText(secret);
+        expect(errors).toEqual([]);
+        return;
       }
       await expect(page).toHaveURL(board);
       await expect(page.getByRole('alert').first()).toBeVisible();

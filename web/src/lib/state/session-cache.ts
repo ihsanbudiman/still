@@ -1,5 +1,5 @@
 import { QueryCache, type Query } from '@tanstack/svelte-query';
-import { ApiError, type Project } from '$lib/api/client';
+import { ApiError, type AdminProjects, type Project } from '$lib/api/client';
 import { retryable } from './requests';
 
 type Entry = Pick<Query, 'queryKey'>;
@@ -53,18 +53,31 @@ export function sessionCache(scope: readonly string[], onError: (error: unknown)
       }
     },
     onSuccess(data, query) {
-      if (kind(query) !== 'projects' || !Array.isArray(data)) return;
-      const next = new Set((data as Project[]).map((p) => p.id));
-      for (const id of allowed) {
-        if (next.has(id)) continue;
-        const hidden = new ApiError(404, {
-          code: 'not_found',
-          message: 'Project not found or you don’t have access.'
-        });
-        for (const entry of cache.findAll({ queryKey: scope }))
-          if (project(entry) === id) discard(entry, hidden);
-      }
+      // Either complete directory can report a lost private grant. Retire
+      // the other directory too so Back can't reuse stale project metadata.
+      const admin = (entry: Entry) => kind(entry) === 'admin' && project(entry) === 'projects';
+      if (!admin(query) && kind(query) !== 'projects') return;
+      const projects = admin(query)
+        ? (data as AdminProjects).items.map((item) => item.project)
+        : (data as Project[]);
+      const next = new Set(projects.map((p) => p.id));
+      const revoked = new Set([...allowed].filter((id) => !next.has(id)));
       allowed = next;
+      if (!revoked.size) return;
+      const hidden = new ApiError(404, {
+        code: 'not_found',
+        message: 'Project not found or you don’t have access.'
+      });
+      for (const entry of cache.findAll({ queryKey: scope })) {
+        if (entry === query) continue;
+        const id = project(entry);
+        if (
+          (typeof id === 'string' && revoked.has(id)) ||
+          admin(entry) ||
+          kind(entry) === 'projects'
+        )
+          discard(entry, hidden);
+      }
     }
   });
   return cache;

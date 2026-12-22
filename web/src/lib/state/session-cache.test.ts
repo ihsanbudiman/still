@@ -56,6 +56,30 @@ describe('session snapshot eviction', () => {
     expect(c.getQueryData([...scope, 'timeline', 'other'])).toBe('unrelated');
     c.clear();
   });
+  it.each([true, false])(
+    'shares revoked grants across the two directories (admin last: %s)',
+    async (adminLast) => {
+      const c = client();
+      const normal = [...scope, 'projects'];
+      const admin = [...scope, 'admin', 'projects'];
+      const populate = async (asAdmin: boolean, ids: string[]) => {
+        const projects = ids.map((id) => ({ id }));
+        return c.fetchQuery({
+          queryKey: asAdmin ? admin : normal,
+          queryFn: async () =>
+            asAdmin ? { items: projects.map((project) => ({ project })) } : projects
+        });
+      };
+      await populate(!adminLast, ['p', 'other']);
+      c.setQueryData(chart, 'private');
+      c.setQueryData([...scope, 'board', 'other'], 'available');
+      await populate(adminLast, ['other']);
+      expect(c.getQueryData(chart)).toBeUndefined();
+      expect(c.getQueryData(adminLast ? normal : admin)).toBeUndefined();
+      expect(c.getQueryData([...scope, 'board', 'other'])).toBe('available');
+      c.clear();
+    }
+  );
   it('preserves transiently stale reads and does not close a board for one missing issue', async () => {
     const c = client();
     const board = [...scope, 'board', 'p', 'b'];
