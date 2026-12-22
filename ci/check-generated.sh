@@ -12,3 +12,8 @@ ln -s "$PWD/web/node_modules" "$scratch/web/node_modules"
 for file in server/internal/api/types.gen.go web/src/lib/api/schema.d.ts; do
     diff -u "$file" "$scratch/$file"
 done
+
+cp -R server/db "$scratch/server/"
+cp server/sqlc.yaml "$scratch/server/"
+(cd "$scratch" && sh api/generate-store.sh)
+diff -ru server/internal/store "$scratch/server/internal/store"

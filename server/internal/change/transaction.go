@@ -1,0 +1,162 @@
+// Package change provides the transaction boundary shared by project APIs.
+package change
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"regexp"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"still/internal/access"
+	"still/internal/auth"
+	"still/internal/httpx"
+	"still/internal/idempotency"
+	"still/internal/store"
+)
+
+type Tx struct {
+	Actor     access.Actor
+	Q         *store.Queries
+	db        pgx.Tx
+	ProjectID string
+}
+
+func (t *Tx) Check(ctx context.Context, projectID, permission string) error {
+	status, err := access.Check(ctx, t.db, t.Actor, projectID, permission)
+	if err != nil {
+		return err
+	}
+	switch status {
+	case 0:
+		return nil
+	case http.StatusForbidden:
+		return forbidden
+	default:
+		return NotFound
+	}
+}
+
+// Read uses one snapshot for authorization, revision, columns and cards.
+func Read(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, read func(context.Context, *Tx) (any, error)) {
+	ctx := r.Context()
+	var body any
+	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+	err := pgx.BeginTxFunc(ctx, pool, opts, func(tx pgx.Tx) error {
+		var err error
+		body, err = read(ctx, &Tx{Actor: auth.Actor(ctx), Q: store.New(tx), db: tx})
+		return err
+	})
+	respond(w, http.StatusOK, body, err)
+}
+
+type Mutation struct {
+	Input      any
+	Status     int
+	Permission string
+	// Lock resolves and locks the target project. Only project creation has
+	// no existing project; its Apply must set ProjectID on success.
+	Lock  func(context.Context, *Tx) (string, error)
+	Apply func(context.Context, *Tx) (any, error)
+	// CheckReplay authorizes resources below the project, without reapplying
+	// preconditions (e.g. a move itself has already changed the version).
+	CheckReplay func(context.Context, *Tx, json.RawMessage) error
+}
+
+func Write(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, m Mutation) {
+	if !httpx.Decode(w, r, m.Input) {
+		return
+	}
+	retry, keyErr := idempotency.New(r, m.Input)
+
+	ctx := r.Context()
+	status := m.Status
+	var response json.RawMessage
+	err := pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		t := &Tx{Actor: auth.Actor(ctx), Q: store.New(tx), db: tx}
+		if m.Lock != nil {
+			id, err := m.Lock(ctx, t)
+			if err != nil {
+				return err
+			}
+			t.ProjectID = id
+		}
+		if err := t.Check(ctx, t.ProjectID, m.Permission); err != nil {
+			return err
+		}
+		if keyErr != nil {
+			return keyErr
+		}
+		row, err := retry.Claim(ctx, t.Q, t.Actor)
+		if err != nil {
+			return err
+		}
+		if row.Status.Valid {
+			// Reauthorize the saved project too: even a workspace admin
+			// can lose access to a private project they created.
+			if row.ProjectID == nil || (m.Lock != nil && *row.ProjectID != t.ProjectID) {
+				return NotFound
+			}
+			if err := t.Check(ctx, *row.ProjectID, "project.read"); err != nil {
+				return err
+			}
+			status, response = int(row.Status.Int32), row.Response
+			if m.CheckReplay != nil {
+				return m.CheckReplay(ctx, t, response)
+			}
+			return nil
+		}
+
+		body, err := m.Apply(ctx, t)
+		if err != nil {
+			return err
+		}
+		if m.Lock != nil {
+			if err := t.Q.AdvanceRevision(ctx, t.ProjectID); err != nil {
+				return err
+			}
+		}
+		response, err = idempotency.Save(ctx, t.Q, row, t.ProjectID, status, body)
+		return err
+	})
+	respond(w, status, response, err)
+}
+
+type problem struct {
+	status        int
+	code, message string
+}
+
+func (p *problem) Error() string { return p.message }
+
+var (
+	NotFound  = &problem{404, "not_found", "Not found."}
+	forbidden = &problem{403, "forbidden", "Permission denied."}
+	uuid      = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+)
+
+func ValidID(s string) bool { return uuid.MatchString(s) }
+
+func Invalid(message string) error        { return &problem{400, "invalid_request", message} }
+func Conflict(code, message string) error { return &problem{409, code, message} }
+
+func respond(w http.ResponseWriter, status int, body any, err error) {
+	var p *problem
+	switch {
+	case err == nil:
+		httpx.JSON(w, status, body)
+	case errors.As(err, &p):
+		httpx.Error(w, p.status, p.code, p.message)
+	case errors.Is(err, pgx.ErrNoRows):
+		httpx.Error(w, 404, NotFound.code, NotFound.message)
+	case errors.Is(err, idempotency.ErrKey):
+		httpx.Error(w, 400, "invalid_idempotency_key", "Provide one Idempotency-Key of 1–128 characters.")
+	case errors.Is(err, idempotency.ErrReuse):
+		httpx.Error(w, 409, "idempotency_conflict", "This Idempotency-Key was used for a different request.")
+	default:
+		httpx.Error(w, 500, "internal_error", "Request failed.")
+	}
+}
