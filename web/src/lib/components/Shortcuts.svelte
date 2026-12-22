@@ -1,0 +1,35 @@
+<script lang="ts">
+  import * as Dialog from './ui/dialog';
+  import { Button } from './ui/button';
+
+  const keys = [
+    ['Search issues and commands', '⌘ / Ctrl', 'K'],
+    ['Create issue', 'C'],
+    ['Filter board by text', '/'],
+    ['Next or previous card', 'J', 'K'],
+    ['Open focused card', 'Enter'],
+    ['Show shortcuts', '?'],
+    ['Close', 'Esc']
+  ];
+</script>
+
+<Dialog.Content class="max-w-[min(420px,100%_-_32px)]">
+  <Dialog.Title class="px-[22px] pt-5 pb-4 font-semibold">Shortcuts</Dialog.Title>
+  <div class="overflow-auto px-[22px] pt-1 pb-5">
+    <dl class="divide-y rounded-[9px] shadow-raised">
+      {#each keys as [name, ...shortcuts] (name)}
+        <div class="flex items-center px-[11px] min-h-9">
+          <dt class="grow">{name}</dt>
+          <dd class="flex gap-2">
+            {#each shortcuts as key}<kbd>{key}</kbd>{/each}
+          </dd>
+        </div>
+      {/each}
+    </dl>
+  </div>
+  <footer class="dialog-footer">
+    <Dialog.Close>
+      {#snippet child({ props })}<Button {...props}>Done</Button>{/snippet}
+    </Dialog.Close>
+  </footer>
+</Dialog.Content>

@@ -1,0 +1,175 @@
+@import 'tailwindcss';
+
+/* Still surfaces and shadcn-svelte semantic colors share one theme. */
+:root {
+  color-scheme: light dark;
+  --app: light-dark(oklch(0.958 0.004 80), oklch(0.2 0.004 80));
+  --background: light-dark(oklch(0.99 0.0025 80), oklch(0.232 0.004 80));
+  --card: light-dark(oklch(0.997 0.001 80), oklch(0.262 0.004 80));
+  --popover: light-dark(oklch(0.997 0.001 80), oklch(0.275 0.005 80));
+  --foreground: light-dark(oklch(0.31 0.008 70), oklch(0.88 0.006 80));
+  --secondary-foreground: light-dark(oklch(0.42 0.008 70), oklch(0.77 0.007 80));
+  /* Keep small labels at AA contrast on muted and card surfaces. */
+  --muted-foreground: light-dark(oklch(0.5 0.009 70), oklch(0.69 0.008 80));
+  --muted: light-dark(oklch(0.957 0.004 80), oklch(0.292 0.005 80));
+  --hover: light-dark(oklch(0.35 0.02 70 / 5%), oklch(1 0.01 80 / 5%));
+  --hover-strong: light-dark(oklch(0.35 0.02 70 / 8%), oklch(1 0.01 80 / 9%));
+  --border: light-dark(oklch(0.915 0.005 80), oklch(1 0.01 80 / 9%));
+  --input: light-dark(oklch(0.87 0.007 80), oklch(1 0.01 80 / 15%));
+  --primary: light-dark(oklch(0.36 0.01 70), oklch(0.85 0.008 80));
+  --primary-foreground: light-dark(oklch(0.985 0.003 80), oklch(0.24 0.005 80));
+  --accent-foreground: light-dark(oklch(0.5 0.065 245), oklch(0.74 0.055 240));
+  --accent: light-dark(oklch(0.952 0.012 240), oklch(0.305 0.02 240));
+  --destructive: light-dark(oklch(0.53 0.11 28), oklch(0.71 0.09 28));
+  --orange: light-dark(oklch(0.6 0.08 55), oklch(0.74 0.07 60));
+  --amber: light-dark(oklch(0.65 0.08 78), oklch(0.76 0.07 82));
+  --blue: light-dark(oklch(0.54 0.065 245), oklch(0.71 0.055 242));
+  --green: light-dark(oklch(0.54 0.06 160), oklch(0.71 0.055 160));
+  --violet: light-dark(oklch(0.53 0.065 300), oklch(0.72 0.055 300));
+  --gray: light-dark(oklch(0.63 0.008 80), oklch(0.6 0.008 80));
+  --scrim: light-dark(oklch(0.2 0.02 265 / 32%), #000000a6);
+  --soft: 0 1px 2px light-dark(oklch(0.2 0.02 265 / 6%), #0004);
+  --raised: 0 0 0 1px var(--border), 0 1px 2px light-dark(oklch(0.2 0.02 265 / 5%), #0003);
+  --popup:
+    0 0 0 1px var(--border), 0 4px 8px -2px light-dark(oklch(0.2 0.02 265 / 8%), #0005),
+    0 16px 36px -8px light-dark(oklch(0.2 0.02 265 / 18%), #0009);
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
+  --color-sidebar: var(--app);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-secondary: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--accent-foreground);
+  --color-hover: var(--hover);
+  --color-hover-strong: var(--hover-strong);
+  --color-scrim: var(--scrim);
+  --shadow-raised: var(--raised);
+  --shadow-button: var(--soft), inset 0 1px 0 light-dark(#ffffff2e, #fff);
+  --shadow-control: 0 0 0 1px var(--input), var(--soft);
+  --shadow-popup: var(--popup);
+}
+
+@layer base {
+  * {
+    min-width: 0;
+    border-color: var(--border);
+    scrollbar-width: thin;
+    scrollbar-color: var(--input) transparent;
+  }
+  body {
+    background: var(--app);
+    color: var(--foreground);
+    font:
+      13px/1.45 'Geist Variable',
+      ui-sans-serif,
+      system-ui,
+      sans-serif;
+    letter-spacing: -0.003em;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+  button {
+    text-align: start;
+  }
+  button:enabled,
+  select {
+    cursor: pointer;
+  }
+  ::placeholder {
+    color: var(--muted-foreground);
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--accent-foreground) 28%, transparent);
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent-foreground);
+    outline-offset: 1px;
+  }
+  svg {
+    flex: none;
+  }
+  svg.lucide {
+    width: 15px;
+    height: 15px;
+    stroke-width: 1.9;
+  }
+  kbd {
+    display: inline-grid;
+    place-items: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    font:
+      500 10.5px/1 'Geist Mono Variable',
+      ui-monospace,
+      monospace;
+    border-radius: 4px;
+    background: var(--muted);
+    box-shadow: inset 0 0 0 1px var(--border);
+    color: var(--muted-foreground);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
+}
+
+@layer components {
+  .header-row {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    height: 48px;
+    padding: 0 12px 0 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .project-mark {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 17px;
+    height: 17px;
+    color: color-mix(in oklab, var(--project, #5d8a82) 40%, var(--foreground));
+    font-size: 9.5px;
+    font-weight: 600;
+    border-radius: 5px;
+    background: color-mix(in oklab, var(--project, #5d8a82) 26%, var(--card));
+  }
+  .dialog-footer {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: end;
+    padding: 12px 16px;
+    border-top: 1px solid var(--border);
+    background: color-mix(in oklab, var(--popover), var(--muted) 40%);
+  }
+}
