@@ -43,6 +43,35 @@ describe('session snapshot eviction', () => {
       c.clear();
     }
   );
+  it('retires both directories and ignores a late refresh after a project settings denial', async () => {
+    const c = client();
+    const directory = [...scope, 'projects'];
+    const admin = [...scope, 'admin', 'projects'];
+    const p = { id: 'p' };
+    c.setQueryData(directory, [p]);
+    c.setQueryData(admin, { items: [{ project: p }] });
+    let release!: (value: { id: string }[]) => void;
+    const wait = new Promise<{ id: string }[]>((resolve) => {
+      release = resolve;
+    });
+    const observer = new QueryObserver(c, { queryKey: directory, queryFn: () => wait });
+    const detach = observer.subscribe(() => {});
+    expect(c.getQueryState(directory)?.fetchStatus).toBe('fetching');
+    await expect(
+      c.fetchQuery({
+        queryKey: [...scope, 'projectSettings', 'p'],
+        queryFn: () => Promise.reject(denied)
+      })
+    ).rejects.toBe(denied);
+    release([p]);
+    await wait;
+    await Promise.resolve();
+    expect(c.getQueryData(directory)).toBeUndefined();
+    expect(c.getQueryState(directory)?.error).toBe(denied);
+    expect(c.getQueryData(admin)).toBeUndefined();
+    detach();
+    c.clear();
+  });
   it('invalidates inactive project snapshots when membership disappears from the directory', async () => {
     const c = client();
     const directory = [...scope, 'projects'];
@@ -84,6 +113,7 @@ describe('session snapshot eviction', () => {
     const c = client();
     const board = [...scope, 'board', 'p', 'b'];
     c.setQueryData(board, 'current board');
+    c.setQueryData([...scope, 'projects'], [{ id: 'p' }]);
     c.setQueryData(chart, 'cached chart');
     const observer = new QueryObserver(c, {
       queryKey: board,
@@ -99,6 +129,7 @@ describe('session snapshot eviction', () => {
       c.fetchQuery({ queryKey: [...scope, 'issue', 'p', 7], queryFn: () => Promise.reject(denied) })
     ).rejects.toBe(denied);
     expect(c.getQueryData(board)).toBe('current board');
+    expect(c.getQueryData([...scope, 'projects'])).toEqual([{ id: 'p' }]);
     expect(c.getQueryData(chart)).toBeUndefined();
     detach();
     c.clear();

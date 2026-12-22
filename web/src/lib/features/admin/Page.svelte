@@ -1,7 +1,6 @@
 <script lang="ts" generics="T">
   import { untrack, type Snippet } from 'svelte';
-  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { ApiError } from '$lib/api/client';
+  import { createQuery } from '@tanstack/svelte-query';
   import { useSession } from '$lib/state/session';
   import { failure, retryable } from '$lib/state/requests';
   import { Button } from '$lib/components/ui/button';
@@ -29,7 +28,6 @@
   } = $props();
   const session = useSession();
   const changes = new Changes(untrack(() => projectId));
-  const client = useQueryClient();
   const allowed = $derived(session.me.permissions.includes(permission));
   const query = createQuery(() => ({
     enabled: allowed,
@@ -39,19 +37,6 @@
     queryFn: ({ signal }) => load(signal),
     gcTime: 0
   }));
-
-  // The settings shell owns the visible-project list. Recheck that list too
-  // if this narrower read learns of a revocation first.
-  $effect(() => {
-    const error = query.error;
-    if (
-      permission === 'project.manage' &&
-      error instanceof ApiError &&
-      [403, 404, 410].includes(error.status)
-    ) {
-      void client.invalidateQueries({ queryKey: [...session.scope, 'projects'] });
-    }
-  });
 </script>
 
 <div class="admin-page grid gap-5 wrap-anywhere">

@@ -259,3 +259,35 @@ for (const { late, status } of [
     }
   );
 }
+
+test('Back cannot reopen transfers after Details denies access and the project directory goes offline', async ({
+  page
+}) => {
+  const p = await newProject(page.request);
+  const path = '/p/' + p.key + '/settings/data';
+  await page.goto(path);
+  await expect(field(page, 'Jira CSV file')).toBeVisible();
+  await page.route('**/api/v1' + p.route + '/settings', (route) =>
+    route.fulfill({ status: 404, json: { code: 'not_found', message: 'Project unavailable.' } })
+  );
+  await page.route('**/api/v1/projects', (route) =>
+    route.fulfill({ status: 503, json: { code: 'unavailable', message: 'Directory offline' } })
+  );
+  const denial = page.waitForResponse(
+    (r) => r.url().endsWith(p.route + '/settings') && r.status() === 404
+  );
+  await link(page, 'Details').click();
+  await denial;
+  await expect(page.getByRole('alert')).toContainText('Project unavailable.');
+  await button(page, 'Retry').click();
+  await expect(page.getByRole('alert')).toContainText('Directory offline');
+  await page.goBack();
+  await expect(page).toHaveURL(path);
+  await expect(page.getByRole('alert').first()).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('Zinc ' + p.key);
+  await expect(field(page, 'Jira CSV file')).toHaveCount(0);
+  await expect(button(page, 'Export CSV')).toHaveCount(0);
+  await page.unroute('**/api/v1/projects');
+  await button(page, 'Retry').first().click();
+  await expect(field(page, 'Jira CSV file')).toBeVisible();
+});

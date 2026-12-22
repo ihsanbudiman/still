@@ -18,6 +18,8 @@ const projectReads = new Set([
 export function sessionCache(scope: readonly string[], onError: (error: unknown) => void) {
   const kind = (entry: Entry) => entry.queryKey[scope.length];
   const project = (entry: Entry) => entry.queryKey[scope.length + 1];
+  const admin = (entry: Entry) => kind(entry) === 'admin' && project(entry) === 'projects';
+  const directory = (entry: Entry) => admin(entry) || kind(entry) === 'projects';
   let allowed = new Set<string>();
 
   function discard(entry: Query, error: ApiError) {
@@ -48,15 +50,17 @@ export function sessionCache(scope: readonly string[], onError: (error: unknown)
       // Always evict inactive variants, even when the denied endpoint can
       // also indicate one deleted issue, board or sprint.
       for (const other of cache.findAll({ queryKey: scope })) {
-        if (other === query || project(other) !== id) continue;
-        if (denied || !other.isActive()) discard(other, error);
+        if (other === query) continue;
+        // A project-wide denial also invalidates both lists of visible projects.
+        // A failed refresh must not reopen settings using the previous list.
+        if (denied && directory(other)) discard(other, error);
+        else if (project(other) === id && (denied || !other.isActive())) discard(other, error);
       }
     },
     onSuccess(data, query) {
       // Either complete directory can report a lost private grant. Retire
       // the other directory too so Back can't reuse stale project metadata.
-      const admin = (entry: Entry) => kind(entry) === 'admin' && project(entry) === 'projects';
-      if (!admin(query) && kind(query) !== 'projects') return;
+      if (!directory(query)) return;
       const projects = admin(query)
         ? (data as AdminProjects).items.map((item) => item.project)
         : (data as Project[]);
@@ -71,12 +75,7 @@ export function sessionCache(scope: readonly string[], onError: (error: unknown)
       for (const entry of cache.findAll({ queryKey: scope })) {
         if (entry === query) continue;
         const id = project(entry);
-        if (
-          (typeof id === 'string' && revoked.has(id)) ||
-          admin(entry) ||
-          kind(entry) === 'projects'
-        )
-          discard(entry, hidden);
+        if ((typeof id === 'string' && revoked.has(id)) || directory(entry)) discard(entry, hidden);
       }
     }
   });
