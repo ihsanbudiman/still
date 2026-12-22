@@ -179,7 +179,6 @@
     />
     <button
       type="button"
-      aria-label="Attach a file"
       aria-describedby={uid + '-hint'}
       bind:this={browse}
       class={[
@@ -202,12 +201,11 @@
     >
       <Paperclip />
       <span>
-        <span class="font-medium">Attach a file</span> · Drop here or
-        <span class="underline underline-offset-2">browse</span>
+        <span class="font-medium">Attach a file</span>
       </span>
     </button>
     <p id={uid + '-hint'} class="text-xs text-muted-foreground">
-      PNG, JPEG, PDF or text (.txt) · Up to 25 MiB
+      Drop here or browse for a PNG, JPEG, PDF or text file (.txt) up to 25 MiB.
     </p>
   {/if}
   {#if !removal}
