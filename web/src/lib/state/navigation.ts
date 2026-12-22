@@ -28,13 +28,16 @@ export function parseIssueKey(value?: string | null) {
 
 // Allow only known application destinations, never an absolute/network URL.
 export function returnPath(value: string | null) {
-  if (!value) return '/';
+  if (!value || value.includes('#') || /[\r\n\t]/.test(value)) return '/';
   const path = value.split('?', 1)[0];
   const named = path.match(/^\/p\/[a-z][a-z0-9]{1,9}\/board\/([^/]+)$/i);
   if (
     (named && validBoardId(named[1])) ||
     path === '/' ||
     path === '/inbox' ||
+    path === '/account' ||
+    /^\/admin\/(general|people|roles|projects|security|audit|operations)$/.test(path) ||
+    /^\/p\/[a-z][a-z0-9]{1,9}\/settings\/(general|access|data)$/i.test(path) ||
     (path.startsWith('/docs/') && validBoardId(path.slice(6))) ||
     /^\/p\/[a-z][a-z0-9]{1,9}(?:\/(?:board|backlog|issues|timeline|burndown|docs))?$/i.test(path) ||
     /^\/issue\/[a-z][a-z0-9]{1,9}-[1-9]\d*$/i.test(path)

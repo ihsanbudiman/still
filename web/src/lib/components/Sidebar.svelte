@@ -7,10 +7,13 @@
     LockKeyhole,
     LogOut,
     Monitor,
+    KeyRound,
+    Settings2,
     Plus,
     Search,
     SunMoon
   } from '@lucide/svelte';
+  import { goto } from '$app/navigation';
   import { myWork, viewPath, type View } from '$lib/state/navigation';
   import { toggleTheme, applyTheme } from '$lib/state/theme';
   import { useSession } from '$lib/state/session';
@@ -41,6 +44,10 @@
     newProject?: () => void;
   } = $props();
   const session = useSession();
+  function settings(path: string) {
+    navigate();
+    void goto(path);
+  }
 </script>
 
 <aside aria-label="Sidebar">
@@ -111,9 +118,13 @@
       </a>
     {/each}
   </nav>
+  {#if session.me.permissions.includes('workspace.admin')}
+    <a class="entry" href="/admin/general" onclick={navigate}><Settings2 />Workspace settings</a>
+  {/if}
   <Menu
     class="entry profile"
     items={[
+      { name: 'Account security', icon: KeyRound, run: () => settings('/account') },
       { name: 'Switch light or dark', icon: SunMoon, run: toggleTheme },
       { name: 'Use system theme', icon: Monitor, run: () => applyTheme('system') },
       { name: 'Shortcuts', icon: Keyboard, run: shortcuts },

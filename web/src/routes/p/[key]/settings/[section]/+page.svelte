@@ -1,0 +1,43 @@
+<script lang="ts">
+  import { createQuery } from '@tanstack/svelte-query';
+  import { listProjects } from '$lib/api/client';
+  import Settings from '$lib/components/Settings.svelte';
+  import ProjectSettings from '$lib/features/admin/ProjectSettings.svelte';
+  import Transfer from '$lib/features/transfer/Transfer.svelte';
+  import Notice from '$lib/components/Notice.svelte';
+  import { useSession } from '$lib/state/session';
+  import { useProjectRechecks } from '$lib/state/project-denial';
+  import { failure } from '$lib/state/requests';
+  import type { PageProps } from './$types';
+
+  let { data }: PageProps = $props();
+  const session = useSession();
+  const rechecking = useProjectRechecks();
+  const projects = createQuery(() => ({
+    queryKey: [...session.scope, 'projects'],
+    queryFn: ({ signal }) => listProjects(signal)
+  }));
+  const project = $derived(projects.data?.find((p) => p.key === data.projectKey));
+  const allowed = $derived(
+    session.me.permissions.includes(data.section === 'data' ? 'csv.export' : 'project.manage')
+  );
+</script>
+
+<svelte:head><title>Project settings · Still</title></svelte:head>
+{#if projects.isPending || (project && rechecking.has(project.id))}
+  <Notice message="Checking project access…" />
+{:else if projects.isError}
+  <Notice message={failure(projects.error)} retry={() => projects.refetch()} home />
+{:else if !project || !allowed}
+  <Notice message="Project settings are unavailable or you don’t have access." home />
+{:else}
+  <Settings {project}>
+    {#key project.id + '/' + data.section}
+      {#if data.section === 'data'}
+        <Transfer {project} />
+      {:else}
+        <ProjectSettings projectKey={data.projectKey} section={data.section} />
+      {/if}
+    {/key}
+  </Settings>
+{/if}

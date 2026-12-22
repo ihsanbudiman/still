@@ -29,6 +29,10 @@ describe('login return paths', () => {
       expect(returnPath(path)).toBe(path);
     }
   });
+  it.each(['/admin/security', '/admin/people', '/account', '/p/AB/settings/access'])(
+    'restores an authenticated settings destination %s',
+    (path) => expect(returnPath(path)).toBe(path)
+  );
   it('keeps a named board and its group when returning from sign in', () => {
     const id = 'ab9236a2-1a2b-4b1f-8a19-5e44b6f8d9a9';
     const named = boardPath('AB', 'default', id) + '?group=epic&issue=AB-10';
@@ -37,6 +41,12 @@ describe('login return paths', () => {
     expect(boardPath('AB', id, id)).toBe('/p/AB/board');
   });
   it.each([
+    '/invite',
+    '/reset',
+    '/join',
+    '/admin/unknown',
+    '/account?email=me#sensitive',
+    '/p/AA/settings/unknown',
     '/docs/abc',
     '/docs/ab9236a2-1a2b-4b1f-8a19-5e44b6f8d9a9/extra',
     '/inbox//other.invalid',

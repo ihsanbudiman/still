@@ -94,6 +94,10 @@
           Refresh projects
         </Button>
       {/if}
+      {#if admin}
+        <Button variant="outline" href="/admin/general">Workspace settings</Button>
+      {/if}
+      <Button variant="outline" href="/account">Account security</Button>
       <Button variant="ghost" onclick={session.signOut} disabled={session.signingOut}>
         Sign out
       </Button>

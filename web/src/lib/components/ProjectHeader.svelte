@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { ChevronRight, PanelLeft, Plus } from '@lucide/svelte';
+  import { ArrowLeftRight, ChevronRight, PanelLeft, Plus, Settings } from '@lucide/svelte';
   import { Button } from './ui/button';
   import { viewPath } from '$lib/state/navigation';
   import type { Project } from '$lib/api/client';
+  import { useSession } from '$lib/state/session';
+  const session = useSession();
   let {
     project,
     title,
@@ -48,6 +50,27 @@
     <h1 class="truncate" aria-current="page">{title}</h1>
   </nav>
   <div class="grow"></div>
+  {#if session.me.permissions.includes('project.manage')}
+    <Button
+      variant="ghost"
+      size="icon"
+      aria-label="Project settings"
+      title="Project settings"
+      href={'/p/' + project.key + '/settings/general'}
+    >
+      <Settings />
+    </Button>
+  {:else if session.me.permissions.includes('csv.export')}
+    <Button
+      variant="ghost"
+      size="icon"
+      aria-label="Export CSV"
+      title="Export CSV"
+      href={'/p/' + project.key + '/settings/data'}
+    >
+      <ArrowLeftRight />
+    </Button>
+  {/if}
   {#if create}
     <Button onclick={create} aria-keyshortcuts="C">
       <Plus />Create<kbd aria-hidden="true">C</kbd>
