@@ -24,7 +24,7 @@ Use the milestone table for status and the checkboxes for work. Assign an owner 
 | M2 | Issues, All issues and My work | M1 | Done | [Gates and evidence](docs/quality/README.md#m2) |
 | M3 | Boards and workflows | M2 | Done | [Gates and evidence](docs/quality/README.md#m3) |
 | M4 | Backlog, sprints and history capture | M3 | Done | [Gates and evidence](docs/quality/README.md#m4) |
-| M5 | Burndown and Timeline | M4 | In progress | [Gates and evidence](docs/quality/README.md#m5) |
+| M5 | Burndown and Timeline | M4 | Done | [Gates and evidence](docs/quality/README.md#m5) |
 | M6 | Collaboration, Docs and Inbox | M2; can run alongside M3–M5 | Not started | — |
 | M7 | Administration, CSV and release readiness | M5, M6 | Not started | — |
 | M8 | GitHub integration | M7 | Deferred | D7 |
@@ -112,10 +112,10 @@ Workspace administration is workspace-scoped. Project moderation and configurati
 
 ### M5 — Burndown and Timeline
 
-- [ ] Implement the [sprint reporting specification](#sprint-reporting-specification) in Go. Render the chart in SVG with pointer and keyboard inspection, summary metrics, date labels and linked events. Handle planned, empty, untracked and completed sprints.
-- [ ] Build Timeline with epic and issue bars, sprint rows, a today marker and a date range derived from project data. Bars are read-only in the mockup.
-- [ ] Add Valkey for shared project configuration and computed reports, with timeouts, failure metrics and PostgreSQL fallback.
-- [ ] **Accept:** Both golden fixtures below match. Test compound edits, weekends, one-day sprints, overdue and early completion, timezone boundaries and daylight saving. Closing stops actuals at completion. Subsequent changes cannot rewrite history. Cache on, off and interrupted return identical data.
+- [x] Implement the [sprint reporting specification](#sprint-reporting-specification) in Go. Render the chart in SVG with pointer and keyboard inspection, summary metrics, date labels and linked events. Handle planned, empty, untracked and completed sprints.
+- [x] Build Timeline with epic and issue bars, sprint rows, a today marker and a date range derived from project data. Bars are read-only in the mockup.
+- [x] Add Valkey for shared project configuration and computed reports, with timeouts, failure metrics and PostgreSQL fallback.
+- [x] **Accept:** Both golden fixtures below match. Test compound edits, weekends, one-day sprints, overdue and early completion, timezone boundaries and daylight saving. Closing stops actuals at completion. Subsequent changes cannot rewrite history. Cache on, off and interrupted return identical data.
 
 ### M6 — Collaboration, Docs and Inbox
 

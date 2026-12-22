@@ -178,3 +178,41 @@ The independent QA run passed 14 WebKit cases on `aeeb13c`. The two reviewers fo
 ## M5
 
 The [reporting and timeline contract](m5.md) records the planner's findings, calendar rules, cache boundaries and verification plan. The existing sprint history supplies all calculations.
+
+### M5 verification
+
+- `b6f4d3c` defines the API. `3213ed3` streams sprint history, returns lightweight Timeline rows, and caches shared configuration and calculated reports. Authorization and personal projections remain database reads on every request. The initial compile exposed a method-name collision with the older issue activity helper. The fix includes both callers.
+- Thirty targeted Go tests passed with race detection across three runs. The pure tests exercise both Sprint 24 series, direct recounts after generated changes, daylight-saving boundaries, leap days, calendar extremes, one-day and overdue sprints, and independent page windows. The PostgreSQL cases cover closure and carry, later edits and deletes, unavailable links, revocation and late cache fills. The optional large document workload remains a separate release check.
+- `0ff26e8` adds `make test-cache`. In an isolated Docker stack the check warmed both report units and project options, confirmed cache hits, stopped Valkey and compared the returned data against the saved responses. The app remained ready and returned identical values. After restart and the breaker delay, responses still matched and hits resumed. Run this separately from the default CI script.
+- `bb76624` and `dd24b7a` add the report views, test histories and browser journeys. Svelte and TypeScript checks passed with no application diagnostics. All 13 report unit tests passed. Chromium passed 11 of 11 on the second run, including WCAG scans, keyboard, touch, exact focus, narrow dark and wide light layouts. The first run correctly rejected an attempt to activate an empty sprint. The corrected test uses an empty effective history, alongside an untracked archive and a planned sprint with no issues.
+- The Sprint 24 fixture runs through PostgreSQL and the browser. On 22 December 2026 it shows 31 points remaining versus a 12-point guideline and nine issues versus a three-issue guideline. The archive traverses a leap day and 101 changes across separate date and event windows. The mobile layout now wraps long metadata and keeps undated labels clear of the sticky issue titles.
+- Backend review passed on `0ff26e8`. Each uncached report reads the event stream through the selected revision. M7 should profile full-history cost with the large workload.
+
+### M5 review corrections
+
+The first independent WebKit run passed all 11 tests. The UI reviewer identified five additional cases. Seven focused Chromium regressions reproduced all five before the fixes.
+
+| Observed failure | Correction |
+|---|---|
+| A 404 followed by a temporary failure made stale private rows visible again in both views. | `3a9454f` discards denied query data. A new successful read is required before rows return. |
+| Deleting from a report could leave dead links visible or lose focus when the refresh failed. | The same change cancels old reads and updates Timeline rows, parent progress and historical availability before closing the panel. |
+| Reloading a panel opened from the second event for an issue returned focus to the first. | The URL records the event sequence. Closing removes the sequence and restores the matching event if available. |
+| Timeline used the viewer's date for sprint state. | `a755242` uses the sprint's calendar for Scheduled and Overdue, and the viewer's date for Today. The regression uses Honolulu and Jakarta. |
+| Collapsing an epic repeated on the second page left a stale URL. | The same change selects the page containing the epic and keeps focus on its toggle. |
+
+The corrected build passed all 35 Chromium checks, including issue drafts, deletion, Undo and Board recovery. The report and shared-state suites passed 30 unit tests. The Svelte and TypeScript checks reported no diagnostics.
+
+The second WebKit run passed all 18 cases. Re-review reproduced three longer sequences in Chromium. Switching from an allowed points view to a denied issues view and back during an outage exposed the other cached unit. Reloading a parent issue lost the original event. Back after collapsing an epic could restore a page that no longer existed.
+
+- `facda0c` purges inactive variants of the denied sprint and retains the opening event and issue across related-issue navigation.
+- `4d28ff5` ties the expansion state to each history entry and navigates to the page containing the epic. The first correction still used the previous route's query string after a shallow navigation. The trace confirmed the browser had already changed the address. The final correction passed 23 Chromium cases and the application checks.
+
+WebKit passed 20 of 20 on `4d28ff5`. The reviewer confirmed the individual fixes and identified a separate cross-view disclosure. The test warmed Burndown, received 404 on Timeline, went Back and returned 503 on the Burndown read. The original build redisplayed the cached issue titles.
+
+`f1180c6` applies project access changes in the shared session query cache. It evicts other views after project denial, cancels stale reads and handles removal from the project directory. Unit coverage distinguishes transient failures, individual missing objects and unrelated projects. After correction, 33 unit and 52 Chromium tests passed, including Board, Backlog and report recovery. Svelte and TypeScript checks reported no diagnostics.
+
+The focused WebKit recheck of `f1180c6` passed 8 of 8, including browser Back during the simulated outage and a subsequent authorized retry. UI review confirmed the access correction, then found a keyboard focus issue on Timeline when navigating from a story to a sub-task. The new test reproduced focus returning to the first row after a reload. `44891ff` preserves the originating issue in both report URLs, independently of the panel's current issue. All 22 report cases passed in Chromium. Svelte and TypeScript checks were clean.
+
+The focused WebKit recheck of `44891ff` passed 9 of 9. UI review then found that going to Full view and returning via Back remounted the report without its opener. Two Chromium tests reproduced this. `4395bd4` stores the opening issue and event number in router state as well as the URL. Both reports now restore focus through Back, Close, Forward and Escape. Chromium passed 39 of 39 with Board and issue-panel coverage. WebKit passed all 11 focused recovery tests. Both isolated stacks were removed.
+
+**Gate result** · Both independent code reviews and independent QA passed. The backend passed on `0ff26e8`, with no later server changes. The UI and final QA passed on `4395bd4`. For a removed opener, focus can fall back to the first surviving link or selected tab. Preferring a nearby link on long reports remains a non-blocking improvement.
