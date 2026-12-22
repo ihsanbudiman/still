@@ -259,6 +259,14 @@ func TestSprintEventsBulkRollbackAcrossChunks(t *testing.T) {
 	in := api.DeleteColumnInput{ExpectedWorkflowVersion: impact.WorkflowVersion, ExpectedProjectRevision: impact.ProjectRevision, DestinationId: &b.Columns[1].Id}
 	expect(t, s.request(s.admin, "/projects/EB/columns/"+b.Columns[3].Id+"/delete", "reassign", in), 200)
 	s.eventRecount(t, active, 198)
+	// Neither a 66-card write nor a workflow transfer may cross the
+	// reporting boundary partway through its history or event chunks.
+	s.assertWorkflow(t, `SELECT count(*)=2 AND bool_and(instants=1 AND matches)
+        FROM (SELECT e.source,count(DISTINCT e.occurred_at) AS instants,
+            bool_and(e.occurred_at=h.created_at) AS matches
+            FROM sprint_events e JOIN issue_history h
+              ON h.issue_id=e.issue_id AND h.source||'.'||h.action=e.source
+            WHERE e.sprint_id=$1 GROUP BY e.source) mutations`, active.Id)
 }
 
 func TestSprintEventsSkipUntrackedImports(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -19,11 +20,12 @@ import (
 )
 
 type Tx struct {
-	Actor     access.Actor
-	Q         *store.Queries
-	db        pgx.Tx
-	ProjectID string
-	deletion  *idempotency.Request
+	Actor      access.Actor
+	Q          *store.Queries
+	db         pgx.Tx
+	ProjectID  string
+	deletion   *idempotency.Request
+	recordedAt time.Time
 }
 
 // DeleteReplay allows a removed resource to resolve only for its original

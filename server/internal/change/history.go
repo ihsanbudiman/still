@@ -32,6 +32,17 @@ type snapshot struct {
 // Large subtree operations send bounded groups, not a round trip per
 // descendant. The caller holds the project lock through this entire change.
 func (t *Tx) Record(ctx context.Context, source, action string, changes ...Transition) error {
+	if len(changes) == 0 {
+		return nil
+	}
+	// One logical write can span many Record calls. Stamp every chunk
+	// after the project lock, including when the write crosses midnight.
+	// Transaction start could predate waiting for the lock.
+	if t.recordedAt.IsZero() {
+		if err := t.db.QueryRow(ctx, "SELECT statement_timestamp()").Scan(&t.recordedAt); err != nil {
+			return err
+		}
+	}
 	// A 200-issue edit can exceed PostgreSQL's per-array JSONB size
 	// limit when the snapshots contain long, richly formatted documents.
 	// Bound each statement while retaining the transaction and lock.
@@ -85,14 +96,14 @@ func (t *Tx) recordHistory(ctx context.Context, source, action string, changes [
 			jsonb_build_object('column_name',prior.name,'column_category',prior.category,'sprint_name',old_sprint.name) ||
 				CASE WHEN e.previous ? 'body' THEN e.previous ELSE e.previous || jsonb_build_object('body',i.body) END,
 			e.current_state || jsonb_build_object('body',i.body,'column_name',col.name,'column_category',col.category,'sprint_name',new_sprint.name),
-			statement_timestamp()
+			$6
 		FROM jsonb_to_recordset($5::jsonb) e(previous jsonb,current_state jsonb)
 		JOIN issues i ON i.id=(e.current_state->>'id')::uuid AND i.body_version=(e.current_state->>'body_version')::bigint
 		JOIN columns col ON col.project_id=i.project_id AND col.id=(e.current_state->>'column_id')::uuid
 		LEFT JOIN columns prior ON prior.project_id=i.project_id AND prior.id=(e.previous->>'column_id')::uuid
 		LEFT JOIN sprints old_sprint ON old_sprint.project_id=i.project_id AND old_sprint.id=(e.previous->>'sprint_id')::uuid
 		LEFT JOIN sprints new_sprint ON new_sprint.project_id=i.project_id AND new_sprint.id=(e.current_state->>'sprint_id')::uuid
-		JOIN projects p ON p.id=i.project_id WHERE p.id=$1`, t.ProjectID, t.Actor.UserID, source, action, events)
+		JOIN projects p ON p.id=i.project_id WHERE p.id=$1`, t.ProjectID, t.Actor.UserID, source, action, events, t.recordedAt)
 	if err == nil && tag.RowsAffected() != int64(len(changes)) {
 		return errors.New("missing issue history row")
 	}

@@ -143,9 +143,9 @@ func (t *Tx) recordSprintEvents(ctx context.Context, source string, changes []Tr
 		) INSERT INTO sprint_events
 			(workspace_id,project_id,sprint_id,seq,issue_id,actor_id,source,action,occurred_at,before_state,after_state)
 			SELECT r.workspace_id,r.project_id,r.id,r.base+n,(coalesce(e->'after',e->'before')->>'id')::uuid,
-				$4,$5,e->>'action',statement_timestamp(),e->'before',e->'after'
+				$4,$5,e->>'action',$7,e->'before',e->'after'
 			FROM reserved r CROSS JOIN jsonb_array_elements($6::jsonb) WITH ORDINALITY events(e,n)`,
-		t.ProjectID, sprintID, len(events), t.Actor.UserID, source, events)
+		t.ProjectID, sprintID, len(events), t.Actor.UserID, source, events, t.recordedAt)
 	if err != nil {
 		return err
 	}
