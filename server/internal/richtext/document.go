@@ -28,7 +28,29 @@ func Plain(value string) api.RichText {
 var errBody = errors.New("document contains unsupported formatting")
 var errLimit = errors.New("document exceeds its size or nesting limit")
 
+type Content struct {
+	Text                     string
+	Mentions, Issues, Images []string
+}
+
+// Inspect accepts the collaboration nodes and returns references that must
+// be authorized by the caller before saving the document.
+func Inspect(body api.RichText, maxChars int, page bool) (Content, error) {
+	var out Content
+	if body["type"] != "doc" || maxChars < 1 {
+		return out, errBody
+	}
+	v := validator{max: maxChars, content: &out, page: page}
+	if err := v.node(body, 0); err != nil {
+		return Content{}, err
+	}
+	out.Text = v.text.String()
+	return out, nil
+}
+
 type validator struct {
+	content                   *Content
+	page                      bool
 	text                      strings.Builder
 	blocks, nodes, chars, max int
 }
@@ -71,7 +93,7 @@ func (v *validator) node(n map[string]any, level int) error {
 		case "type":
 		case "attrs":
 			attrs, ok := value.(map[string]any)
-			if !ok || !validAttrs(kind, attrs) {
+			if !ok || (!validAttrs(kind, attrs) && !(v.page && kind == "heading" && len(attrs) == 1 && integerIn(attrs["level"], 1, 1))) {
 				return errBody
 			}
 		case "text":
@@ -103,6 +125,50 @@ func (v *validator) node(n map[string]any, level int) error {
 		return v.write(s)
 	case "hardBreak":
 		return v.write("\n")
+	case "mention", "issueChip", "privateImage":
+		if v.content == nil || len(n) != 2 {
+			return errBody
+		}
+		attrs, ok := n["attrs"].(map[string]any)
+		if !ok {
+			return errBody
+		}
+		id, ok := attrs["id"].(string)
+		if !ok || len(id) != 36 {
+			return errBody
+		}
+		switch kind {
+		case "mention":
+			v.content.Mentions = append(v.content.Mentions, id)
+		case "issueChip":
+			v.content.Issues = append(v.content.Issues, id)
+		case "privateImage":
+			v.content.Images = append(v.content.Images, id)
+		}
+		if len(v.content.Mentions)+len(v.content.Issues)+len(v.content.Images) > 256 {
+			return errLimit
+		}
+		return v.write("\uFFFC")
+	case "taskList", "taskItem", "table", "tableRow", "tableHeader", "tableCell":
+		if !v.page || len(children) == 0 || (kind == "taskItem" && n["attrs"] == nil) {
+			return errBody
+		}
+		if kind == "table" {
+			if len(children) > 100 {
+				return errLimit
+			}
+			columns := 0
+			for i, raw := range children {
+				row, _ := raw.(map[string]any)
+				cells, _ := row["content"].([]any)
+				if i == 0 {
+					columns = len(cells)
+				}
+				if columns == 0 || columns > 20 || len(cells) != columns {
+					return errBody
+				}
+			}
+		}
 	case "horizontalRule", "paragraph", "heading", "codeBlock":
 		if kind == "heading" && n["attrs"] == nil {
 			return errBody
@@ -141,10 +207,18 @@ func allows(parent, child string, index int) bool {
 	case "codeBlock":
 		return child == "text"
 	case "paragraph", "heading":
-		return child == "text" || child == "hardBreak"
+		return child == "text" || child == "hardBreak" || child == "mention" || child == "issueChip" || child == "privateImage"
+	case "taskList":
+		return child == "taskItem"
+	case "table":
+		return child == "tableRow"
+	case "tableRow":
+		return child == "tableHeader" || child == "tableCell"
+	case "tableHeader", "tableCell":
+		return child == "paragraph" || child == "bulletList" || child == "orderedList" || child == "taskList" || child == "heading" || child == "blockquote" || child == "codeBlock" || child == "horizontalRule"
 	case "orderedList", "bulletList":
 		return child == "listItem"
-	case "listItem":
+	case "listItem", "taskItem":
 		if index == 0 {
 			return child == "paragraph"
 		}
@@ -153,7 +227,9 @@ func allows(parent, child string, index int) bool {
 		return false
 	}
 	switch child {
-	case "paragraph", "heading", "bulletList", "orderedList", "blockquote", "codeBlock", "horizontalRule":
+	case "table":
+		return parent == "doc"
+	case "paragraph", "heading", "bulletList", "orderedList", "blockquote", "codeBlock", "horizontalRule", "taskList":
 		return true
 	}
 	return false
@@ -174,6 +250,32 @@ func integerIn(value any, min, max int) bool {
 
 func validAttrs(kind string, attrs map[string]any) bool {
 	switch kind {
+	case "mention", "privateImage", "issueChip":
+		id, ok := attrs["id"].(string)
+		return ok && len(id) == 36 && len(attrs) == 1
+	case "taskItem":
+		_, ok := attrs["checked"].(bool)
+		return ok && len(attrs) == 1
+	case "tableHeader", "tableCell":
+		for k, v := range attrs {
+			switch k {
+			case "colspan", "rowspan":
+				if !integerIn(v, 1, 1) {
+					return false
+				}
+			case "colwidth":
+				if v != nil {
+					return false
+				}
+			case "align":
+				if v != nil && v != "left" && v != "right" && v != "center" {
+					return false
+				}
+			default:
+				return false
+			}
+		}
+		return true
 	case "heading":
 		return len(attrs) == 1 && integerIn(attrs["level"], 2, 3)
 	case "orderedList":
