@@ -49,6 +49,9 @@
     return {
       queryKey: [...session.scope, 'draftIssues', project.id, ids],
       enabled: ids.length > 0,
+      // The lazy editor may not read source.issues until after the request
+      // finishes. Subscribe to the result even when only isError was read.
+      notifyOnChangeProps: ['data', 'isError'],
       gcTime: 0,
       queryFn: async ({ signal }) => {
         const result: IssueRef[] = [];
