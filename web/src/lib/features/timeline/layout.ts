@@ -1,5 +1,6 @@
 import type { Timeline, TimelineIssue, TimelineSprint } from '$lib/api/client';
 import { dayLabel, iso, ordinal, rangeLabel } from './calendar';
+import { today as sprintDay } from '../sprints/lifecycle';
 
 export type Row = {
   id: string;
@@ -56,6 +57,15 @@ export function rows(data: Timeline) {
   return result;
 }
 
+export function epicPage(all: Row[], collapsed: ReadonlySet<string>, id: string) {
+  let index = 0;
+  for (const row of all) {
+    if (row.id === id) return Math.floor(index / pageSize) + 1;
+    if (!row.parent || !collapsed.has(row.parent.id)) index++;
+  }
+  return 1;
+}
+
 // A page beginning inside an epic still shows its parent and collapse control.
 export function rowPage(all: Row[], collapsed: ReadonlySet<string>, page: number) {
   const visible = collapsed.size
@@ -80,12 +90,25 @@ export function dates(row: Row) {
   return 'No dates yet';
 }
 
+export function sprintStatus(sprint: TimelineSprint, now: Date) {
+  if (sprint.state !== 'active') return sprint.state === 'planned' ? 'Planned' : 'Completed';
+  try {
+    const date = sprintDay(sprint.timezone, now);
+    if (sprint.startDate && date < sprint.startDate) return 'Scheduled';
+    if (sprint.endDate && date > sprint.endDate) return 'Overdue';
+  } catch {
+    // If this browser lacks the saved timezone, retain the server's state.
+  }
+  return 'Active';
+}
+
 export function overdue(row: Row, today: string) {
   return !!(
+    row.issue &&
     row.end &&
     row.end < today &&
     !row.inferred &&
-    (row.issue ? row.issue.category !== 'done' : row.sprint?.state === 'active')
+    row.issue.category !== 'done'
   );
 }
 

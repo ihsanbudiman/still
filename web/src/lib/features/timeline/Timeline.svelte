@@ -21,7 +21,18 @@
   import IssueType from '../board/IssueType.svelte';
   import { preserveFocus } from '../board/focus';
   import { dayLabel, localDay, iso, validDate } from './calendar';
-  import { dates, extent, overdue, position, rowPage, rows, viewport, type Row } from './layout';
+  import {
+    dates,
+    epicPage,
+    extent,
+    overdue,
+    position,
+    rowPage,
+    rows,
+    sprintStatus,
+    viewport,
+    type Row
+  } from './layout';
 
   let {
     options,
@@ -60,9 +71,10 @@
       !Number.isSafeInteger(+requested)
   );
   const list = $derived(rowPage(all, collapsed, invalid ? 1 : +requested));
-  let today = $state(localDay(new Date()));
+  let instant = $state.raw(new Date());
+  const today = $derived(localDay(instant));
   $effect(() => {
-    const timer = setInterval(() => (today = localDay(new Date())), 60_000);
+    const timer = setInterval(() => (instant = new Date()), 60_000);
     return () => clearInterval(timer);
   });
   const range = $derived(extent(all, today));
@@ -117,12 +129,21 @@
     await navigate(iso(view.start), index);
     if (grid) grid.scrollTop = 0;
   }
-  function toggle(id: string) {
+  async function toggle(id: string) {
     if (collapsed.has(id)) collapsed.delete(id);
     else collapsed.add(id);
+    // A page can start with a repeated parent whose only visible children
+    // just disappeared. Keep its actual row and the URL in sync.
+    const target = epicPage(all, collapsed, id);
+    if (target !== +requested) {
+      await navigate(from ?? undefined, target);
+      await tick();
+      if (document.activeElement === document.body)
+        grid?.querySelector<HTMLElement>('[data-epic-toggle="' + CSS.escape(id) + '"]')?.focus();
+    }
   }
   function status(row: Row) {
-    if (row.sprint) return row.sprint.state[0].toUpperCase() + row.sprint.state.slice(1);
+    if (row.sprint) return sprintStatus(row.sprint, instant);
     const issue = row.issue!;
     return (
       columns.get(issue.columnId)?.name ??
@@ -153,7 +174,7 @@
           {
             epic,
             sprint: !!row.sprint,
-            active: row.sprint?.state === 'active',
+            active: row.sprint?.state === 'active' && status(row) !== 'Scheduled',
             earlier: bar.earlier,
             later: bar.later
           }
@@ -323,13 +344,14 @@
         {#each list.current as row (row.id)}
           {const issue = $derived(row.issue)}
           {const label = $derived(dates(row))}
-          {const late = $derived(overdue(row, today))}
+          {const late = $derived(row.sprint ? status(row) === 'Overdue' : overdue(row, today))}
           {const bar = $derived(position(row, view))}
           <div class={['row', { child: !!row.parent }]}>
             <div class="lead">
               {#if issue?.type === 'epic' && issue.childCount > 0}
                 <button
                   class="toggle"
+                  data-epic-toggle={issue.id}
                   aria-expanded={!collapsed.has(issue.id)}
                   aria-label={'Toggle issues for ' + issue.key}
                   onclick={() => toggle(issue.id)}

@@ -1,6 +1,8 @@
 import { test, expect } from './fixtures';
 import { button, card } from './board-fixtures';
 import { newProject } from './issue-fixtures';
+import { createSprint, activate } from './sprint-fixtures';
+import type { Timeline } from '../src/lib/api/client';
 import { date, reportSample, auditReport } from './reports-fixtures';
 
 for (const [width, theme] of [
@@ -86,4 +88,71 @@ test('Timeline retry recovers without requesting board cards', async ({ page }) 
   await expect(card(page, issue.key)).toBeVisible();
   await expect(page.locator('[data-timeline-bar]')).toHaveCount(0);
   expect(boards).toBe(0);
+});
+
+test('Sprint labels follow the sprint calendar while the marker follows the viewer', async ({
+  page
+}) => {
+  const p = await newProject(page.request);
+  const sprint = await createSprint(page.request, p, 'International release', {
+    startDate: date(0),
+    endDate: date(0),
+    timezone: 'Pacific/Honolulu'
+  });
+  await p.create('Finish translation', { sprintId: sprint.id });
+  await activate(page.request, p, sprint);
+  // Jakarta has already moved to tomorrow while Honolulu has not.
+  await page.clock.setFixedTime(new Date(date(0) + 'T18:00:00Z'));
+  await page.goto('/p/' + p.key + '/timeline');
+  const timeline = page.getByRole('region', { name: 'Project timeline' });
+  await expect(timeline).toContainText('International release');
+  await expect(timeline.getByText('Active', { exact: true })).toBeVisible();
+  await expect(timeline.getByText('Overdue', { exact: true })).toHaveCount(0);
+  const future = await newProject(page.request);
+  const scheduled = await createSprint(page.request, future, 'Next week', {
+    startDate: date(7),
+    endDate: date(9)
+  });
+  await future.create('Plan translation', { sprintId: scheduled.id });
+  await activate(page.request, future, scheduled);
+  await page.goto('/p/' + future.key + '/timeline');
+  await expect(timeline.getByText('Scheduled', { exact: true })).toBeVisible();
+});
+
+test('Collapsing a repeated epic keeps a valid page and focus on its toggle', async ({ page }) => {
+  const p = await newProject(page.request);
+  const epic = await p.create('Large feature', { type: 'epic' });
+  await p.create('Small part', { parentId: epic.id });
+  // Exercise the 100-row UI boundary without issuing 101 create requests.
+  await page.route('**/projects/' + p.key + '/timeline', async (r) => {
+    const response = await r.fetch();
+    const data = (await response.json()) as Timeline;
+    const parent = data.issues.find((i) => i.id === epic.id)!;
+    const child = data.issues.find((i) => i.parentId === epic.id)!;
+    await r.fulfill({
+      response,
+      json: {
+        ...data,
+        issues: [
+          { ...parent, childCount: 101 },
+          ...Array.from({ length: 101 }, (_, i) => ({
+            ...child,
+            id: 'child-' + i,
+            key: p.key + '-' + (i + 2)
+          }))
+        ]
+      }
+    });
+  });
+  await page.goto('/p/' + p.key + '/timeline');
+  await button(page, 'Next page').click();
+  await expect(page).toHaveURL((u) => u.searchParams.get('page') === '2');
+  const toggle = button(page, 'Toggle issues for ' + epic.key);
+  await toggle.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(page).toHaveURL((u) => !u.searchParams.has('page'));
+  await expect(page.getByText(/range or page is unavailable/)).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+  await toggle.press('Enter');
+  await expect(page.getByText('Page 1 of 2')).toBeVisible();
 });
