@@ -370,7 +370,8 @@ test('short viewports allow keyboard scrolling in the issue panel and shortcuts'
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
     await checkAccessibility(page);
-    const content = dialog.getByRole('region');
+    const name = key === 'Enter' ? 'Issue details' : 'Keyboard shortcuts';
+    const content = dialog.getByRole('region', { name, exact: true });
     for (let i = 0; i < 4 && !(await content.evaluate((el) => el === document.activeElement)); i++)
       await page.keyboard.press('Tab');
     await expect(content).toBeFocused();
