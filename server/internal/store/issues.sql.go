@@ -45,7 +45,7 @@ INSERT INTO issues (workspace_id, project_id, number, title, description, type, 
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
         CASE WHEN $12::boolean THEN statement_timestamp() END,
         statement_timestamp(), statement_timestamp())
-RETURNING id, workspace_id, project_id, number, title, description, type, priority, column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at, created_at, updated_at
+RETURNING id, workspace_id, project_id, number, title, description, type, priority, column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at, created_at, updated_at, parent_id, body, body_version, start_date, due_date, points, release_id, flagged, deletion_batch_id
 `
 
 type InsertIssueParams struct {
@@ -97,6 +97,15 @@ func (q *Queries) InsertIssue(ctx context.Context, arg InsertIssueParams) (Issue
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ParentID,
+		&i.Body,
+		&i.BodyVersion,
+		&i.StartDate,
+		&i.DueDate,
+		&i.Points,
+		&i.ReleaseID,
+		&i.Flagged,
+		&i.DeletionBatchID,
 	)
 	return i, err
 }
@@ -115,7 +124,7 @@ func (q *Queries) LastRank(ctx context.Context, projectID string) (int64, error)
 }
 
 const listIssues = `-- name: ListIssues :many
-SELECT i.id, i.workspace_id, i.project_id, i.number, i.title, i.description, i.type, i.priority, i.column_id, i.assignee_id, i.reporter_id, i.rank, i.position_version, i.done_at, i.deleted_at, i.created_at, i.updated_at, p.key AS project_key, coalesce(u.name, '')::text AS assignee_name
+SELECT i.id, i.workspace_id, i.project_id, i.number, i.title, i.description, i.type, i.priority, i.column_id, i.assignee_id, i.reporter_id, i.rank, i.position_version, i.done_at, i.deleted_at, i.created_at, i.updated_at, i.parent_id, i.body, i.body_version, i.start_date, i.due_date, i.points, i.release_id, i.flagged, i.deletion_batch_id, p.key AS project_key, coalesce(u.name, '')::text AS assignee_name
 FROM issues i
 JOIN projects p ON p.id = i.project_id
 LEFT JOIN users u ON u.id = i.assignee_id
@@ -162,6 +171,15 @@ func (q *Queries) ListIssues(ctx context.Context, arg ListIssuesParams) ([]ListI
 			&i.Issue.DeletedAt,
 			&i.Issue.CreatedAt,
 			&i.Issue.UpdatedAt,
+			&i.Issue.ParentID,
+			&i.Issue.Body,
+			&i.Issue.BodyVersion,
+			&i.Issue.StartDate,
+			&i.Issue.DueDate,
+			&i.Issue.Points,
+			&i.Issue.ReleaseID,
+			&i.Issue.Flagged,
+			&i.Issue.DeletionBatchID,
 			&i.ProjectKey,
 			&i.AssigneeName,
 		); err != nil {
@@ -176,7 +194,7 @@ func (q *Queries) ListIssues(ctx context.Context, arg ListIssuesParams) ([]ListI
 }
 
 const liveIssue = `-- name: LiveIssue :one
-SELECT id, workspace_id, project_id, number, title, description, type, priority, column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at, created_at, updated_at FROM issues WHERE project_id = $1 AND id = $2 AND deleted_at IS NULL
+SELECT id, workspace_id, project_id, number, title, description, type, priority, column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at, created_at, updated_at, parent_id, body, body_version, start_date, due_date, points, release_id, flagged, deletion_batch_id FROM issues WHERE project_id = $1 AND id = $2 AND deleted_at IS NULL
 `
 
 type LiveIssueParams struct {
@@ -205,12 +223,21 @@ func (q *Queries) LiveIssue(ctx context.Context, arg LiveIssueParams) (Issue, er
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ParentID,
+		&i.Body,
+		&i.BodyVersion,
+		&i.StartDate,
+		&i.DueDate,
+		&i.Points,
+		&i.ReleaseID,
+		&i.Flagged,
+		&i.DeletionBatchID,
 	)
 	return i, err
 }
 
 const moveAnchor = `-- name: MoveAnchor :one
-SELECT id, workspace_id, project_id, number, title, description, type, priority, column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at, created_at, updated_at FROM issues WHERE project_id = $1 AND id = $2
+SELECT id, workspace_id, project_id, number, title, description, type, priority, column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at, created_at, updated_at, parent_id, body, body_version, start_date, due_date, points, release_id, flagged, deletion_batch_id FROM issues WHERE project_id = $1 AND id = $2
 `
 
 type MoveAnchorParams struct {
@@ -240,6 +267,15 @@ func (q *Queries) MoveAnchor(ctx context.Context, arg MoveAnchorParams) (Issue, 
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ParentID,
+		&i.Body,
+		&i.BodyVersion,
+		&i.StartDate,
+		&i.DueDate,
+		&i.Points,
+		&i.ReleaseID,
+		&i.Flagged,
+		&i.DeletionBatchID,
 	)
 	return i, err
 }
@@ -249,7 +285,7 @@ UPDATE issues SET column_id = $3, rank = $4,
     position_version = position_version + 1, updated_at = statement_timestamp(),
     done_at = CASE WHEN $5::boolean THEN coalesce(done_at, statement_timestamp()) END
 WHERE project_id = $1 AND id = $2 AND deleted_at IS NULL
-RETURNING id, workspace_id, project_id, number, title, description, type, priority, column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at, created_at, updated_at
+RETURNING id, workspace_id, project_id, number, title, description, type, priority, column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at, created_at, updated_at, parent_id, body, body_version, start_date, due_date, points, release_id, flagged, deletion_batch_id
 `
 
 type MoveIssueParams struct {
@@ -287,6 +323,15 @@ func (q *Queries) MoveIssue(ctx context.Context, arg MoveIssueParams) (Issue, er
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ParentID,
+		&i.Body,
+		&i.BodyVersion,
+		&i.StartDate,
+		&i.DueDate,
+		&i.Points,
+		&i.ReleaseID,
+		&i.Flagged,
+		&i.DeletionBatchID,
 	)
 	return i, err
 }

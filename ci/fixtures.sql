@@ -70,4 +70,8 @@ SELECT p.workspace_id, p.id, s.number, s.title,
 FROM samples s JOIN columns c ON s.position = c.position
 JOIN projects p ON p.id = c.project_id JOIN users u ON u.email = s.assignee || '@still.test';
 
+UPDATE issues SET body=jsonb_build_object('type','doc','content',jsonb_build_array(
+    jsonb_build_object('type','paragraph','content',jsonb_build_array(jsonb_build_object('type','text','text',description)))))
+WHERE description <> '';
+
 COMMIT;

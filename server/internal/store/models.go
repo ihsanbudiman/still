@@ -54,6 +54,15 @@ type Issue struct {
 	DeletedAt       pgtype.Timestamptz `json:"deleted_at"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	ParentID        *string            `json:"parent_id"`
+	Body            []byte             `json:"body"`
+	BodyVersion     int64              `json:"body_version"`
+	StartDate       pgtype.Date        `json:"start_date"`
+	DueDate         pgtype.Date        `json:"due_date"`
+	Points          pgtype.Int4        `json:"points"`
+	ReleaseID       *string            `json:"release_id"`
+	Flagged         bool               `json:"flagged"`
+	DeletionBatchID *string            `json:"deletion_batch_id"`
 }
 
 type Project struct {

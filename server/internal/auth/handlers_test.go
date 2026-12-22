@@ -109,7 +109,7 @@ func TestSessionLifecycle(t *testing.T) {
 	call(t, mux, "GET", "members", "", c, 403)
 	w = call(t, mux, "GET", "me", "", c, 200)
 	if err := json.Unmarshal(w.Body.Bytes(), &restored); err != nil || restored.Role != "viewer" ||
-		!slices.Equal(restored.Permissions, []string{"project.read"}) {
+		!slices.Equal(restored.Permissions, []string{"comment.write", "project.read"}) {
 		t.Fatal("session retained stale role")
 	}
 	second, current := login()
