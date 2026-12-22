@@ -21,7 +21,7 @@ Use the milestone table for status and the checkboxes for work. Assign an owner 
 |---|---|---|---|---|
 | M0 | Foundation and design system | Design gates | Done | [Gates and evidence](docs/quality/README.md#m0) |
 | M1 | Sign in, create a project and move a card | M0 | Done | [Gates and evidence](docs/quality/README.md#m1) |
-| M2 | Issues, All issues and My work | M1 | In progress | [Gates and evidence](docs/quality/README.md#m2) |
+| M2 | Issues, All issues and My work | M1 | In review | [Gates and evidence](docs/quality/README.md#m2) |
 | M3 | Boards and workflows | M2 | Not started | — |
 | M4 | Backlog, sprints and history capture | M3 | Not started | — |
 | M5 | Burndown and Timeline | M4 | Not started | — |
@@ -90,10 +90,10 @@ Workspace administration is workspace-scoped. Project moderation and configurati
 
 ### M2 — Issues, All issues and My work
 
-- [ ] Implement epic → story/task/bug → sub-task hierarchy, title, description, status, priority, dates, points, labels, releases, reporter, assignee, flags, comments and history. Sprint UI arrives in M4; files, links, time and watchers in M6.
-- [ ] Build the issue panel and full-page view, inline editing, duplicate, soft delete and undo. Validate rich text on the server; preserve local drafts on conflicts.
-- [ ] Build tree and grouped views, sorting, display options, search, preset views, assignee shortcuts, filter chips, multi-select, atomic bulk edits and read-only JQL text. Paginate trees by root with complete descendants.
-- [ ] Route My work to the default project board with symbolic `assignee=me&status=open` filters. Finalize sprint and badge behavior in D1 and verify again in M4.
+- [x] Implement epic → story/task/bug → sub-task hierarchy, title, description, status, priority, dates, points, labels, releases, reporter, assignee, flags, comments and history. Sprint UI arrives in M4; files, links, time and watchers in M6.
+- [x] Build the issue panel and full-page view, inline editing, duplicate, soft delete and undo. Validate rich text on the server; preserve local drafts on conflicts.
+- [x] Build tree and grouped views, sorting, display options, search, preset views, assignee shortcuts, filter chips, multi-select, atomic bulk edits and read-only JQL text. Paginate trees by root with complete descendants.
+- [x] Route My work to the default project board with symbolic `assignee=me&status=open` filters. Finalize sprint and badge behavior in D1 and verify again in M4.
 - [ ] **Accept:** From every project tab, My work opens Board with the expected cards. Two edits to different fields both succeed; stale edits to the same field return 409. Undo restores only the affected deletion batch. A failed bulk edit changes nothing.
 
 ### M3 — Boards and workflows

@@ -46,4 +46,36 @@ See the [delivery contract](m1.md) for shared interfaces and test boundaries. Th
 
 ## M2
 
-The [delivery contract](m2.md) records the issue model, filters, API, component boundaries and acceptance tests. Before the rollout, isolated prototypes verified a populated M1 upgrade, generated request shapes, retry compatibility, rich text validation, comment permissions, scoped search and complete-subtree pagination. The latter used an interim summary projection. Full integrated gates are pending.
+The [delivery contract](m2.md) records the issue model, filters, API, component boundaries and acceptance tests. Before the rollout, isolated prototypes verified a populated M1 upgrade, generated request shapes, retry compatibility, rich text validation, comment permissions, scoped search and complete-subtree pagination. The pagination prototype used an interim summary projection. The release checks below exercise the complete application.
+
+### M2 implementation and checks
+
+- `ad6130a`, `f908e7c`, `b51a321` and `58dd501` add the upgrade, generated clients, validated document format and editor packages. A migration test starts with populated M1 tables, applies M2, and checks preserved line breaks, Unicode, ranks, numbers and project revisions. An upgrade test checks the request fingerprint of a retried M1 create.
+- `b3392de` and `ebc1ac8` implement the Go transaction and read paths. Tests cover independent field changes, competing versions, the 200-item limit, rollback, private search, deleted references, separate deletion batches, six concurrent replays on a 131-issue tree, and viewer comments. A deleted issue or comment resolves only for the original actor and exact request receipt. Role and visibility must still pass.
+- `68c4228`, `4775fdf`, `c4fda46` and `cb02b93` implement the UI and real browser workflows. The integrated run found a race between the Board and project options queries, a child panel that still posted to its parent, and accessible names that differed from displayed text. Regression cases force both response orders, check a child comment's actual request ID and the parent’s separate count, and scan the panel, direct page and list. The revised Chromium suite passed 67/67. The web suite passed 49/49 with zero Svelte diagnostics. PostgreSQL race tests, staticcheck and generated code comparisons passed.
+
+### M2 review and regression checks
+
+Independent QA on `cb02b93` passed the 67 Chromium cases and five extra probes including concurrent edits, independent nested deletion batches, touch drafts and session changes. The original suite also passed in WebKit and Firefox. Both reviewers requested changes.
+
+- Review A reproduced stale Board moves after a card became an epic. It also identified destination scope ordering, nested null handling and valid multiline documents that exceeded the node limit. `2527ebc` addresses all four, including bulk edits, populated upgrades, 20,000-character plain descriptions and explicit nullable scalar values. Invalid moves cannot commit issue history, revision changes or retry receipts.
+- Review B reproduced discarded pasted content, unintended edits after conflict reapplication, misplaced or missing Undo after delayed deletion and stale initial reads hiding a post. `82a6a34` and `f0c6646` address these. Browser tests delay real responses, navigate between panels, check the unsaved draft, paste both plain and formatted content and verify unrelated concurrent labels and priorities after a deliberate reapplication. `db5e8cc` adds and tests the M shortcut to focus the composer from History.
+- The revised five-case focused browser run passed on Chromium and WebKit. All 51 web unit tests and the revised 73 WebKit cases passed. Both independent reviews and QA have been requested again.
+
+### M2 performance baseline
+
+Run `STILL_RUN_LOAD_TESTS=1 sh ci/test-go.sh -race=false -v -run '^TestLargeIssueView$' ./internal/issues` against a disposable PostgreSQL container. Results below are p95 wall times in the Go HTTP test harness, including permission checks, SQL and response encoding. The run uses one caller, two warm-ups and 30 samples per route. The synthetic project has 10,000 issues including a 301-item tree. These measurements exclude browser rendering, public network latency and concurrent production traffic.
+
+| Operation | Earlier p95 | Revised p95 |
+|---|---:|---:|
+| Full Board | 355 ms | 75 ms |
+| 200-issue priority edit | 353 ms | 49 ms |
+| 50 roots on page 2 | 20 ms | 22 ms |
+| One complete large epic | 27 ms | 28 ms |
+| Filtered and grouped | 55 ms | 58 ms |
+| Single issue | 3 ms | 3 ms |
+| Issue creation | 3 ms | 4 ms |
+
+PostgreSQL's execution plan showed two aggregates repeated for 9,999 cards. Aggregating by the selected IDs and batching writes brought both slow operations below the provisional latency targets. The full Board payload was still about 6.2 MB in this fixture.
+
+An initial Chromium run that created the entire 10,000-card DOM failed to filter within 90 seconds. `e58c7eb` limits first rendering to 50 cards per column and keeps counts, search, keyboard focus and placement correct across a boundary. The normal browser suite includes a 52-card regression. `343d669` adds `make test-scale` for the isolated Go workload above and a separate 10,000-card browser fixture. On one local Chromium run the first 200 cards were visible after 458 ms, filtering to the final card took 86 ms and switching to the list took 237 ms. These timings include two animation frames after each observed result. They are single observations, separate from the API percentiles.

@@ -26,6 +26,13 @@ Open [Still on localhost](http://127.0.0.1:8787). Sign in and select **Create pr
 
 The local HTTP setup is for development. Deployments handling real users need TLS, independently managed credentials, protected backups and a verified restore procedure. No external integrations or cloud accounts are required.
 
+## Work with issues
+
+- **Board** shows stories, tasks and bugs. **My work** opens the current project's default Board with your open cards. The badge counts the same set. Filtering or revealing more cards leaves the saved order intact.
+- **All issues** shows epics, their stories, tasks and bugs, and the sub-tasks beneath them. Search results retain the path to each match. Select up to 200 visible issues for an atomic bulk update. If a single edit fails, the entire update rolls back.
+- Open a card or row for the issue panel. **Full view** has its own link. If a field changed elsewhere, read the current value before reapplying your draft and saving. Deletion includes descendants. **Undo** restores that deletion batch only. Undo notices and unsaved drafts live in the current signed-in page session. A full reload clears them.
+- Press **?** for shortcuts. Use **/** to filter, **J** and **K** to navigate, **Enter** to open, **M** to focus the comment editor, and **Esc** to close. Editors can use **C** to create and **X** to select a focused issue in All issues.
+
 ## Develop and verify
 
 The test runners require Compose 2.24.4 or later for configuration overrides, plus curl. The web toolchain uses Node.js 22.12 or later within Node 22 and npm. The API requires Go 1.26. For browser checks, install the Chromium build matching the npm lockfile.
@@ -48,6 +55,8 @@ STILL_BROWSER=firefox STILL_DOCKER_BROWSER=1 make e2e
 ```
 
 The Docker browser option runs a pinned, non-root Playwright image sharing the test app’s loopback network. It needs the web dependencies installed and does not require host browser downloads. Browser reports and traces contain only disposable data but may include test credentials. Keep them private.
+
+For the optional [10,000-issue workload](docs/quality/README.md#m2-performance-baseline), run `make test-scale`. It prepares disposable PostgreSQL and browser fixtures, prints local API percentiles, and verifies that a card beyond the initial rendered set is searchable.
 
 Run [the CI script](ci/check.sh) on a clean checkout with those toolchains and a Docker daemon.
 
