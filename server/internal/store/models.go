@@ -71,6 +71,7 @@ type Issue struct {
 	ReleaseID       *string            `json:"release_id"`
 	Flagged         bool               `json:"flagged"`
 	DeletionBatchID *string            `json:"deletion_batch_id"`
+	SprintID        *string            `json:"sprint_id"`
 }
 
 type Project struct {

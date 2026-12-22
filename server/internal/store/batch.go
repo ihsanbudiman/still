@@ -22,15 +22,17 @@ UPDATE issues SET column_id = $3, rank = CASE WHEN $16::boolean THEN $4 ELSE ran
     title = $5, type = $6, priority = $7,
     assignee_id = $8, reporter_id = $9, parent_id = $10, start_date = $11,
     due_date = $12, points = $13, release_id = $14, flagged = $15,
-    position_version = position_version + CASE WHEN $16::boolean OR $17::boolean THEN 1 ELSE 0 END,
+    sprint_id = $17::uuid,
+    position_version = position_version + CASE WHEN $16::boolean OR $18::boolean
+        OR column_id IS DISTINCT FROM $3 OR sprint_id IS DISTINCT FROM $17::uuid THEN 1 ELSE 0 END,
     updated_at = statement_timestamp(),
-    done_at = CASE WHEN NOT $16::boolean THEN done_at
-                   WHEN $18::boolean THEN coalesce(done_at, statement_timestamp()) END
+    done_at = CASE WHEN column_id = $3 THEN done_at
+                   WHEN $19::boolean THEN coalesce(done_at, statement_timestamp()) END
 WHERE project_id = $1 AND id = $2 AND deleted_at IS NULL
 RETURNING id, workspace_id, project_id, number, title, description, type, priority,
           column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at,
           created_at, updated_at, parent_id, NULL::jsonb AS body, body_version, start_date,
-          due_date, points, release_id, flagged, deletion_batch_id
+          due_date, points, release_id, flagged, deletion_batch_id, sprint_id
 `
 
 type UpdateIssueBatchResults struct {
@@ -56,6 +58,7 @@ type UpdateIssueParams struct {
 	ReleaseID          *string     `json:"release_id"`
 	Flagged            bool        `json:"flagged"`
 	Moving             bool        `json:"moving"`
+	SprintID           *string     `json:"sprint_id"`
 	EligibilityChanged bool        `json:"eligibility_changed"`
 	Done               bool        `json:"done"`
 }
@@ -87,6 +90,7 @@ type UpdateIssueRow struct {
 	ReleaseID       *string            `json:"release_id"`
 	Flagged         bool               `json:"flagged"`
 	DeletionBatchID *string            `json:"deletion_batch_id"`
+	SprintID        *string            `json:"sprint_id"`
 }
 
 // Bulk edits, moves and deletion keep the current document in PostgreSQL.
@@ -111,6 +115,7 @@ func (q *Queries) UpdateIssue(ctx context.Context, arg []UpdateIssueParams) *Upd
 			a.ReleaseID,
 			a.Flagged,
 			a.Moving,
+			a.SprintID,
 			a.EligibilityChanged,
 			a.Done,
 		}
@@ -158,6 +163,7 @@ func (b *UpdateIssueBatchResults) QueryRow(f func(int, UpdateIssueRow, error)) {
 			&i.ReleaseID,
 			&i.Flagged,
 			&i.DeletionBatchID,
+			&i.SprintID,
 		)
 		if f != nil {
 			f(t, i, err)

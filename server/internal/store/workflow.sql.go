@@ -72,10 +72,13 @@ func (q *Queries) OrderColumns(ctx context.Context, arg OrderColumnsParams) erro
 const transitionColumn = `-- name: TransitionColumn :many
 UPDATE issues SET column_id=$1::uuid,
     position_version=position_version+1, updated_at=$2,
+    sprint_id=CASE WHEN NOT $3::boolean AND EXISTS (
+        SELECT 1 FROM sprints s WHERE s.project_id=issues.project_id AND s.id=issues.sprint_id AND s.state='completed'
+    ) THEN NULL ELSE sprint_id END,
     done_at=CASE WHEN $3::boolean THEN coalesce(done_at,$2) END
-WHERE project_id=$4 AND column_id=$5::uuid
-    AND id=ANY($6::text[]::uuid[])
-RETURNING id,position_version,updated_at,done_at
+WHERE issues.project_id=$4 AND issues.column_id=$5::uuid
+    AND issues.id=ANY($6::text[]::uuid[])
+RETURNING issues.id,position_version,updated_at,done_at,sprint_id
 `
 
 type TransitionColumnParams struct {
@@ -92,6 +95,7 @@ type TransitionColumnRow struct {
 	PositionVersion int64              `json:"position_version"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 	DoneAt          pgtype.Timestamptz `json:"done_at"`
+	SprintID        *string            `json:"sprint_id"`
 }
 
 // Include tombstones. Only placement metadata changes; the project-wide
@@ -117,6 +121,7 @@ func (q *Queries) TransitionColumn(ctx context.Context, arg TransitionColumnPara
 			&i.PositionVersion,
 			&i.UpdatedAt,
 			&i.DoneAt,
+			&i.SprintID,
 		); err != nil {
 			return nil, err
 		}

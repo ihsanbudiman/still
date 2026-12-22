@@ -15,10 +15,10 @@ RETURNING (next_issue_no - 1)::bigint AS number;
 -- name: InsertIssue :one
 INSERT INTO issues (workspace_id, project_id, number, title, description, type, priority,
                     column_id, assignee_id, reporter_id, rank, body, parent_id, start_date, due_date,
-                    points, release_id, flagged, done_at, created_at, updated_at)
+                    points, release_id, flagged, done_at, created_at, updated_at, sprint_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
         CASE WHEN sqlc.arg(done)::boolean THEN statement_timestamp() END,
-        statement_timestamp(), statement_timestamp())
+        statement_timestamp(), statement_timestamp(), sqlc.narg(sprint_id)::uuid)
 RETURNING *;
 
 -- Bulk edits, moves and deletion keep the current document in PostgreSQL.
@@ -28,15 +28,17 @@ UPDATE issues SET column_id = $3, rank = CASE WHEN sqlc.arg(moving)::boolean THE
     title = $5, type = $6, priority = $7,
     assignee_id = $8, reporter_id = $9, parent_id = $10, start_date = $11,
     due_date = $12, points = $13, release_id = $14, flagged = $15,
-    position_version = position_version + CASE WHEN sqlc.arg(moving)::boolean OR sqlc.arg(eligibility_changed)::boolean THEN 1 ELSE 0 END,
+    sprint_id = sqlc.narg(sprint_id)::uuid,
+    position_version = position_version + CASE WHEN sqlc.arg(moving)::boolean OR sqlc.arg(eligibility_changed)::boolean
+        OR column_id IS DISTINCT FROM $3 OR sprint_id IS DISTINCT FROM sqlc.narg(sprint_id)::uuid THEN 1 ELSE 0 END,
     updated_at = statement_timestamp(),
-    done_at = CASE WHEN NOT sqlc.arg(moving)::boolean THEN done_at
+    done_at = CASE WHEN column_id = $3 THEN done_at
                    WHEN sqlc.arg(done)::boolean THEN coalesce(done_at, statement_timestamp()) END
 WHERE project_id = $1 AND id = $2 AND deleted_at IS NULL
 RETURNING id, workspace_id, project_id, number, title, description, type, priority,
           column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at,
           created_at, updated_at, parent_id, NULL::jsonb AS body, body_version, start_date,
-          due_date, points, release_id, flagged, deletion_batch_id;
+          due_date, points, release_id, flagged, deletion_batch_id, sprint_id;
 
 -- name: UpdateBody :one
 UPDATE issues SET body = $3, description = $4, body_version = body_version + 1,
@@ -67,11 +69,11 @@ WHERE project_id = sqlc.arg(project_id) AND id = ANY(sqlc.arg(ids)::text[]::uuid
 RETURNING id, workspace_id, project_id, number, title, description, type, priority,
           column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at,
           created_at, updated_at, parent_id, NULL::jsonb AS body, body_version, start_date,
-          due_date, points, release_id, flagged, deletion_batch_id;
+          due_date, points, release_id, flagged, deletion_batch_id, sprint_id;
 
 -- name: IssuesByID :many
 SELECT id, workspace_id, project_id, number, title, description, type, priority,
           column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at,
           created_at, updated_at, parent_id, NULL::jsonb AS body, body_version, start_date,
-          due_date, points, release_id, flagged, deletion_batch_id
+          due_date, points, release_id, flagged, deletion_batch_id, sprint_id
 FROM issues WHERE project_id = sqlc.arg(project_id) AND id = ANY(sqlc.arg(ids)::text[]::uuid[]);

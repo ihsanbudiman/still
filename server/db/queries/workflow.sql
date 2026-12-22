@@ -22,7 +22,10 @@ WHERE c.project_id=sqlc.arg(project_id) AND c.id=src.id::uuid AND c.position<>sr
 -- name: TransitionColumn :many
 UPDATE issues SET column_id=sqlc.arg(destination)::uuid,
     position_version=position_version+1, updated_at=sqlc.arg(changed_at),
+    sprint_id=CASE WHEN NOT sqlc.arg(done)::boolean AND EXISTS (
+        SELECT 1 FROM sprints s WHERE s.project_id=issues.project_id AND s.id=issues.sprint_id AND s.state='completed'
+    ) THEN NULL ELSE sprint_id END,
     done_at=CASE WHEN sqlc.arg(done)::boolean THEN coalesce(done_at,sqlc.arg(changed_at)) END
-WHERE project_id=sqlc.arg(project_id) AND column_id=sqlc.arg(source)::uuid
-    AND id=ANY(sqlc.arg(ids)::text[]::uuid[])
-RETURNING id,position_version,updated_at,done_at;
+WHERE issues.project_id=sqlc.arg(project_id) AND issues.column_id=sqlc.arg(source)::uuid
+    AND issues.id=ANY(sqlc.arg(ids)::text[]::uuid[])
+RETURNING issues.id,position_version,updated_at,done_at,sprint_id;
