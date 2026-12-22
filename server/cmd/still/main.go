@@ -18,6 +18,7 @@ import (
 
 	"still/db"
 	"still/internal/cache"
+	"still/internal/files"
 	"still/internal/httpserver"
 )
 
@@ -91,9 +92,19 @@ func run(ctx context.Context, args []string) error {
 		defer client.Close()
 		shared = client
 	}
-	handler, err := httpserver.NewWithCache(web, version, schema.Ready, pool, os.Getenv("APP_ORIGIN"), shared)
+	storage, err := files.FromEnv()
+	if err != nil {
+		return errors.New("invalid file storage configuration")
+	}
+	handler, err := httpserver.NewApplication(web, version, schema.Ready, pool, os.Getenv("APP_ORIGIN"), shared, storage)
 	if err != nil {
 		return fmt.Errorf("initialize server: %w", err)
+	}
+	if storage != nil {
+		worker, stop := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() { defer close(done); files.RunCleanup(worker, pool, storage) }()
+		defer func() { stop(); <-done }()
 	}
 	return listen(ctx, addr, handler)
 }

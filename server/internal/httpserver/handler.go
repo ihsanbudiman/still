@@ -17,7 +17,10 @@ import (
 	"still/internal/api"
 	"still/internal/auth"
 	"still/internal/cache"
+	"still/internal/docs"
+	"still/internal/files"
 	"still/internal/httpx"
+	"still/internal/inbox"
 	"still/internal/issues"
 	"still/internal/projects"
 )
@@ -27,6 +30,10 @@ func New(web *os.Root, version string, ready func(context.Context) error, pool *
 }
 
 func NewWithCache(web *os.Root, version string, ready func(context.Context) error, pool *pgxpool.Pool, origin string, c cache.Store) (http.Handler, error) {
+	return NewApplication(web, version, ready, pool, origin, c, nil)
+}
+
+func NewApplication(web *os.Root, version string, ready func(context.Context) error, pool *pgxpool.Pool, origin string, c cache.Store, storage files.Store) (http.Handler, error) {
 	configured, err := parseOrigin(origin)
 	if err != nil {
 		return nil, err
@@ -42,6 +49,9 @@ func NewWithCache(web *os.Root, version string, ready func(context.Context) erro
 	auth.Register(mux, pool, secure)
 	projects.Register(mux, pool)
 	issues.RegisterWithCache(mux, pool, c)
+	docs.Register(mux, pool)
+	files.Register(mux, pool, storage)
+	inbox.Register(mux, pool)
 	mux.HandleFunc("/healthz", get(func(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, http.StatusOK, api.Health{Status: "ok"})
 	}))
