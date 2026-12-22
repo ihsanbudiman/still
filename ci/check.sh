@@ -13,4 +13,5 @@ make test
 sh ci/test-go.sh
 make test-dependencies
 make test-restore
+make test-policy
 sh ci/verify-stack.sh

@@ -1,4 +1,4 @@
-.PHONY: up down logs generate check test browsers e2e bootstrap test-scale test-cache test-dependencies test-restore
+.PHONY: up down logs generate check test browsers e2e bootstrap test-scale test-cache test-dependencies test-restore test-policy
 
 # Only the isolated integration runner can supply a database for tests.
 unexport STILL_TEST_DATABASE_URL
@@ -29,6 +29,9 @@ e2e:
 
 test-dependencies:
 	sh ci/verify-stack.sh --dependencies
+
+test-policy:
+	STILL_POLICY_TEST=1 sh ci/verify-stack.sh --focused tests/mandatory.spec.ts --reporter=list
 
 test-restore:
 	sh ci/restore.sh
