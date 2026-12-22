@@ -725,6 +725,19 @@ type BurndownTotals struct {
 // BurndownUnit defines model for BurndownUnit.
 type BurndownUnit string
 
+// CacheStats defines model for CacheStats.
+type CacheStats struct {
+	Bypassed   int64 `json:"bypassed"`
+	Bypassing  bool  `json:"bypassing"`
+	Configured bool  `json:"configured"`
+	Failures   int64 `json:"failures"`
+	Hits       int64 `json:"hits"`
+	Misses     int64 `json:"misses"`
+	Recoveries int64 `json:"recoveries"`
+	Rejected   int64 `json:"rejected"`
+	Writes     int64 `json:"writes"`
+}
+
 // ChallengeResult defines model for ChallengeResult.
 type ChallengeResult struct {
 	Me            Me        `json:"me"`
@@ -736,6 +749,15 @@ type ChangePasswordInput struct {
 	Code            *string `json:"code,omitempty"`
 	CurrentPassword *string `json:"currentPassword,omitempty"`
 	Password        *string `json:"password,omitempty"`
+}
+
+// CleanupStats defines model for CleanupStats.
+type CleanupStats struct {
+	Configured       bool  `json:"configured"`
+	Due              int64 `json:"due"`
+	OldestDueSeconds int64 `json:"oldestDueSeconds"`
+	Pending          int64 `json:"pending"`
+	Retried          int64 `json:"retried"`
 }
 
 // Column defines model for Column.
@@ -973,6 +995,16 @@ type CsvSelection struct {
 type CsvStatus struct {
 	ColumnId string `json:"columnId"`
 	Status   string `json:"status"`
+}
+
+// DatabaseStats defines model for DatabaseStats.
+type DatabaseStats struct {
+	Acquisitions int64 `json:"acquisitions"`
+	Cancelled    int64 `json:"cancelled"`
+	Capacity     int   `json:"capacity"`
+	InUse        int   `json:"inUse"`
+	QueueMs      int64 `json:"queueMs"`
+	Queued       int64 `json:"queued"`
 }
 
 // DeleteBoardInput defines model for DeleteBoardInput.
@@ -1433,6 +1465,18 @@ type MoveLane struct {
 // MoveLaneField defines model for MoveLane.Field.
 type MoveLaneField string
 
+// OperationsSnapshot defines model for OperationsSnapshot.
+type OperationsSnapshot struct {
+	Cache      CacheStats      `json:"cache"`
+	Cleanup    CleanupStats    `json:"cleanup"`
+	Database   DatabaseStats   `json:"database"`
+	Locks      []TimingSummary `json:"locks"`
+	Requests   []TimingSummary `json:"requests"`
+	SampledAt  time.Time       `json:"sampledAt"`
+	StartedAt  time.Time       `json:"startedAt"`
+	WindowSize int             `json:"windowSize"`
+}
+
 // OrderColumnsInput defines model for OrderColumnsInput.
 type OrderColumnsInput struct {
 	ColumnIds               []string `json:"columnIds"`
@@ -1694,6 +1738,16 @@ type TimelineSprint struct {
 	StartDate *string     `json:"startDate"`
 	State     SprintState `json:"state"`
 	Timezone  string      `json:"timezone"`
+}
+
+// TimingSummary defines model for TimingSummary.
+type TimingSummary struct {
+	ClientErrors int64   `json:"clientErrors"`
+	Count        int64   `json:"count"`
+	MaxMs        float64 `json:"maxMs"`
+	Name         string  `json:"name"`
+	P95Ms        float64 `json:"p95Ms"`
+	ServerErrors int64   `json:"serverErrors"`
 }
 
 // TotpSetup defines model for TotpSetup.

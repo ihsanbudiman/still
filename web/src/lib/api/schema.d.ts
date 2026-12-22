@@ -1511,6 +1511,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/operations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getOperations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2583,6 +2599,72 @@ export interface components {
             fileName: string;
             csv: string;
             count: number;
+        };
+        TimingSummary: {
+            name: string;
+            /** Format: int64 */
+            count: number;
+            /** Format: int64 */
+            clientErrors: number;
+            /** Format: int64 */
+            serverErrors: number;
+            /** Format: double */
+            p95Ms: number;
+            /** Format: double */
+            maxMs: number;
+        };
+        DatabaseStats: {
+            inUse: number;
+            capacity: number;
+            /** Format: int64 */
+            acquisitions: number;
+            /** Format: int64 */
+            queued: number;
+            /** Format: int64 */
+            queueMs: number;
+            /** Format: int64 */
+            cancelled: number;
+        };
+        CacheStats: {
+            configured: boolean;
+            bypassing: boolean;
+            /** Format: int64 */
+            hits: number;
+            /** Format: int64 */
+            misses: number;
+            /** Format: int64 */
+            writes: number;
+            /** Format: int64 */
+            failures: number;
+            /** Format: int64 */
+            rejected: number;
+            /** Format: int64 */
+            bypassed: number;
+            /** Format: int64 */
+            recoveries: number;
+        };
+        CleanupStats: {
+            configured: boolean;
+            /** Format: int64 */
+            pending: number;
+            /** Format: int64 */
+            due: number;
+            /** Format: int64 */
+            retried: number;
+            /** Format: int64 */
+            oldestDueSeconds: number;
+        };
+        OperationsSnapshot: {
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            sampledAt: string;
+            windowSize: number;
+            requests: components["schemas"]["TimingSummary"][];
+            locks: components["schemas"]["TimingSummary"][];
+            database: components["schemas"]["DatabaseStats"];
+            cache: components["schemas"]["CacheStats"];
+            cleanup: components["schemas"]["CleanupStats"];
         };
     };
     responses: {
@@ -5691,6 +5773,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CsvDownload"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getOperations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsSnapshot"];
                 };
             };
             default: components["responses"]["Error"];

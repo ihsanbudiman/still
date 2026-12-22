@@ -1887,6 +1887,17 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/CsvDownload' }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/operations:
+    get:
+      operationId: getOperations
+      security: [{ session: [] }]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OperationsSnapshot' }
+        default: { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     session:
@@ -3309,3 +3320,62 @@ components:
         fileName: { type: string }
         csv: { type: string }
         count: { type: integer }
+    TimingSummary:
+      type: object
+      additionalProperties: false
+      required: [name, count, clientErrors, serverErrors, p95Ms, maxMs]
+      properties:
+        name: { type: string }
+        count: { type: integer, format: int64 }
+        clientErrors: { type: integer, format: int64 }
+        serverErrors: { type: integer, format: int64 }
+        p95Ms: { type: number, format: double }
+        maxMs: { type: number, format: double }
+    DatabaseStats:
+      type: object
+      additionalProperties: false
+      required: [inUse, capacity, acquisitions, queued, queueMs, cancelled]
+      properties:
+        inUse: { type: integer }
+        capacity: { type: integer }
+        acquisitions: { type: integer, format: int64 }
+        queued: { type: integer, format: int64 }
+        queueMs: { type: integer, format: int64 }
+        cancelled: { type: integer, format: int64 }
+    CacheStats:
+      type: object
+      additionalProperties: false
+      required: [configured, bypassing, hits, misses, writes, failures, rejected, bypassed, recoveries]
+      properties:
+        configured: { type: boolean }
+        bypassing: { type: boolean }
+        hits: { type: integer, format: int64 }
+        misses: { type: integer, format: int64 }
+        writes: { type: integer, format: int64 }
+        failures: { type: integer, format: int64 }
+        rejected: { type: integer, format: int64 }
+        bypassed: { type: integer, format: int64 }
+        recoveries: { type: integer, format: int64 }
+    CleanupStats:
+      type: object
+      additionalProperties: false
+      required: [configured, pending, due, retried, oldestDueSeconds]
+      properties:
+        configured: { type: boolean }
+        pending: { type: integer, format: int64 }
+        due: { type: integer, format: int64 }
+        retried: { type: integer, format: int64 }
+        oldestDueSeconds: { type: integer, format: int64 }
+    OperationsSnapshot:
+      type: object
+      additionalProperties: false
+      required: [startedAt, sampledAt, windowSize, requests, locks, database, cache, cleanup]
+      properties:
+        startedAt: { type: string, format: date-time }
+        sampledAt: { type: string, format: date-time }
+        windowSize: { type: integer }
+        requests: { type: array, items: { $ref: '#/components/schemas/TimingSummary' } }
+        locks: { type: array, items: { $ref: '#/components/schemas/TimingSummary' } }
+        database: { $ref: '#/components/schemas/DatabaseStats' }
+        cache: { $ref: '#/components/schemas/CacheStats' }
+        cleanup: { $ref: '#/components/schemas/CleanupStats' }

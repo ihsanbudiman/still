@@ -1228,3 +1228,13 @@ export function exportCsv(key: string, input: CsvExportInput, signal?: AbortSign
     signal
   });
 }
+
+export type TimingSummary = Schemas['TimingSummary'];
+export type DatabaseStats = Schemas['DatabaseStats'];
+export type CacheStats = Schemas['CacheStats'];
+export type CleanupStats = Schemas['CleanupStats'];
+export type OperationsSnapshot = Schemas['OperationsSnapshot'];
+
+export function getOperations(signal?: AbortSignal) {
+  return request<OperationsSnapshot>('/api/v1/admin/operations', { signal });
+}

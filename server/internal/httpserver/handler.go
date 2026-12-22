@@ -23,6 +23,7 @@ import (
 	"still/internal/httpx"
 	"still/internal/inbox"
 	"still/internal/issues"
+	"still/internal/metrics"
 	"still/internal/projects"
 )
 
@@ -47,6 +48,8 @@ func NewApplication(web *os.Root, version string, ready func(context.Context) er
 	policy := contentSecurityPolicy(shell)
 
 	mux := http.NewServeMux()
+	monitor := metrics.New()
+	registerOperations(mux, pool, monitor, c, storage != nil)
 	auth.Register(mux, pool, secure)
 	admin.Register(mux, pool, origin)
 	projects.Register(mux, pool)
@@ -74,7 +77,7 @@ func NewApplication(web *os.Root, version string, ready func(context.Context) er
 	mux.HandleFunc("/api/", notFound)
 	mux.HandleFunc("/", get(static(web, shell)))
 
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return monitor.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", policy)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
@@ -94,7 +97,7 @@ func NewApplication(web *os.Root, version string, ready func(context.Context) er
 			return
 		}
 		mux.ServeHTTP(w, r)
-	}), nil
+	})), nil
 }
 
 func get(handler http.HandlerFunc) http.HandlerFunc {

@@ -16,6 +16,7 @@ import (
 	"still/internal/auth"
 	"still/internal/httpx"
 	"still/internal/idempotency"
+	"still/internal/metrics"
 	"still/internal/store"
 )
 
@@ -122,7 +123,10 @@ func (t *Tx) lock(ctx context.Context, m Mutation) error {
 		query = "SELECT id FROM workspaces WHERE id=$1 FOR NO KEY UPDATE"
 	}
 	var id string
-	if err := t.db.QueryRow(ctx, query, t.Actor.WorkspaceID).Scan(&id); err != nil {
+	start := time.Now()
+	err := t.db.QueryRow(ctx, query, t.Actor.WorkspaceID).Scan(&id)
+	metrics.WorkspaceLock(ctx, start, err)
+	if err != nil {
 		return err
 	}
 	if m.Resolve != nil {
@@ -132,7 +136,10 @@ func (t *Tx) lock(ctx context.Context, m Mutation) error {
 		if err := t.Check(ctx, t.ProjectID, m.Permission); err != nil {
 			return err
 		}
-		if _, err := t.Q.LockProject(ctx, store.LockProjectParams{WorkspaceID: t.Actor.WorkspaceID, ID: t.ProjectID}); err != nil {
+		start = time.Now()
+		_, err = t.Q.LockProject(ctx, store.LockProjectParams{WorkspaceID: t.Actor.WorkspaceID, ID: t.ProjectID})
+		metrics.ProjectLock(ctx, start, err)
+		if err != nil {
 			return err
 		}
 	}
