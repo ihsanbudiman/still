@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { test, expect, loginAPI } from './fixtures';
 import { loseFirstReceipt } from './collaboration-fixtures';
 import { read, write } from './issue-fixtures';
 import type { Me, WorkspaceSettings } from '../src/lib/api/client';
@@ -266,5 +266,44 @@ test('another tab refreshes the factor requirement and a rotated session retires
     await expect(button(guest, 'Replace authenticator')).toBeVisible();
   } finally {
     await guest.context().close();
+  }
+});
+
+test('a private handoff waits for a live session and disappears after an account switch', async ({
+  browser
+}) => {
+  const admin = await visitor(browser);
+  try {
+    await loginAPI(admin.request, 'admin');
+    await admin.goto('/admin/people');
+    await button(admin, 'Invite').click();
+    const dialog = admin.getByRole('dialog');
+    await field(dialog, 'Email').fill(account().email);
+    await button(dialog, 'Create link').click();
+    const secret = field(dialog, 'Private link');
+    await expect(secret).toBeVisible();
+    const original = await secret.inputValue();
+    const sibling = await admin.context().newPage();
+    await admin.route('**/api/v1/me', (route) =>
+      route.fulfill({ status: 503, json: { code: 'unavailable', message: 'Recheck unavailable.' } })
+    );
+    await refocus(admin);
+    await expect.poll(() => secret.count()).toBe(0);
+    await expect(button(dialog, 'Copy link')).toHaveCount(0);
+    await expect(dialog.getByRole('alert')).toContainText('verify');
+    await admin.unroute('**/api/v1/me');
+    await button(dialog, 'Retry').click();
+    await expect(secret).toBeVisible();
+    expect((await secret.inputValue()) === original).toBe(true);
+    await sibling.bringToFront();
+    await authPost(sibling.request, 'logout', undefined, 204);
+    await loginAPI(sibling.request, 'member');
+    await refocus(admin);
+    await expect.poll(() => secret.count()).toBe(0);
+    await expect(dialog).toHaveCount(0);
+    await expect(admin.getByRole('alert')).toContainText('administrators');
+    expect((await read<Me>(admin.request, '/me')).role).toBe('member');
+  } finally {
+    await admin.context().close();
   }
 });

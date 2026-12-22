@@ -25,6 +25,7 @@ In **Sign-in**, requiring a second factor needs an enrolled administrator with a
 
 - A company domain enables requests from addresses at that exact domain. A person can choose **Join a workspace** at sign-in. Verify their identity and address independently before approving a Viewer invitation in **People → Requests**. No access is granted by the email domain alone.
 - **Forgot password?** records a request for an eligible account. The public response is the same for unknown addresses. Verify the person before issuing a one-hour reset link. An administrator can also use **People → Manage → Reset password**. Deliver the link privately.
+- Switching tabs hides the private link. Return to the original tab to verify the same session. If the check fails, restore connectivity and choose **Retry**. After a session change, issue a new link through **People**.
 - The link lives in a URL fragment and is removed from the address bar during startup. Reopen the original link if you reload an unfinished form. A successful password reset ends existing sessions and keeps two-step verification in effect.
 
 ## Project access

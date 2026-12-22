@@ -6,9 +6,17 @@
 </script>
 
 <script lang="ts">
-  import { onDestroy, tick, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { Copy } from '@lucide/svelte';
-  import { dismissAccessRequest, issueHandoff, revokeHandoff, updateMember } from '$lib/api/client';
+  import {
+    dismissAccessRequest,
+    getMe,
+    issueHandoff,
+    revokeHandoff,
+    updateMember
+  } from '$lib/api/client';
+  import { inForeground, sameSession, watchForeground } from '../account/credentials';
+  import { unauthorized } from '$lib/state/requests';
   import { useSession } from '$lib/state/session';
   import * as Dialog from '$lib/components/ui/dialog';
   import { Button } from '$lib/components/ui/button';
@@ -19,6 +27,7 @@
   let { selection, changes, close }: { selection: Selection; changes: Changes; close: () => void } =
     $props();
   const session = useSession();
+  const owner = session.me;
   const { entry, action } = untrack(() => selection);
   const reset =
     entry?.kind === 'reset' || entry?.kind === 'resetRequest' || entry?.kind === 'member';
@@ -32,6 +41,10 @@
   let copyMessage = $state('');
   let linkField = $state<HTMLInputElement>();
   let pendingLink = '';
+  let foreground = $state(false);
+  let linkVerified = $state(false);
+  let checkFailed = $state(false);
+  let verification: AbortController | undefined;
   let disposed = false;
 
   const changed = $derived(active !== entry?.active || role !== entry?.role);
@@ -60,6 +73,7 @@
   function clearDialog() {
     if (disposed) return;
     disposed = true;
+    verification?.abort();
     pendingLink = '';
     privateLink = '';
     changes.retry = undefined;
@@ -72,7 +86,39 @@
   }
   onDestroy(clearDialog);
 
+  // A link can reset an account. Hide it before rechecking the shared
+  // cookie, including when a response arrives in a background tab.
+  async function verifyLink(focused: boolean) {
+    verification?.abort();
+    foreground = focused;
+    linkVerified = false;
+    checkFailed = false;
+    if (!focused || !privateLink || disposed) return;
+    verification = new AbortController();
+    const { signal } = verification;
+    try {
+      const current = await getMe(signal);
+      if (signal.aborted || !inForeground()) return;
+      if (sameSession(owner, owner.sessionTag, current)) {
+        linkVerified = true;
+        await tick();
+        if (!signal.aborted) linkField?.focus();
+        return;
+      }
+    } catch (err) {
+      if (signal.aborted) return;
+      if (!unauthorized(err)) {
+        checkFailed = true;
+        return;
+      }
+    }
+    clearDialog();
+    void session.refresh();
+  }
+  onMount(() => watchForeground((focused) => void verifyLink(focused)));
+
   async function copy() {
+    if (!linkVerified || !inForeground()) return;
     try {
       await navigator.clipboard.writeText(privateLink);
       copyMessage = 'Link copied.';
@@ -93,7 +139,7 @@
           if (disposed) return;
           privateLink = pendingLink;
           pendingLink = '';
-          void tick().then(() => linkField?.focus());
+          void verifyLink(inForeground());
         }
       });
       if (!changes.retry) pendingLink = '';
@@ -141,7 +187,21 @@
     interactOutsideBehavior={busy ? 'ignore' : 'close'}
   >
     <Dialog.Title class="px-5 pt-5 pr-12">{title}</Dialog.Title>
-    {#if privateLink}
+    {#if privateLink && !linkVerified}
+      <div class="grid gap-4 p-5">
+        <Dialog.Description>
+          {foreground
+            ? 'Still verifies your session before showing the link.'
+            : 'Return to this tab to verify your session before viewing the link.'}
+        </Dialog.Description>
+        {#if checkFailed}
+          <p role="alert" class="text-destructive">
+            Could not verify your session. Check your connection and try again.
+          </p>
+          <Button onclick={() => verifyLink(inForeground())}>Retry</Button>
+        {/if}
+      </div>
+    {:else if privateLink}
       <div class="grid gap-4 overflow-auto p-5">
         <Dialog.Description>
           Share this single-use link privately with <strong>{email}</strong> after verifying their
