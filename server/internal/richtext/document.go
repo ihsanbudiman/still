@@ -60,7 +60,9 @@ func (v *validator) write(s string) error {
 
 func (v *validator) node(n map[string]any, level int) error {
 	v.nodes++
-	if level > 24 || v.nodes > 12000 {
+	// Plain and migrated descriptions need at most one node per character
+	// (paragraph break or nonempty text), plus the doc and first paragraph.
+	if level > 24 || v.nodes > max(12000, v.max+2) {
 		return errLimit
 	}
 	kind, _ := n["type"].(string)

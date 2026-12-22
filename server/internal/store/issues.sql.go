@@ -185,8 +185,8 @@ const lastRank = `-- name: LastRank :one
 SELECT coalesce(max(rank), 0)::bigint FROM issues WHERE project_id = $1
 `
 
-// Physical ranks cover all columns and soft-deleted issues. Only a
-// logical move (not gap maintenance) changes position_version.
+// Physical ranks cover all columns and soft-deleted issues. Gap
+// maintenance alone does not change position_version.
 func (q *Queries) LastRank(ctx context.Context, projectID string) (int64, error) {
 	row := q.db.QueryRow(ctx, lastRank, projectID)
 	var column_1 int64

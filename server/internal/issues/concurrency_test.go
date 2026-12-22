@@ -109,6 +109,63 @@ func TestConcurrentReplays(t *testing.T) {
 	s.counts(t, p.Id, 1, 1)
 }
 
+func TestBoardEligibilityInvalidatesPlacement(t *testing.T) {
+	s := setup(t)
+	b := s.project(t, "EL", s.admin, api.Workspace)
+	target := s.card(t, b, "changes type", 0)
+	other := s.card(t, b, "other", 0)
+	changeType := func(from, to string, bulk bool, version int64) api.Issue {
+		t.Helper()
+		key := from + "-" + to
+		in := edit(patch("type", from, to))
+		if bulk {
+			items := []fields{{"id": target.Id, "edit": in}}
+			expect(t, s.request(s.admin, "/projects/EL/issues/bulk", key, fields{"action": "edit", "items": items}), 200)
+		} else {
+			expect(t, s.send(s.admin, "PATCH", issuePath(target), key, in), 200)
+		}
+		got := s.detail(t, target)
+		if got.PositionVersion != version || got.ColumnId != target.ColumnId {
+			t.Fatalf("%s: position version=%d, column=%s", key, got.PositionVersion, got.ColumnId)
+		}
+		return got
+	}
+	reject := func(i api.Issue) {
+		t.Helper()
+		move := api.MoveIssueInput{ColumnId: b.Columns[1].Id, ExpectedPositionVersion: i.PositionVersion}
+		if got := decode[api.APIError](t, s.request(s.admin, movePath(i), "rejected", move), 409); got.Code != "stale_position" {
+			t.Fatal(got)
+		}
+		before := api.MoveIssueInput{ColumnId: i.ColumnId, ExpectedPositionVersion: other.PositionVersion,
+			BeforeId: &i.Id, BeforePositionVersion: &i.PositionVersion}
+		if got := decode[api.APIError](t, s.request(s.admin, movePath(other), "rejected", before), 409); got.Code != "stale_anchor" {
+			t.Fatal(got)
+		}
+	}
+
+	epic := changeType("task", "epic", false, 2)
+	reject(target) // old placement
+	reject(epic)   // even a current version cannot move an epic on the board
+	s.counts(t, b.Project.Id, 2, 1)
+	changeType("epic", "story", true, 3)
+	reject(target) // leaving and rejoining cannot revive the old placement
+	changeType("story", "bug", false, 3)
+	cards := decode[api.Board](t, s.request(s.admin, boardPath(b.Project), "", nil), 200).Cards
+	if len(cards) != 2 || cards[0].Id != target.Id {
+		t.Fatal("type change reordered the board")
+	}
+	reject(changeType("bug", "epic", true, 4))
+	s.counts(t, b.Project.Id, 2, 4)
+
+	status := edit(patch("columnId", target.ColumnId, b.Columns[3].Id))
+	done := decode[api.Issue](t, s.send(s.admin, "PATCH", issuePath(target), "status", status), 200)
+	if done.DoneAt == nil || done.PositionVersion != 5 {
+		t.Fatal("status edit did not complete the epic")
+	}
+	reject(s.child(t, b, api.Subtask, &other, "subtask"))
+	s.counts(t, b.Project.Id, 3, 5)
+}
+
 func TestStaleAnchors(t *testing.T) {
 	s := setup(t)
 	b := s.project(t, "ST", s.admin, api.Workspace)
@@ -131,6 +188,12 @@ func TestStaleAnchors(t *testing.T) {
 	missing := "00000000-0000-0000-0000-000000000000"
 	bad.BeforeId = &missing
 	try(bad, 404)
+	bad = in
+	bad.ColumnId = missing
+	try(bad, 404)
+	bad.ColumnId = s.project(t, "OT", s.admin, api.Private).Columns[0].Id
+	try(bad, 404)
+	s.counts(t, b.Project.Id, 2, 0)
 
 	moved := decode[api.Issue](t, s.request(s.admin, movePath(a), "away", api.MoveIssueInput{
 		ColumnId: b.Columns[2].Id, ExpectedPositionVersion: 1,

@@ -34,6 +34,7 @@ func (h handler) edit(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	change.Write(w, r, h.pool, change.Mutation{
 		Input: &input, Status: http.StatusOK, Permission: "issue.write", Resolve: resolveIssue(id),
+		Nullable: []string{"changes.expected", "changes.value"},
 		CheckReplay: func(ctx context.Context, tx *change.Tx, data json.RawMessage) error {
 			if err := checkEdit(input); err != nil {
 				return err
@@ -71,6 +72,7 @@ func (h handler) bulk(w http.ResponseWriter, r *http.Request) {
 	var input api.BulkInput
 	change.Write(w, r, h.pool, change.Mutation{
 		Input: &input, Status: http.StatusOK, Permission: "issue.write", Resolve: projects.ResolveByKey(r.PathValue("key")),
+		Nullable: []string{"items.edit.changes.expected", "items.edit.changes.value"},
 		CheckReplay: func(ctx context.Context, tx *change.Tx, _ json.RawMessage) error {
 			ids, err := bulkIDs(input)
 			if err != nil || input.Action == api.BulkDelete {
@@ -147,7 +149,7 @@ func editIssues(ctx context.Context, tx *change.Tx, items []api.BulkItem, source
 	if err := refs.check(ctx, tx); err != nil {
 		return 0, err
 	}
-	if err := save(ctx, tx, events, false, nil); err != nil {
+	if err := save(ctx, tx, events, nil); err != nil {
 		return 0, err
 	}
 	if len(tree) > 0 {

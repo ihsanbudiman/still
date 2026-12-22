@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"still/internal/api"
 	"still/internal/change"
@@ -56,14 +57,16 @@ func (h handler) create(w http.ResponseWriter, r *http.Request) {
 	var input api.CreateIssueInput
 	change.Write(w, r, h.pool, change.Mutation{
 		Input: &input, Status: http.StatusCreated, Permission: "issue.write", CheckReplay: checkReplay,
-		Nullable: []string{"assigneeId", "parentId", "releaseId", "startDate", "dueDate", "points"},
+		Nullable: []string{"assigneeId", "parentId", "releaseId", "startDate", "dueDate", "points", "body.*"},
 		Resolve:  projects.ResolveByKey(r.PathValue("key")),
 		Apply:    func(ctx context.Context, tx *change.Tx) (any, error) { return create(ctx, tx, input) },
 	})
 }
 
+const descriptionLimit = 20000
+
 func document(body api.RichText) ([]byte, string, error) {
-	text, err := richtext.Validate(body, 20000)
+	text, err := richtext.Validate(body, descriptionLimit)
 	if err != nil {
 		return nil, "", change.Invalid("This " + err.Error() + ".")
 	}
@@ -92,7 +95,12 @@ func create(ctx context.Context, tx *change.Tx, in api.CreateIssueInput) (any, e
 	}
 	body := in.Body
 	if body == nil {
-		plain := richtext.Plain(valueOr(in.Description, ""))
+		// Bound paragraph expansion before allocating a node per line.
+		text := valueOr(in.Description, "")
+		if utf8.RuneCountInString(text) > descriptionLimit {
+			return nil, change.Invalid("The description exceeds its size limit.")
+		}
+		plain := richtext.Plain(text)
 		body = &plain
 	}
 	i.Body, i.Description, err = document(*body)
@@ -182,6 +190,7 @@ func (h handler) body(w http.ResponseWriter, r *http.Request) {
 	var input api.SaveBodyInput
 	change.Write(w, r, h.pool, change.Mutation{
 		Input: &input, Status: http.StatusOK, Permission: "issue.write", Resolve: resolveIssue(id), CheckReplay: checkReplay,
+		Nullable: []string{"body.*"},
 		Apply: func(ctx context.Context, tx *change.Tx) (any, error) {
 			before, err := live(ctx, tx, id)
 			if err != nil {
@@ -235,20 +244,10 @@ func move(ctx context.Context, tx *change.Tx, id string, in api.MoveIssueInput) 
 	if err != nil {
 		return nil, err
 	}
-	if before.PositionVersion != in.ExpectedPositionVersion {
-		return nil, change.Conflict("stale_position", "This card moved. Refresh the board and try again.")
-	}
-	var anchor *store.Issue
-	if in.BeforeId != nil {
-		anchor, err = checkAnchor(ctx, tx, before.ID, in)
-		if err != nil {
-			return nil, err
-		}
-	}
 	draft := before
 	draft.ColumnID = in.ColumnId
 	events := []change.Transition{{Before: &before, After: draft}}
-	if err := save(ctx, tx, events, true, anchor); err != nil {
+	if err := save(ctx, tx, events, &in); err != nil {
 		return nil, err
 	}
 	if err := tx.Record(ctx, "api", "move", events...); err != nil {
@@ -257,26 +256,41 @@ func move(ctx context.Context, tx *change.Tx, id string, in api.MoveIssueInput) 
 	return single(ctx, tx, tx.ProjectID, events[0].After.Number)
 }
 
-func checkAnchor(ctx context.Context, tx *change.Tx, movingID string, in api.MoveIssueInput) (*store.Issue, error) {
-	stale := change.Conflict("stale_anchor", "The destination changed. Refresh the board and try again.")
+func boardCard(kind string) bool {
+	switch api.IssueType(kind) {
+	case api.Story, api.Task, api.Bug:
+		return true
+	}
+	return false
+}
+
+func checkPlacement(ctx context.Context, tx *change.Tx, before *store.Issue, in *api.MoveIssueInput) (*store.Issue, error) {
+	if !boardCard(before.Type) || before.PositionVersion != in.ExpectedPositionVersion {
+		return nil, change.Conflict("stale_position", "This card changed. Refresh the board and try again.")
+	}
+	if in.BeforeId == nil {
+		return nil, nil
+	}
 	a, err := tx.Q.MoveAnchor(ctx, store.MoveAnchorParams{ProjectID: tx.ProjectID, ID: *in.BeforeId})
 	if err != nil {
 		return nil, err
 	}
-	if a.DeletedAt.Valid || a.ID == movingID || !strings.EqualFold(a.ColumnID, in.ColumnId) || a.PositionVersion != *in.BeforePositionVersion {
-		return nil, stale
+	if a.DeletedAt.Valid || !boardCard(a.Type) || a.ID == before.ID ||
+		!strings.EqualFold(a.ColumnID, in.ColumnId) || a.PositionVersion != *in.BeforePositionVersion {
+		return nil, change.Conflict("stale_anchor", "The destination changed. Refresh the board and try again.")
 	}
 	return &a, nil
 }
 
 // Scalar status changes and drag/drop must agree about order, version and
-// completion. Non-positional edits leave all three untouched.
-func save(ctx context.Context, tx *change.Tx, events []change.Transition, explicitMove bool, anchor *store.Issue) error {
+// completion. Entering or leaving the board invalidates placements without
+// changing the project-wide rank or completion time.
+func save(ctx context.Context, tx *change.Tx, events []change.Transition, move *api.MoveIssueInput) error {
 	params := make([]store.UpdateIssueParams, len(events))
 	moves := 0
 	for j, event := range events {
 		i := event.After
-		moving := explicitMove || !strings.EqualFold(event.Before.ColumnID, i.ColumnID)
+		moving := move != nil || !strings.EqualFold(event.Before.ColumnID, i.ColumnID)
 		if moving {
 			moves++
 		}
@@ -284,6 +298,7 @@ func save(ctx context.Context, tx *change.Tx, events []change.Transition, explic
 			ProjectID: tx.ProjectID, ID: i.ID, Title: i.Title, Type: i.Type, Priority: i.Priority, ColumnID: i.ColumnID,
 			AssigneeID: i.AssigneeID, ReporterID: i.ReporterID, ParentID: i.ParentID, ReleaseID: i.ReleaseID,
 			Points: i.Points, StartDate: i.StartDate, DueDate: i.DueDate, Flagged: i.Flagged, Moving: moving,
+			EligibilityChanged: boardCard(event.Before.Type) != boardCard(i.Type),
 		}
 	}
 	if moves > 0 {
@@ -295,11 +310,6 @@ func save(ctx context.Context, tx *change.Tx, events []change.Transition, explic
 		for _, c := range columns {
 			done[c.ID] = c.Category == string(api.Done)
 		}
-		first, err := position(ctx, tx, anchor, moves)
-		if err != nil {
-			return err
-		}
-		var index int64
 		for j, p := range params {
 			if !p.Moving {
 				continue
@@ -312,8 +322,25 @@ func save(ctx context.Context, tx *change.Tx, events []change.Transition, explic
 				return change.NotFound
 			}
 			params[j].Done = complete
-			params[j].Rank = first + index*rankGap
-			index++
+		}
+		// Scope every destination before evaluating board preconditions.
+		var anchor *store.Issue
+		if move != nil {
+			anchor, err = checkPlacement(ctx, tx, events[0].Before, move)
+			if err != nil {
+				return err
+			}
+		}
+		first, err := position(ctx, tx, anchor, moves)
+		if err != nil {
+			return err
+		}
+		var index int64
+		for j, p := range params {
+			if p.Moving {
+				params[j].Rank = first + index*rankGap
+				index++
+			}
 		}
 	}
 	// sqlc sends all conditional updates in one pgx batch. Use RETURNING

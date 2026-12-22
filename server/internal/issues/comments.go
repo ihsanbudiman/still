@@ -56,6 +56,7 @@ func (h handler) addComment(w http.ResponseWriter, r *http.Request) {
 	var input api.CreateCommentInput
 	change.Write(w, r, h.pool, change.Mutation{
 		Input: &input, Status: http.StatusCreated, Permission: "comment.write", Resolve: resolveIssue(id),
+		Nullable: []string{"body.*"},
 		CheckReplay: func(ctx context.Context, tx *change.Tx, data json.RawMessage) error {
 			var saved api.IssueComment
 			if err := json.Unmarshal(data, &saved); err != nil {
@@ -113,6 +114,7 @@ func (h handler) changeComment(w http.ResponseWriter, r *http.Request, input any
 	id := r.PathValue("id")
 	change.Write(w, r, h.pool, change.Mutation{
 		Input: input, Status: http.StatusOK, Permission: "comment.write",
+		Nullable: []string{"body.*"},
 		Resolve: func(ctx context.Context, tx *change.Tx) (string, error) {
 			if !change.ValidID(id) {
 				return "", change.NotFound

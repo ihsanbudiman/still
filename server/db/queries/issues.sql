@@ -26,7 +26,7 @@ UPDATE issues SET column_id = $3, rank = CASE WHEN sqlc.arg(moving)::boolean THE
     title = $5, type = $6, priority = $7,
     assignee_id = $8, reporter_id = $9, parent_id = $10, start_date = $11,
     due_date = $12, points = $13, release_id = $14, flagged = $15,
-    position_version = position_version + CASE WHEN sqlc.arg(moving)::boolean THEN 1 ELSE 0 END,
+    position_version = position_version + CASE WHEN sqlc.arg(moving)::boolean OR sqlc.arg(eligibility_changed)::boolean THEN 1 ELSE 0 END,
     updated_at = statement_timestamp(),
     done_at = CASE WHEN NOT sqlc.arg(moving)::boolean THEN done_at
                    WHEN sqlc.arg(done)::boolean THEN coalesce(done_at, statement_timestamp()) END
@@ -39,8 +39,8 @@ UPDATE issues SET body = $3, description = $4, body_version = body_version + 1,
 WHERE project_id = $1 AND id = $2 AND deleted_at IS NULL
 RETURNING *;
 
--- Physical ranks cover all columns and soft-deleted issues. Only a
--- logical move (not gap maintenance) changes position_version.
+-- Physical ranks cover all columns and soft-deleted issues. Gap
+-- maintenance alone does not change position_version.
 -- name: LastRank :one
 SELECT coalesce(max(rank), 0)::bigint FROM issues WHERE project_id = $1;
 

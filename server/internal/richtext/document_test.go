@@ -23,6 +23,21 @@ func TestPlainRoundTrip(t *testing.T) {
 	}
 }
 
+func TestPlainNodeBudget(t *testing.T) {
+	for _, text := range []string{strings.Repeat("\n", 20000), strings.Repeat("🌱\n", 10000)} {
+		got, err := Validate(Plain(text), 20000)
+		if err != nil || got != text {
+			t.Fatalf("maximum multiline description did not round-trip: %v", err)
+		}
+	}
+	// The text fits, but the extra structural node exceeds the node budget.
+	doc := Plain(strings.Repeat("\n", 20000))
+	doc["content"] = []any{map[string]any{"type": "blockquote", "content": doc["content"]}}
+	if _, err := Validate(doc, 20000); err != errLimit {
+		t.Fatalf("node limit not enforced: %v", err)
+	}
+}
+
 func readDoc(t *testing.T, raw string) api.RichText {
 	t.Helper()
 	var doc api.RichText

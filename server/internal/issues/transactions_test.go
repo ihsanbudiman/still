@@ -62,6 +62,31 @@ func TestConcurrentFieldAndBodyEdits(t *testing.T) {
 	s.counts(t, b.Project.Id, 1, 5)
 }
 
+func TestBulkExplicitNulls(t *testing.T) {
+	s := setup(t)
+	b := s.project(t, "NU", s.admin, api.Workspace)
+	card := s.card(t, b, "Card", 0)
+	send := func(action string, input any) response {
+		return s.request(s.admin, "/projects/NU/issues/bulk", action, fields{
+			"action": action, "items": []fields{{"id": card.Id, "edit": input}},
+		})
+	}
+	expect(t, send("delete", nil), 400)
+	in := edit(patch("points", nil, 0))
+	for _, key := range []string{"addLabelIds", "removeLabelIds"} {
+		in[key] = nil
+		expect(t, send("edit", in), 400)
+		delete(in, key)
+	}
+	s.counts(t, b.Project.Id, 1, 0)
+	expect(t, send("edit", in), 200)
+	// An omitted optional array and null hash alike after decoding. A replay
+	// must still reject the invalid wire shape.
+	in["addLabelIds"] = nil
+	expect(t, send("edit", in), 400)
+	s.counts(t, b.Project.Id, 1, 1)
+}
+
 func TestBulkValidationAtomicityAndReplay(t *testing.T) {
 	s := setup(t)
 	a := s.admin

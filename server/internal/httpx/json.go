@@ -8,6 +8,7 @@ import (
 	"mime"
 	"net/http"
 	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"still/internal/api"
@@ -24,8 +25,10 @@ func Error(w http.ResponseWriter, status int, code, message string) {
 	JSON(w, status, api.APIError{Code: code, Message: message})
 }
 
-// Decode accepts one bounded JSON object. Only listed top-level fields
-// can be explicitly null. Never echo a decoder error or input.
+// Decode accepts one bounded JSON object. Nullable paths name fields across
+// objects and arrays (items.edit.value); .* delegates document contents to
+// their own validator. Array elements themselves cannot be null.
+// Never echo a decoder error or input.
 func Decode(w http.ResponseWriter, r *http.Request, dst any, nullable ...string) bool {
 	if ct := r.Header.Get("Content-Type"); ct != "" {
 		if typ, _, _ := mime.ParseMediaType(ct); typ != "application/json" {
@@ -33,7 +36,14 @@ func Decode(w http.ResponseWriter, r *http.Request, dst any, nullable ...string)
 			return false
 		}
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 256<<10))
+	limit := int64(256 << 10)
+	switch dst.(type) {
+	case *api.CreateIssueInput, *api.SaveBodyInput:
+		// A 20k-character M1 description split into one-character paragraphs
+		// can exceed 600 KiB as an editable document.
+		limit = 1 << 20
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	body = bytes.TrimSpace(body)
 	d := json.NewDecoder(bytes.NewReader(body))
 	d.DisallowUnknownFields()
@@ -50,13 +60,37 @@ func validNulls(body []byte, nullable []string) bool {
 	if !bytes.Contains(body, []byte("null")) {
 		return true
 	}
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(body, &fields) != nil {
-		return false
-	}
-	for key, raw := range fields {
-		if string(raw) == "null" && !slices.Contains(nullable, key) {
-			return false
+	var fields map[string]any
+	d := json.NewDecoder(bytes.NewReader(body))
+	d.UseNumber()
+	return d.Decode(&fields) == nil && validFields(fields, nullable)
+}
+
+func validFields(value any, nullable []string) bool {
+	switch v := value.(type) {
+	case map[string]any:
+		for key, child := range v {
+			if child == nil {
+				if !slices.Contains(nullable, key) {
+					return false
+				}
+				continue
+			}
+			var nested []string
+			for _, path := range nullable {
+				if field, rest, ok := strings.Cut(path, "."); ok && field == key {
+					nested = append(nested, rest)
+				}
+			}
+			if !slices.Contains(nested, "*") && !validFields(child, nested) {
+				return false
+			}
+		}
+	case []any:
+		for _, child := range v {
+			if child == nil || !validFields(child, nullable) {
+				return false
+			}
 		}
 	}
 	return true

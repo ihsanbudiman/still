@@ -33,6 +33,28 @@ func (s *site) child(t *testing.T, b api.Board, kind api.IssueType, parent *api.
 	return decode[api.Issue](t, s.request(s.admin, "/projects/"+b.Project.Key+"/issues", "create-"+title, in), 201)
 }
 
+func TestMultilineDescriptionRoundTrip(t *testing.T) {
+	s := setup(t)
+	b := s.project(t, "ML", s.admin, api.Workspace)
+	const path = "/projects/ML/issues"
+	for j, text := range []string{strings.Repeat("a\n", 6000), strings.Repeat("界\n", 10000)} {
+		in := api.CreateIssueInput{Title: "Multiline", ColumnId: b.Columns[0].Id, Description: &text}
+		i := decode[api.Issue](t, s.request(s.admin, path, fmt.Sprintf("create-%d", j), in), 201)
+		if i.Description != text || i.Body == nil {
+			t.Fatal("plain description not preserved")
+		}
+		// The expanded document must fit through the editor's save endpoint.
+		save := api.SaveBodyInput{ExpectedBodyVersion: i.BodyVersion, Body: *i.Body}
+		saved := decode[api.Issue](t, s.send(s.admin, "PUT", issuePath(i)+"/body", fmt.Sprintf("save-%d", j), save), 200)
+		if saved.BodyVersion != 2 || saved.Description != text {
+			t.Fatal("saved document diverged")
+		}
+	}
+	in := fields{"title": "Too many lines", "columnId": b.Columns[0].Id, "description": strings.Repeat("\n", 20001)}
+	expect(t, s.request(s.admin, path, "long", in), 400)
+	s.counts(t, b.Project.Id, 2, 2)
+}
+
 func TestIssueDetailsTaxonomyAndStatus(t *testing.T) {
 	s := setup(t)
 	a := s.admin

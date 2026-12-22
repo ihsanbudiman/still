@@ -32,6 +32,27 @@ func TestDecode(t *testing.T) {
 	}
 }
 
+func TestDecodeNestedNulls(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		ok   bool
+	}{
+		{`{"items":[{"value":null}]}`, true},
+		{`{"items":[null]}`, false},
+		{`{"items":[{"edit":null}]}`, false},
+		{`{"items":[{"nested":{"value":null}}]}`, false},
+		{`{"body":{"attrs":{"language":null}}}`, true},
+		{`{"body":null}`, false},
+	} {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("POST", "/", strings.NewReader(tc.body))
+		var input map[string]any
+		if Decode(w, r, &input, "items.value", "body.*") != tc.ok {
+			t.Errorf("unexpected null handling: %s", tc.body)
+		}
+	}
+}
+
 func TestDecodeNullable(t *testing.T) {
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest("POST", "/", strings.NewReader(`{"assigneeId": null}`))

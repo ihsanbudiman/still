@@ -22,10 +22,10 @@ UPDATE issues SET column_id = $3, rank = CASE WHEN $16::boolean THEN $4 ELSE ran
     title = $5, type = $6, priority = $7,
     assignee_id = $8, reporter_id = $9, parent_id = $10, start_date = $11,
     due_date = $12, points = $13, release_id = $14, flagged = $15,
-    position_version = position_version + CASE WHEN $16::boolean THEN 1 ELSE 0 END,
+    position_version = position_version + CASE WHEN $16::boolean OR $17::boolean THEN 1 ELSE 0 END,
     updated_at = statement_timestamp(),
     done_at = CASE WHEN NOT $16::boolean THEN done_at
-                   WHEN $17::boolean THEN coalesce(done_at, statement_timestamp()) END
+                   WHEN $18::boolean THEN coalesce(done_at, statement_timestamp()) END
 WHERE project_id = $1 AND id = $2 AND deleted_at IS NULL
 RETURNING id, workspace_id, project_id, number, title, description, type, priority, column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at, created_at, updated_at, parent_id, body, body_version, start_date, due_date, points, release_id, flagged, deletion_batch_id
 `
@@ -37,23 +37,24 @@ type UpdateIssueBatchResults struct {
 }
 
 type UpdateIssueParams struct {
-	ProjectID  string      `json:"project_id"`
-	ID         string      `json:"id"`
-	ColumnID   string      `json:"column_id"`
-	Rank       int64       `json:"rank"`
-	Title      string      `json:"title"`
-	Type       string      `json:"type"`
-	Priority   string      `json:"priority"`
-	AssigneeID *string     `json:"assignee_id"`
-	ReporterID string      `json:"reporter_id"`
-	ParentID   *string     `json:"parent_id"`
-	StartDate  pgtype.Date `json:"start_date"`
-	DueDate    pgtype.Date `json:"due_date"`
-	Points     pgtype.Int4 `json:"points"`
-	ReleaseID  *string     `json:"release_id"`
-	Flagged    bool        `json:"flagged"`
-	Moving     bool        `json:"moving"`
-	Done       bool        `json:"done"`
+	ProjectID          string      `json:"project_id"`
+	ID                 string      `json:"id"`
+	ColumnID           string      `json:"column_id"`
+	Rank               int64       `json:"rank"`
+	Title              string      `json:"title"`
+	Type               string      `json:"type"`
+	Priority           string      `json:"priority"`
+	AssigneeID         *string     `json:"assignee_id"`
+	ReporterID         string      `json:"reporter_id"`
+	ParentID           *string     `json:"parent_id"`
+	StartDate          pgtype.Date `json:"start_date"`
+	DueDate            pgtype.Date `json:"due_date"`
+	Points             pgtype.Int4 `json:"points"`
+	ReleaseID          *string     `json:"release_id"`
+	Flagged            bool        `json:"flagged"`
+	Moving             bool        `json:"moving"`
+	EligibilityChanged bool        `json:"eligibility_changed"`
+	Done               bool        `json:"done"`
 }
 
 func (q *Queries) UpdateIssue(ctx context.Context, arg []UpdateIssueParams) *UpdateIssueBatchResults {
@@ -76,6 +77,7 @@ func (q *Queries) UpdateIssue(ctx context.Context, arg []UpdateIssueParams) *Upd
 			a.ReleaseID,
 			a.Flagged,
 			a.Moving,
+			a.EligibilityChanged,
 			a.Done,
 		}
 		batch.Queue(updateIssue, vals...)
