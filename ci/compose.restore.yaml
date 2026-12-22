@@ -1,0 +1,17 @@
+# Source only. The backup volume is outside PGDATA.
+services:
+  app:
+    ports: !override ["127.0.0.1:18793:8080"]
+    environment:
+      APP_ORIGIN: http://127.0.0.1:18793
+  db:
+    volumes:
+      - backup:/backup
+    command:
+      - postgres
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=test ! -e /backup/%f && cp %p /backup/%f.partial && mv /backup/%f.partial /backup/%f
+volumes:
+  backup:

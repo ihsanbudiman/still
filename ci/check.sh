@@ -12,4 +12,5 @@ make check
 make test
 sh ci/test-go.sh
 make test-dependencies
+make test-restore
 sh ci/verify-stack.sh

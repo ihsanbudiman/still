@@ -1,0 +1,27 @@
+# Merge directly over compose.yaml, NOT over the source override.
+services:
+  app:
+    ports: !override ["127.0.0.1:18793:8080"]
+    environment:
+      APP_ORIGIN: http://127.0.0.1:18793
+  db:
+    volumes: !override
+      - recovered-postgres:/var/lib/postgresql/data
+      - backup:/backup:ro
+    command:
+      - postgres
+      - -c
+      - restore_command=cp /backup/%f %p
+      - -c
+      - recovery_target_name=still_freeze
+      - -c
+      - recovery_target_action=promote
+      - -c
+      - hot_standby=off
+  rustfs:
+    volumes: !override
+      - recovered-files:/data
+volumes:
+  recovered-postgres:
+  recovered-files:
+  backup:
