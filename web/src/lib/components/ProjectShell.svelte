@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { goto } from '$app/navigation';
+  import { goto, pushState } from '$app/navigation';
   import { page } from '$app/state';
   import { MediaQuery } from 'svelte/reactivity';
   import * as Dialog from './ui/dialog';
@@ -34,7 +34,8 @@
       filters.status === 'open' &&
       filters.sprint === 'all'
   );
-  const issue = $derived(issues.find((item) => item.key === page.url.searchParams.get('issue')));
+  const issueKey = $derived(page.state.issuePanelKey ?? page.url.searchParams.get('issue'));
+  const issue = $derived(issues.find((item) => item.key === issueKey));
 
   function update(filters: Filters) {
     const url = new URL(page.url);
@@ -44,9 +45,16 @@
 
   function openIssue(key?: string) {
     const url = new URL(page.url);
-    if (key) url.searchParams.set('issue', key);
-    else url.searchParams.delete('issue');
-    void goto(url, { keepFocus: true, noScroll: true, replaceState: !key });
+    if (key) {
+      url.searchParams.set('issue', key);
+      pushState(url, { ...page.state, issuePanelKey: key });
+    } else if (page.state.issuePanelKey) {
+      history.back();
+    } else {
+      // A direct link has no underlying panel entry to go back to.
+      url.searchParams.delete('issue');
+      void goto(url, { keepFocus: true, noScroll: true, replaceState: true });
+    }
   }
 
   function create(column: Column = columns[0]) {
@@ -84,7 +92,9 @@
     else if (view === 'board' && (key === 'j' || key === 'k')) {
       const cards = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-issue-key]'));
       const index = cards.findIndex((card) => card === document.activeElement);
-      cards[Math.max(0, Math.min(cards.length - 1, index + (key === 'j' ? 1 : -1)))]?.focus();
+      const next = cards[Math.max(0, Math.min(cards.length - 1, index + (key === 'j' ? 1 : -1)))];
+      next?.focus({ preventScroll: true });
+      next?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     } else return;
     event.preventDefault();
   }

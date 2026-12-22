@@ -293,3 +293,86 @@ test('command palette finds a card and opens its direct link', async ({ page }) 
   await expect(dialog).not.toBeVisible();
   await expect(page).toHaveURL((url) => !url.searchParams.has('issue'));
 });
+
+test('repeated card visits preserve the previous page and direct links close in place', async ({
+  page
+}) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: /My work/ }).click();
+  const card = page.locator('[data-issue-key="WR-16"]');
+  for (let i = 0; i < 3; i++) {
+    await card.click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page).toHaveURL(
+      (url) => url.searchParams.get('assignee') === 'me' && !url.searchParams.has('issue')
+    );
+  }
+  await page.goBack();
+  await expect(page).toHaveURL((url) => url.pathname === '/' && !url.search);
+  await page.goto('/p/WR/board?issue=WR-11');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL((url) => url.pathname === '/p/WR/board' && !url.search);
+});
+
+test('project tabs retain keyboard focus on the first navigation from root', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('tab', { name: 'Board', exact: true }).focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  const backlog = page.getByRole('tab', { name: 'Backlog' });
+  await expect(backlog).toHaveAttribute('aria-selected', 'true');
+  await expect(backlog).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('tab', { name: 'All issues' })).toBeFocused();
+});
+
+for (const width of [390, 760, 1024]) {
+  test(`J and K reveal the entire focused card at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 650 });
+    await page.goto('/');
+    const cards = page.locator('[data-issue-key]');
+    await expect(cards).toHaveCount(11);
+    let previous = -1;
+    for (const i of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 9, 8, 7]) {
+      await page.keyboard.press(i > previous ? 'j' : 'k');
+      previous = i;
+      await expect(cards.nth(i)).toBeFocused();
+      await expect(cards.nth(i)).toBeInViewport({ ratio: 0.99 });
+    }
+  });
+}
+
+test('collapsed assignee control shows a keyboard focus ring', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await openBoard(page);
+  await page.getByRole('button', { name: /Default view/ }).focus();
+  await page.keyboard.press('Tab');
+  const trigger = page.getByRole('button', { name: /Filter by assignee/ });
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveCSS('outline-style', 'solid');
+  await expect(trigger).toHaveCSS('outline-width', '2px');
+});
+
+test('short viewports allow keyboard scrolling in the issue panel and shortcuts', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 760, height: 360 });
+  await openBoard(page);
+  for (const key of ['Enter', '?']) {
+    await page.locator('[data-issue-key="WR-11"]').focus();
+    await page.keyboard.press(key);
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await checkAccessibility(page);
+    const content = dialog.getByRole('region');
+    for (let i = 0; i < 4 && !(await content.evaluate((el) => el === document.activeElement)); i++)
+      await page.keyboard.press('Tab');
+    await expect(content).toBeFocused();
+    await page.keyboard.press('PageDown');
+    await expect.poll(() => content.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await page.keyboard.press('Escape');
+    await expect(dialog).not.toBeVisible();
+  }
+});

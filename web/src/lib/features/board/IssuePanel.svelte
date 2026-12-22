@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { focusWhenScrollable } from '$lib/scrollable';
   import {
     Calendar,
     CircleDot,
@@ -51,7 +52,12 @@
         </Button>
         <Button size="icon" variant="ghost" aria-label="Close" onclick={close}><X /></Button>
       </header>
-      <div class="overflow-auto px-5 pt-[18px] pb-6">
+      <div
+        {@attach focusWhenScrollable}
+        role="region"
+        aria-label="Issue details"
+        class="overflow-auto focus-visible:outline-offset-[-2px] px-5 pt-[18px] pb-6"
+      >
         <Dialog.Title
           class="mb-3.5 text-[18px] font-semibold leading-[1.35] tracking-[-.015em] text-pretty"
         >

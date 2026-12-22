@@ -253,6 +253,10 @@
       background: none;
       outline: 0;
     }
+    .people :global(.more-people:focus-visible) {
+      outline: 2px solid var(--accent-foreground);
+      outline-offset: 1px;
+    }
     .people :global(svg) {
       display: block;
     }

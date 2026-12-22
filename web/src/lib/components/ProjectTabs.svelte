@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
   import { views, viewPath, type View } from '$lib/state/navigation';
   let { view }: { view: View } = $props();
 
@@ -25,9 +26,12 @@
       id={'tab-' + tab.id}
       tabindex={tab.id === view ? 0 : -1}
       onkeydown={(event) => {
-        if (event.key === ' ') {
+        if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+        if (event.key === ' ' || event.key === 'Enter') {
           event.preventDefault();
-          event.currentTarget.click();
+          void goto(viewPath(tab.id), { keepFocus: true }).then(() => {
+            document.getElementById('tab-' + tab.id)?.focus({ preventScroll: true });
+          });
         } else move(event, index);
       }}
       data-sveltekit-keepfocus
