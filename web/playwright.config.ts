@@ -5,7 +5,7 @@ if (engine !== 'chromium' && engine !== 'webkit' && engine !== 'firefox') {
   throw new Error('STILL_BROWSER must be chromium, webkit or firefox.');
 }
 const desktops = {
-  chromium: devices['Desktop Chrome'],
+  chromium: { ...devices['Desktop Chrome'], channel: 'chromium' },
   webkit: devices['Desktop Safari'],
   firefox: devices['Desktop Firefox']
 };

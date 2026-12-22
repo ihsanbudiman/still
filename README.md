@@ -32,7 +32,7 @@ make up
 make e2e
 ```
 
-By default `make browsers` installs Chromium headless shell into the ignored project-local `.browsers/` directory. Set `PLAYWRIGHT_BROWSERS_PATH` to use a shared browser cache. Use `STILL_BROWSER=webkit make e2e` or `STILL_BROWSER=firefox make e2e` when the matching Playwright runtime is installed.
+By default `make browsers` installs Chromium into the ignored project-local `.browsers/` directory. Set `PLAYWRIGHT_BROWSERS_PATH` to use a shared browser cache. Use `STILL_BROWSER=webkit make e2e` or `STILL_BROWSER=firefox make e2e` when the matching Playwright runtime is installed.
 
 Run [the CI script](ci/check.sh) on a clean checkout with those toolchains and a Docker daemon.
 

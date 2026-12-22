@@ -21,7 +21,7 @@ test:
 	cd web && npm test
 
 browsers:
-	cd web && node_modules/.bin/playwright install --only-shell chromium
+	cd web && node_modules/.bin/playwright install --no-shell chromium
 
 e2e:
 	cd web && npm run test:e2e
