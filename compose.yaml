@@ -16,11 +16,6 @@ services:
       WEB_DIR: /app/web
       DATABASE_URL: postgres://still:${STILL_DB_PASSWORD:?run make up}@db:5432/still?sslmode=disable
       VALKEY_ADDR: valkey:6379
-      S3_ENDPOINT: http://rustfs:9000
-      S3_ACCESS_KEY: ${STILL_S3_ACCESS_KEY:?run make up}
-      S3_SECRET_KEY: ${STILL_S3_SECRET_KEY:?run make up}
-      S3_BUCKET: still-files
-      S3_REGION: us-east-1
     healthcheck:
       test: [CMD, /app/still, healthcheck]
       interval: 5s

@@ -1,7 +1,7 @@
 # Source from a test runner after setting the Compose override file.
 # Always generate independent credentials, even on a developer machine.
 root=$PWD
-unset STILL_DB_PASSWORD STILL_POSTGRES_PASSWORD STILL_S3_ACCESS_KEY STILL_S3_SECRET_KEY
+unset STILL_TEST_DATABASE_URL STILL_DB_PASSWORD STILL_POSTGRES_PASSWORD STILL_S3_ACCESS_KEY STILL_S3_SECRET_KEY
 project=still-test-$(openssl rand -hex 8)
 scratch=$(mktemp -d)
 

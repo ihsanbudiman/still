@@ -13,7 +13,7 @@ check:
 	cd web && npm run format:check && npm run check && npm run build && test -s build/200.html
 
 test:
-	cd server && go test ./...
+	cd server && unset STILL_TEST_DATABASE_URL && go test ./...
 	cd web && npm test
 
 e2e:
