@@ -10,6 +10,8 @@
   import ProjectTabs from './ProjectTabs.svelte';
   import CommandPalette from './CommandPalette.svelte';
   import Shortcuts from './Shortcuts.svelte';
+  import Burndown from '$lib/features/burndown/Burndown.svelte';
+  import Timeline from '$lib/features/timeline/Timeline.svelte';
   import Backlog from '$lib/features/sprints/Backlog.svelte';
   import IssueList from '$lib/features/list/IssueList.svelte';
   import UndoDeletion from './UndoDeletion.svelte';
@@ -196,7 +198,12 @@
     void goto(url, { keepFocus: true, noScroll: true, replaceState: true });
   }
 
-  function openIssue(key?: string) {
+  let reportOrigin = $state.raw<HTMLElement>();
+  function openReportIssue(key: string, opener: HTMLElement) {
+    openIssue(key, opener);
+  }
+  function openIssue(key?: string, opener?: HTMLElement) {
+    if (key && !issueKey) reportOrigin = opener;
     const url = new URL(page.url);
     createdKey = undefined;
     if (key) {
@@ -380,6 +387,7 @@
     {#key issueKey}
       <IssuePanel
         {issueKey}
+        opener={view === 'timeline' || view === 'burndown' ? reportOrigin : undefined}
         {group}
         {options}
         {refresh}
@@ -514,19 +522,10 @@
             {refresh}
             {deleted}
           />
-        {:else}
-          <section class="grid justify-items-center gap-1 px-5 py-[72px] text-center overflow-auto">
-            <span
-              class="grid place-items-center mb-2.5 size-11 rounded-xl shadow-raised text-muted-foreground"
-            >
-              <current.icon />
-            </span>
-            <h2 class="text-sm font-semibold">{current.name}</h2>
-            <p class="text-muted-foreground">This view isn’t available yet.</p>
-            <Button class="mt-3.5" variant="outline" href={viewPath(projectKey, 'board')}>
-              Back to Board
-            </Button>
-          </section>
+        {:else if view === 'burndown'}
+          <Burndown {options} open={openReportIssue} {refresh} />
+        {:else if view === 'timeline'}
+          <Timeline {options} open={openReportIssue} {refresh} />
         {/if}
       </div>
     {/if}

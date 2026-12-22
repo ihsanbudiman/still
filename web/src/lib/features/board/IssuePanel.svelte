@@ -34,6 +34,7 @@
 
   let {
     issueKey,
+    opener,
     group,
     board,
     direct,
@@ -50,6 +51,7 @@
     deleted
   }: {
     issueKey: string;
+    opener?: HTMLElement;
     group: BoardGroup;
     board: Board;
     direct: boolean;
@@ -127,7 +129,23 @@
   }
   function restoreCard(event: Event) {
     if (!parsed || direct) return;
+    // The same issue can have several chart events. Prefer the exact
+    // opening control, even if a refetch replaced its DOM element.
+    const seq = opener?.dataset.eventSeq;
+    const replacement =
+      seq && opener?.dataset.issueKey
+        ? document.querySelector<HTMLElement>(
+            '[data-event-seq="' +
+              CSS.escape(seq) +
+              '"][data-issue-key="' +
+              CSS.escape(opener.dataset.issueKey) +
+              '"]'
+          )
+        : null;
     const button =
+      (opener?.isConnected && !opener.matches(':disabled,[aria-disabled="true"]')
+        ? opener
+        : replacement) ??
       document.querySelector<HTMLElement>('[data-issue-key="' + parsed.key + '"]') ??
       document.querySelector<HTMLElement>('[data-issue-key]') ??
       document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
