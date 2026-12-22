@@ -10,6 +10,7 @@
     Flag,
     List,
     Plus,
+    RefreshCw,
     SearchX,
     Trash2,
     User,
@@ -47,6 +48,7 @@
   } from './filters';
   import {
     batch,
+    canPlan,
     fieldNames,
     selectable,
     selectionLimit,
@@ -122,6 +124,7 @@
     { picker: 'columnId', label: 'Status', icon: CircleDot },
     { picker: 'priority', label: 'Priority', icon: Flag },
     { picker: 'assigneeId', label: 'Assignee', icon: User },
+    { picker: 'sprintId', label: 'Sprint', icon: RefreshCw },
     { picker: 'dueDate', label: 'Due date', icon: Calendar },
     { picker: 'delete', label: 'Delete', icon: Trash2 }
   ] as const;
@@ -289,9 +292,11 @@
     const name =
       field === 'columnId'
         ? options.columns.find((c) => c.id === value)?.name
-        : field === 'assigneeId'
-          ? options.people.find((p) => p.id === value)?.name
-          : value;
+        : field === 'sprintId'
+          ? options.sprints.find((s) => s.id === value)?.name
+          : field === 'assigneeId'
+            ? options.people.find((p) => p.id === value)?.name
+            : value;
     return `${subject} · ${fieldNames[field]} → ${name ?? value ?? 'Clear'}`;
   }
   const conflict = $derived(failed?.error instanceof ApiError && failed.error.status === 409);
@@ -491,7 +496,7 @@
 {#if canWrite && active.length}
   <div class="bulk" role="group" aria-label="Bulk actions">
     <span class="px-2 font-medium">{active.length} selected</span>
-    {#each bulkActions as action}
+    {#each bulkActions.filter((item) => item.picker !== 'sprintId' || active.every(canPlan)) as action}
       <Button
         variant="ghost"
         disabled={busy}

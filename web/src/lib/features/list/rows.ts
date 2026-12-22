@@ -54,15 +54,19 @@ export const selectionLimit = 200;
 export function selectable(entries: Entry[]) {
   return entries.flatMap((entry) => (entry.kind === 'issue' && entry.matches ? [entry.issue] : []));
 }
-export type Field = 'columnId' | 'priority' | 'assigneeId' | 'dueDate' | 'flagged';
+export type Field = 'columnId' | 'priority' | 'assigneeId' | 'sprintId' | 'dueDate' | 'flagged';
 export type Change = { field: Field; value: ScalarValue };
 export const fieldNames = {
+  sprintId: 'Sprint',
   columnId: 'Status',
   priority: 'Priority',
   assigneeId: 'Assignee',
   dueDate: 'Due date',
   flagged: 'Flagged'
 };
+export function canPlan(issue: Issue) {
+  return issue.type === 'story' || issue.type === 'task' || issue.type === 'bug';
+}
 export type Picker = Field | 'more' | 'delete';
 export type Action = { kind: 'edit'; change: Change } | { kind: 'duplicate' | 'delete' };
 export type Target = { anchor: HTMLButtonElement; issues: Issue[]; picker: Picker; bulk: boolean };
@@ -72,6 +76,7 @@ export function currentValue(issue: Issue, field: Field) {
 export function batch(issues: Issue[], change?: Change): BulkInput {
   if (
     !issues.length ||
+    (change?.field === 'sprintId' && !issues.every(canPlan)) ||
     issues.length > selectionLimit ||
     new Set(issues.map((issue) => issue.id)).size !== issues.length
   ) {

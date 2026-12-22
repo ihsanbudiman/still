@@ -13,6 +13,7 @@
     Layers,
     ListFilter,
     Package,
+    RefreshCw,
     Search,
     SlidersHorizontal,
     SquareCheck,
@@ -72,9 +73,15 @@
     reporter: BadgeCheck,
     label: Tag,
     release: Package,
+    sprint: RefreshCw,
     flagged: Flag
   };
-  const views = { 'Default view': Layers, 'My open issues': CircleUserRound, 'Open bugs': Bug };
+  const views = {
+    'Default view': Layers,
+    'My open issues': CircleUserRound,
+    'Open bugs': Bug,
+    'Current sprint': RefreshCw
+  };
   const activeView = $derived(presetName(params));
   const ViewIcon = $derived(views[activeView as Preset] ?? ListFilter);
   const items = $derived(choices(options, userId));

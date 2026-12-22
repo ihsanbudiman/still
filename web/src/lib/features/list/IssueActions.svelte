@@ -12,6 +12,7 @@
     Maximize2,
     PanelRight,
     Plus,
+    RefreshCw,
     Trash2,
     User
   } from '@lucide/svelte';
@@ -22,6 +23,7 @@
   import PriorityMark from '$lib/features/board/PriorityMark.svelte';
   import StatusMark from '$lib/features/board/StatusMark.svelte';
   import {
+    canPlan,
     currentValue,
     fieldNames,
     type Target,
@@ -102,6 +104,9 @@
         <hr />
         <button onclick={() => show('columnId')}><CircleDot />Status</button>
         <button onclick={() => show('assigneeId')}><User />Assignee</button>
+        {#if canPlan(first)}
+          <button onclick={() => show('sprintId')}><RefreshCw />Sprint</button>
+        {/if}
         <button onclick={() => show('priority')}><Flag />Priority</button>
         <button onclick={() => show('dueDate')}><Calendar />Due date</button>
         {#if first.assignee?.id !== userId}
@@ -169,6 +174,28 @@
               class="ml-auto"
             />{/if}
         </button>
+      {/each}
+    {:else if picker === 'sprintId'}
+      <input
+        type="search"
+        aria-label="Search sprints"
+        bind:value={search}
+        class="w-full rounded-md px-2 h-8 bg-muted mb-1"
+        placeholder="Search sprints"
+      />
+      {#each [null, ...options.sprints.filter((s) => s.state !== 'completed')].filter( (s) => (s?.name ?? 'Backlog')
+            .toLowerCase()
+            .includes(search.trim().toLowerCase()) ) as sprint (sprint?.id)}
+        {const id = $derived(sprint?.id ?? null)}
+        <button aria-pressed={all('sprintId', id)} onclick={() => edit('sprintId', id)}>
+          <RefreshCw /><span class="min-w-0 wrap-anywhere">{sprint?.name ?? 'Backlog'}</span>
+          {#if sprint?.state === 'active'}<span class="text-muted-foreground text-xs">
+              Active
+            </span>{/if}
+          {#if all('sprintId', id)}<Check class="ml-auto" />{/if}
+        </button>
+      {:else}
+        <p class="p-2" role="status">No matching sprints</p>
       {/each}
     {:else if picker === 'assigneeId'}
       <input

@@ -18,7 +18,7 @@
   import PriorityMark from '$lib/features/board/PriorityMark.svelte';
   import { label } from '$lib/features/board/options';
   import { columns, columnKeys, readGroup, sorts, type ListColumn, type Sort } from './filters';
-  import { calendarDay, selectionLimit, type Entry, type Picker } from './rows';
+  import { canPlan, calendarDay, selectionLimit, type Entry, type Picker } from './rows';
 
   let {
     entries,
@@ -59,6 +59,7 @@
   } = $props();
   const group = $derived(readGroup(params));
   const byId = $derived(new Map(options.columns.map((c) => [c.id, c])));
+  const sprintNames = $derived(new Map(options.sprints.map((s) => [s.id, s.name])));
   const shown = $derived(columnKeys.filter((key) => !hidden.includes(key)));
   const direction = $derived(params.get('direction') === 'desc' ? 'descending' : 'ascending');
   const formatter = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' });
@@ -72,6 +73,7 @@
     priority: 105,
     assignee: 146,
     labels: 150,
+    sprint: 142,
     points: 69,
     dueDate: 84,
     updatedAt: 86
@@ -101,6 +103,35 @@
         <span class="tag"><span style:background={tag.color}></span>{tag.name}</span>
       {:else}–{/each}
     </span>
+  {:else if key === 'sprint'}
+    {const name = $derived(
+      issue.type === 'epic'
+        ? '–'
+        : issue.sprintId
+          ? (sprintNames.get(issue.sprintId) ?? 'Unavailable sprint')
+          : 'Backlog'
+    )}
+    {const description = $derived(
+      'Sprint' + (issue.type === 'subtask' ? ' (inherited)' : '') + ': ' + name + ' · ' + issue.key
+    )}
+    {#if canWrite && canPlan(issue)}
+      <button
+        aria-disabled={busy}
+        class="cell"
+        title={description}
+        aria-label={description}
+        aria-haspopup="dialog"
+        onclick={(e) => edit(e.currentTarget, issue, 'sprintId')}
+      >
+        <span class="name truncate">{name}</span>
+      </button>
+    {:else}
+      <span class="cell" title={description}>
+        <span class="sr-only">{description}</span><span aria-hidden="true" class="name truncate">
+          {name}
+        </span>
+      </span>
+    {/if}
   {:else if key === 'points'}{issue.points ?? '–'}
   {:else if key === 'updatedAt'}<time
       datetime={issue.updatedAt}
@@ -192,9 +223,9 @@
       {/if}
       {@render heading('title')}
       {#each shown as key (key)}
-        {#if key === 'labels'}<th scope="col" class="labels">Labels</th>{:else}{@render heading(
-            key
-          )}{/if}
+        {#if key === 'labels' || key === 'sprint'}<th scope="col" class={key}>
+            {columns[key]}
+          </th>{:else}{@render heading(key)}{/if}
       {/each}
       <th scope="col" class="more"><span class="sr-only">Actions</span></th>
     </tr>
@@ -492,6 +523,9 @@
   .assignee {
     width: 146px;
   }
+  .sprint {
+    width: 142px;
+  }
   .labels {
     width: 150px;
   }
@@ -521,6 +555,7 @@
       min-width: 0;
     }
     .labels,
+    .sprint,
     .updatedAt,
     .points {
       display: none;

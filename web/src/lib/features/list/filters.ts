@@ -26,6 +26,7 @@ export const columns = {
   priority: 'Priority',
   assignee: 'Assignee',
   labels: 'Labels',
+  sprint: 'Sprint',
   points: 'Points',
   dueDate: 'Due',
   updatedAt: 'Updated'
@@ -40,6 +41,7 @@ export const filterNames = {
   reporter: 'Reporter',
   label: 'Label',
   release: 'Release',
+  sprint: 'Sprint',
   flagged: 'Flagged'
 };
 export type Filter = keyof typeof filterNames;
@@ -49,7 +51,8 @@ export type Choices = Record<Filter, Choice[]>;
 export const presets = {
   'Default view': {},
   'My open issues': { assignee: 'me', status: 'open' },
-  'Open bugs': { type: 'bug', status: 'open' }
+  'Open bugs': { type: 'bug', status: 'open' },
+  'Current sprint': { sprint: 'active' }
 };
 export type Preset = keyof typeof presets;
 
@@ -71,6 +74,11 @@ export function choices(options: IssueOptions, userId: string): Choices {
     reporter: people,
     label: [{ id: 'none', name: 'No labels' }, ...options.labels],
     release: [{ id: 'none', name: 'No release' }, ...options.releases],
+    sprint: [
+      { id: 'active', name: 'Current sprint' },
+      { id: 'none', name: 'Backlog' },
+      ...options.sprints.map(({ id, name }) => ({ id, name }))
+    ],
     flagged: [
       { id: 'true', name: 'Yes' },
       { id: 'false', name: 'No' }
@@ -83,7 +91,8 @@ export function viewParams(search: URLSearchParams) {
   const params = new URLSearchParams();
   for (const key of [...filterKeys, 'q', 'group', 'sort', 'direction', 'page', 'limit']) {
     for (const value of search.getAll(key))
-      if (value && !params.has(key, value)) params.append(key, value);
+      if (value && !(key === 'sprint' && value === 'all') && !params.has(key, value))
+        params.append(key, value);
   }
   return params;
 }
@@ -156,7 +165,8 @@ export function jql(project: string, params: URLSearchParams, choices: Choices) 
     const clauses: string[] = [];
     const values: string[] = [];
     for (const value of params.getAll(key)) {
-      if (value === 'none') clauses.push(`${field} IS EMPTY`);
+      if (key === 'sprint' && value === 'active') clauses.push('sprint IN openSprints()');
+      else if (value === 'none') clauses.push(`${field} IS EMPTY`);
       else if (value === 'me') values.push('currentUser()');
       else if (key === 'flagged') clauses.push(`Flagged IS ${value === 'true' ? 'NOT ' : ''}EMPTY`);
       else if (key === 'status' && (value === 'open' || value === 'done'))

@@ -18,7 +18,8 @@ const options = {
   columns: [{ id: 'review', name: 'In review' }],
   people: [me],
   labels: [],
-  releases: []
+  releases: [],
+  sprints: [{ id: 'abc', name: 'Sprint 24' }]
 } as unknown as IssueOptions;
 const params = (search: string) => viewParams(new URLSearchParams(search));
 
@@ -52,6 +53,18 @@ describe('list URL', () => {
     expect(presetName(toggleFilter(mine, 'assignee', 'none'))).toBe('Custom view');
     expect(presetName(withPreset(mine, 'Open bugs'))).toBe('Open bugs');
     expect(withPreset(mine, 'Default view').toString()).toBe('group=priority');
+  });
+  it('keeps sprint IDs in the URL and distinguishes active and backlog presets', () => {
+    const active = withPreset(params('sprint=all'), 'Current sprint');
+    expect(presetName(active)).toBe('Current sprint');
+    expect(jql('SE', active, choices(options, me.id))).toBe(
+      'project = SE\nAND sprint IN openSprints()'
+    );
+    const both = params('sprint=abc&sprint=none&sprint=abc');
+    expect(both.getAll('sprint')).toEqual(['abc', 'none']);
+    expect(jql('SE', both, choices(options, me.id))).toContain(
+      '(sprint IN ("Sprint 24") OR sprint IS EMPTY)'
+    );
   });
   it('cycles server sort with a page reset, leaving other URL state intact', () => {
     let query = sortBy(params('q=one&page=8&limit=15'), 'points');
