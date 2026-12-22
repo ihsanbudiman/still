@@ -20,7 +20,7 @@ Use the milestone table for status and the checkboxes for work. Assign an owner 
 | ID | Deliverable | Depends on | Status | Owner / evidence |
 |---|---|---|---|---|
 | M0 | Foundation and design system | Design gates | Done | [Gates and evidence](docs/quality/README.md#m0) |
-| M1 | Sign in, create a project and move a card | M0 | In progress | [Gates and evidence](docs/quality/README.md#m1) |
+| M1 | Sign in, create a project and move a card | M0 | In review | [Gates and evidence](docs/quality/README.md#m1) |
 | M2 | Issues, All issues and My work | M1 | Not started | — |
 | M3 | Boards and workflows | M2 | Not started | — |
 | M4 | Backlog, sprints and history capture | M3 | Not started | — |
@@ -81,10 +81,10 @@ Workspace administration is workspace-scoped. Project moderation and configurati
 
 ### M1 — First working slice: sign in and move a card
 
-1. [ ] Migrate workspace, user, membership, role permissions, session, project, project access, column, board, issue, history and idempotency tables. Add scoped constraints, indexes and a synthetic seed after migrations.
-2. [ ] Implement admin bootstrap, password login/logout, workspace-bound sessions and a shared authorization check. Create a project with a key, name, lead, default board and four initial columns.
-3. [ ] Implement create, list, issue-by-key lookup and move APIs. Make numbering, order, history, retry handling and project revision transactional.
-4. [ ] Connect Board, Create, card details, drag and drop, keyboard-accessible **Move to**, and optimistic rollback. Support direct links and browser refresh.
+1. [x] Migrate workspace, user, membership, role permissions, session, project, project access, column, board, issue, history and idempotency tables. Add scoped constraints, indexes and a synthetic seed after migrations.
+2. [x] Implement admin bootstrap, password login/logout, workspace-bound sessions and a shared authorization check. Create a project with a key, name, lead, default board and four initial columns.
+3. [x] Implement create, list, issue-by-key lookup and move APIs. Make numbering, order, history, retry handling and project revision transactional.
+4. [x] Connect Board, Create, card details, drag and drop, keyboard-accessible **Move to**, and optimistic rollback. Support direct links and browser refresh.
 5. [ ] **Accept:** Sign in, create a project and two cards, move one to In progress, reload and verify status and order. `/` and `/p/{key}` open Board. A failed move restores the original placement and shows an error.
 6. [ ] **Accept:** Viewer read-only mutations return 403; hidden and cross-workspace resources return 404. Fifty concurrent successful creates allocate 50 distinct consecutive issue numbers. Replaying a committed request creates no duplicate rows or history. A stale move anchor produces a recoverable conflict.
 
@@ -232,8 +232,8 @@ POST   /docs/{id}/inline-comments
 ### Writes, ordering and retries
 
 1. Authenticate, authorize and validate the request. Use an `Idempotency-Key` for retryable writes. Scope keys by workspace and user, and hash the method, target and payload. Recheck access before returning a stored result. A reused key with a different request returns 409.
-2. For project writes, acquire the project row with `FOR NO KEY UPDATE` before reading mutable state. Verify expected values and anchors under the lock. Do not perform remote calls, file transfers or CSV parsing inside it.
-3. Use gapped integer ranks in a project-wide order. Renumber under lock when needed. If an anchor moved out of the target container or disappeared, return 409 and refetch instead of silently placing the card elsewhere.
+2. For project writes, resolve the project in the current workspace and authorize the action before locking. Acquire the project row with `FOR NO KEY UPDATE` and recheck permission before reading mutable state. Verify expected values and anchors under the lock. Do not perform remote calls, file transfers or CSV parsing inside it.
+3. Use gapped integer ranks in a project-wide order. Renumber under lock when needed. If a known anchor moved out of the target container or was soft-deleted, return 409 and refetch. Return the same 404 for unknown and out-of-project references.
 4. Scalar edits carry the previously seen value; rich text carries a body version. Use add/remove operations for labels and watchers. Bulk edits are atomic, initially capped at 200 issues.
 5. Commit the mutation, history, sprint events, notifications, queued work, revision increment and retry result together. A replay after a lost response returns the original result without repeating side effects. Never return a record solely because a submitted UUID already exists.
 6. Preserve references for soft-deleted records when removing columns or planned sprints. Restore a deletion batch into valid columns; unfinished work from closed sprints returns to the backlog.
