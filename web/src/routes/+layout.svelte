@@ -14,10 +14,12 @@
   import { getMe, logout, type Me } from '$lib/api/client';
   import { failure, unauthorized } from '$lib/state/requests';
   import { provideSession, scopeFor } from '$lib/state/session';
+  import { ProjectMoves } from '$lib/features/board/move-state.svelte';
   import { returnPath } from '$lib/state/navigation';
   import Notice from '$lib/components/Notice.svelte';
 
   let { children } = $props();
+  const moves = new Map<string, ProjectMoves>();
   let me = $state.raw<Me>();
   let client = $state.raw<QueryClient>();
   let checking = $state(true);
@@ -30,6 +32,7 @@
   function clear() {
     controller?.abort();
     client?.clear();
+    moves.clear();
     client = undefined;
     me = undefined;
     checking = false;
@@ -103,6 +106,13 @@
     },
     get signingOut() {
       return signingOut;
+    },
+    movesFor(projectId) {
+      const current = moves.get(projectId);
+      if (current) return current;
+      const state = new ProjectMoves();
+      moves.set(projectId, state);
+      return state;
     },
     signOut,
     signedIn

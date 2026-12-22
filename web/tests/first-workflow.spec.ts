@@ -280,11 +280,7 @@ async function moveFromPanel(page: Page, destination: string) {
   await dialog.getByRole('button', { name: 'Move issue', exact: true }).click();
 }
 
-test('a delayed failure stays with the original card when another panel is open', async ({
-  page
-}) => {
-  const { project, cards } = await projectWithCards(page.request);
-  const [first, second] = cards;
+async function delayedFailure(page: Page, first: Issue) {
   const path = '/api/v1/issues/' + first.id + '/move';
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
@@ -300,10 +296,46 @@ test('a delayed failure stays with the original card when another panel is open'
       json: { code: 'unavailable', message: 'Please try again.' }
     });
   });
-  await page.goto('/p/' + project.key + '/board');
-  await card(page, first.key).click();
   const posted = page.waitForRequest((req) => req.url().endsWith(path));
   const failed = page.waitForResponse((res) => res.url().endsWith(path) && res.status() === 503);
+  return { release, posted, failed, retryKeys };
+}
+
+test('a direct issue retains a pending failure and retry after closing to Board', async ({
+  page
+}) => {
+  const { project, cards } = await projectWithCards(page.request);
+  const first = cards[0];
+  const { release, posted, failed, retryKeys } = await delayedFailure(page, first);
+  await page.goto('/issue/' + first.key);
+  try {
+    await moveFromPanel(page, 'In progress');
+    await posted;
+    await page.keyboard.press('Escape');
+    await expect(page).toHaveURL((url) => url.pathname === '/p/' + project.key + '/board');
+    await expect(card(page, first.key)).toBeVisible();
+  } finally {
+    release();
+  }
+  await failed;
+  const alert = page.getByRole('alert').filter({ hasText: first.key });
+  await expect(alert).toBeVisible();
+  await expect(card(column(page, 'To do'), first.key)).toBeVisible();
+  const saved = page.waitForResponse((res) => res.url().endsWith('/move') && res.status() === 200);
+  await alert.getByRole('button', { name: 'Retry', exact: true }).click();
+  await saved;
+  await expect(card(column(page, 'In progress'), first.key)).toBeVisible();
+  expect(retryKeys).toHaveLength(2);
+  expect(retryKeys[0]).toBeTruthy();
+  expect(retryKeys[1]).toBe(retryKeys[0]);
+});
+
+test('a delayed failure survives a successful move from a different panel', async ({ page }) => {
+  const { project, cards, columns } = await projectWithCards(page.request);
+  const [first, second] = cards;
+  const { release, posted, failed, retryKeys } = await delayedFailure(page, first);
+  await page.goto('/p/' + project.key + '/board');
+  await card(page, first.key).click();
   const dialog = page.getByRole('dialog');
   try {
     await moveFromPanel(page, 'In progress');
@@ -319,6 +351,10 @@ test('a delayed failure stays with the original card when another panel is open'
   await expect(dialog.getByRole('combobox', { name: 'Move to', exact: true })).toBeEnabled();
   await expect(dialog.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
   await expect(dialog).not.toContainText('Please try again.');
+  const other = page.waitForResponse((res) => res.url().endsWith('/' + second.id + '/move'));
+  await moveFromPanel(page, 'In review');
+  expect((await other).status()).toBe(200);
+  await expect(dialog.getByRole('combobox', { name: 'Move to', exact: true })).toBeEnabled();
   await page.keyboard.press('Escape');
   const alert = page.getByRole('alert').filter({ hasText: first.key });
   await expect(alert).toBeVisible();
@@ -336,7 +372,7 @@ test('a delayed failure stays with the original card when another panel is open'
   expect(retryKeys[1]).toEqual(retryKeys[0]);
   expect(
     (await snapshot(page.request, project)).cards.find((item) => item.id === second.id)
-  ).toEqual(second);
+  ).toMatchObject({ columnId: columns[2].id, positionVersion: 2 });
 });
 
 test('a saved move survives an unsuccessful refresh, including the next version', async ({

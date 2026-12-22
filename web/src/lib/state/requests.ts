@@ -14,6 +14,12 @@ export function retryable(error: unknown) {
   return !(error instanceof ApiError) || error.status >= 500 || [408, 429].includes(error.status);
 }
 
+export function newRetryKey() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, '0')
+  ).join('');
+}
+
 // One instance per form or move. Retain only the last attempted request, never
 // a global body-to-key map: creating two identical issues can be intentional.
 export function retryKeys() {
@@ -22,9 +28,7 @@ export function retryKeys() {
   return (target: string, body: object) => {
     const request = JSON.stringify([target, body]);
     if (previous !== request) {
-      key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-        byte.toString(16).padStart(2, '0')
-      ).join('');
+      key = newRetryKey();
       previous = request;
     }
     return key;

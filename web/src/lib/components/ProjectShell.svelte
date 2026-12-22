@@ -1,7 +1,7 @@
 <script lang="ts">
   import { goto, pushState, replaceState } from '$app/navigation';
   import { page } from '$app/state';
-  import { onDestroy, type Snippet } from 'svelte';
+  import { onDestroy, untrack, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import * as Dialog from './ui/dialog';
   import { Button } from './ui/button';
@@ -31,7 +31,8 @@
     type Issue
   } from '$lib/api/client';
   import { useSession } from '$lib/state/session';
-  import { failure, retryable, retryKeys } from '$lib/state/requests';
+  import { failure, retryable } from '$lib/state/requests';
+  import type { Attempt, MoveFailure } from '$lib/features/board/move-state.svelte';
   import { projectMove, type Move } from '$lib/features/board/move';
   import { previousPageMatches, viewPath, views, type View } from '$lib/state/navigation';
 
@@ -90,35 +91,32 @@
     directIssue ?? page.state.issuePanelKey ?? page.url.searchParams.get('issue')
   );
 
-  let optimistic = $state.raw<Move>();
-  const display = $derived(optimistic ? projectMove(board, optimistic) : board);
+  // Workspace keys this subtree by project ID. Capture the same state even
+  // for callbacks that finish after the user navigates to another route.
+  const moves = untrack(() => session.movesFor(board.project.id));
+  const display = $derived(moves.optimistic ? projectMove(board, moves.optimistic) : board);
   const count = $derived(filterIssues(display, mine, userId).length);
-  const keyFor = retryKeys();
   const moving = createMutation(() => ({
-    mutationFn: ({ id, input }: Move) => moveIssue(id, input, keyFor(id, input)),
-    onSuccess: confirmed,
-    onError: () => {
-      optimistic = undefined;
-    },
-    onSettled: async () => {
-      await refresh();
-      optimistic = undefined;
+    mutationFn: ({ request, retryKey }: Attempt) => moveIssue(request.id, request.input, retryKey),
+    onSuccess: (result, attempt) => confirmed(result, attempt.request),
+    onError: (error, attempt) => moves.reject(attempt, error),
+    onSettled: async (_result, _error, attempt) => {
+      try {
+        await refresh();
+      } finally {
+        moves.settle(attempt);
+      }
     }
   }));
-  const moveError = $derived(
-    moving.error
-      ? moving.error instanceof ApiError && moving.error.status === 409
-        ? 'The issue or its destination changed. Check the latest order and move it again.'
-        : 'Could not move issue. ' + failure(moving.error)
-      : ''
+  const panelFailed = $derived(
+    moves.failures.find((entry) => entry.request.key === issueKey?.toUpperCase())
   );
-  const failed = $derived(moving.isError ? moving.variables : undefined);
-  const panelFailed = $derived(failed && failed.key === issueKey?.toUpperCase());
   function move(request: Move) {
-    if (moving.isPending || !canWrite) return;
+    if (!canWrite) return;
+    const attempt = moves.begin(request);
+    if (!attempt) return;
     createdKey = undefined;
-    optimistic = request;
-    moving.mutate(request);
+    moving.mutate(attempt);
   }
 
   function update(filters: Filters) {
@@ -218,16 +216,22 @@
 <svelte:head><title>{current.name} · {board.project.name} · Still</title></svelte:head>
 <svelte:window onkeydown={keyboard} />
 
-{#snippet moveAlert()}
-  {#if failed}
-    <div role="alert" class="flex flex-wrap items-center gap-2">
-      {failed.key}: {moveError}
-      {#if retryable(moving.error)}
-        <Button variant="outline" onclick={() => failed && move(failed)}>Retry</Button>
-      {/if}
-      <Button variant="ghost" onclick={() => moving.reset()}>Dismiss</Button>
-    </div>
-  {/if}
+{#snippet moveAlert(failed: MoveFailure)}
+  <div role="alert" class="flex flex-wrap items-center gap-2">
+    {failed.request.key} · {failed.error instanceof ApiError && failed.error.status === 409
+      ? 'The issue or its destination changed. Check the latest order and move it again.'
+      : 'Could not move issue. ' + failure(failed.error)}
+    {#if canWrite && retryable(failed.error)}
+      <Button variant="outline" disabled={!!moves.pending} onclick={() => move(failed.request)}>
+        Retry
+      </Button>
+    {/if}
+    <Button variant="ghost" onclick={() => moves.dismiss(failed.request.id)}>Dismiss</Button>
+  </div>
+{/snippet}
+
+{#snippet panelAlert()}
+  {#if panelFailed}{@render moveAlert(panelFailed)}{/if}
 {/snippet}
 
 {#snippet sidebar()}
@@ -297,9 +301,14 @@
     >
       {#if view === 'board'}
         {#if !issueKey}
-          {#if failed}
-            <div class="px-3 py-2 border-b">{@render moveAlert()}</div>
-          {:else if moving.isPending}
+          {#if moves.failures.length}
+            <div class="max-h-36 shrink-0 overflow-y-auto px-3 py-2 border-b">
+              {#each moves.failures as failed (failed.request.id)}
+                {@render moveAlert(failed)}
+              {/each}
+            </div>
+          {/if}
+          {#if moves.pending}
             <p role="status" class="sr-only">Moving issue…</p>
           {:else if createdKey}
             <div role="status" class="flex items-center gap-2 px-3 py-2 border-b">
@@ -319,7 +328,7 @@
           create={canWrite ? create : undefined}
           open={openIssue}
           move={canWrite ? move : undefined}
-          pending={moving.isPending}
+          pending={!!moves.pending}
         />
       {:else}
         <section class="grid justify-items-center gap-1 px-5 py-[72px] text-center overflow-auto">
@@ -369,11 +378,11 @@
       direct={!!directIssue}
       close={() => openIssue()}
       move={canWrite ? move : undefined}
-      pending={moving.isPending}
+      pending={!!moves.pending}
       {refreshWarning}
-      moveAlert={panelFailed ? moveAlert : undefined}
+      moveAlert={panelFailed ? panelAlert : undefined}
       dismiss={() => {
-        if (panelFailed) moving.reset();
+        if (panelFailed) moves.dismiss(panelFailed.request.id);
       }}
     />
   {/key}
