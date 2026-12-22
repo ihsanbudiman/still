@@ -1,62 +1,115 @@
 <script lang="ts">
+  import { tick, untrack } from 'svelte';
   import { ChevronRight } from '@lucide/svelte';
-  import { createMutation } from '@tanstack/svelte-query';
   import * as Dialog from '$lib/components/ui/dialog';
   import { Button } from '$lib/components/ui/button';
   import {
     createIssue,
-    type CreateIssueInput,
     type Board,
     type Column,
-    type Issue
+    type CreateIssueInput,
+    type Issue,
+    type IssueOptions,
+    type IssueRef,
+    type RichText
   } from '$lib/api/client';
-  import { failure, retryKeys, retryable } from '$lib/state/requests';
-  import { types, priorities, label } from './options';
+  import { useSession } from '$lib/state/session';
+  import { failure } from '$lib/state/requests';
+  import Document from '../issues/Document.svelte';
+  import IssueFields from '../issues/IssueFields.svelte';
+  import { useWrite } from '../issues/write';
+  import { defaults, invalidFields, scalars, type Fields } from '../issues/fields';
+  import { plain, textOf } from '../issues/document';
 
   let {
     initial,
     board,
+    options,
+    parent,
     created
-  }: { initial: Column; board: Board; created: (issue: Issue) => Promise<void> } = $props();
+  }: {
+    initial: Column;
+    board: Board;
+    options: IssueOptions;
+    parent?: IssueRef;
+    created: (issue: Issue, another?: boolean) => Promise<void>;
+  } = $props();
+  type Form = { title: string; body: RichText; fields: Fields };
+  const session = useSession();
   const project = $derived(board.project);
-  let input: HTMLInputElement;
-  let title = $state('');
-  let description = $state('');
-  let type = $state<Issue['type']>('task');
-  let priority = $state<Issue['priority']>('medium');
-  let assigneeId = $state('');
-  let columnId = $state<string>();
-  const body = $derived({
-    title: title.trim(),
-    description,
-    type,
-    priority,
-    assigneeId: assigneeId || null,
-    columnId: columnId ?? initial.id
-  });
-  const keyFor = retryKeys();
-  const create = createMutation(() => ({
-    mutationFn: (input: CreateIssueInput) =>
-      createIssue(project.key, input, keyFor(project.key, input)),
-    onSuccess: created
+  const owner = untrack(() => ['create', initial.id, parent?.id].join(':'));
+  const { draft, save } = untrack(() => useWrite<Form, Issue>(project.id, owner));
+  const empty = untrack(() => ({
+    title: '',
+    body: plain(),
+    fields: defaults(initial.id, session.me.user.id, parent)
   }));
-  const retry = $derived(
-    create.isError &&
-      retryable(create.error) &&
-      JSON.stringify(create.variables) === JSON.stringify(body)
+  const form = $derived(draft.value ?? empty);
+  let input: HTMLInputElement;
+  let element: HTMLFormElement;
+  let another = $state(false);
+  let createdKey = $state('');
+  let adding = $state(false);
+  let finishing = $state(false);
+  const pending = $derived(finishing || draft.pending);
+  const locked = $derived(pending || adding);
+  const data = $derived<CreateIssueInput>({
+    title: form.title.trim(),
+    body: form.body,
+    ...scalars(form.fields),
+    labelIds: form.fields.labels.map((x) => x.id)
+  });
+  const retry = $derived(draft.retrying(data));
+  const error = $derived(
+    invalidFields(form.fields) ||
+      (Array.from(textOf(form.body)).length > 20000
+        ? 'Use at most 20,000 description characters.'
+        : '')
   );
-  function submit(event: SubmitEvent) {
+  function change(patch: Partial<Form>) {
+    if (!pending) draft.value = { ...form, ...patch };
+  }
+  async function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (!create.isPending && body.title) create.mutate(body);
+    if (
+      pending ||
+      adding ||
+      !form.title.trim() ||
+      error ||
+      !session.me.permissions.includes('issue.write')
+    )
+      return;
+    const { fields } = form;
+    const inputData = data;
+    const result = await save(inputData, (key) => createIssue(project.key, inputData, key));
+    if (!result) return;
+    finishing = true;
+    if (another) {
+      draft.value = { ...empty, fields };
+      createdKey = result.key;
+    }
+    try {
+      await created(result, another);
+    } finally {
+      finishing = false;
+    }
+    await tick();
+    if (another) input?.focus();
   }
 </script>
 
 <Dialog.Content
-  onOpenAutoFocus={() => input?.focus()}
-  showCloseButton={!create.isPending}
-  escapeKeydownBehavior={create.isPending ? 'ignore' : 'close'}
-  interactOutsideBehavior={create.isPending ? 'ignore' : 'close'}
-  class="top-[min(14dvh,110px)] max-h-[80dvh] max-w-[min(640px,100%_-_32px)] translate-y-0"
+  onOpenAutoFocus={(event) => {
+    event.preventDefault();
+    input?.focus();
+  }}
+  onEscapeKeydown={(e) => {
+    if (e.isComposing) e.preventDefault();
+  }}
+  showCloseButton={!locked}
+  escapeKeydownBehavior={locked ? 'ignore' : 'close'}
+  interactOutsideBehavior={locked ? 'ignore' : 'close'}
+  class="top-[min(7dvh,70px)] max-h-[86dvh] max-w-[min(640px,100%_-_24px)] translate-y-0"
 >
   <header class="flex items-center gap-2 pl-[18px] pr-11 pt-3.5 pb-1.5">
     <span class="project-mark" style:--project={project.color} aria-hidden="true">
@@ -65,67 +118,54 @@
     <span class="truncate text-muted-foreground">{project.name}</span><ChevronRight />
     <Dialog.Title class="shrink-0 text-[13px]">New issue</Dialog.Title>
   </header>
-  <form class="flex min-h-0 flex-col" onsubmit={submit}>
-    <fieldset disabled={create.isPending} class="overflow-auto px-[18px] pt-1.5 pb-4">
+  <form class="flex min-h-0 flex-col" bind:this={element} onsubmit={submit}>
+    <fieldset disabled={pending} class="overflow-auto px-[18px] pt-1.5 pb-4 wrap-anywhere">
       <input
         bind:this={input}
-        bind:value={title}
+        value={form.title}
+        oninput={(e) => change({ title: e.currentTarget.value })}
         required
         maxlength="255"
-        class="w-full py-1 text-[18px] font-semibold tracking-[-.015em] rounded-sm"
+        class="w-full py-1 mb-2 text-[18px] font-semibold tracking-[-.015em] rounded-sm"
         placeholder="Issue title"
         aria-label="Issue title"
         autocomplete="off"
       />
-      <textarea
-        bind:value={description}
-        maxlength="20000"
-        class="mt-1 w-full min-h-[90px] resize-none text-[14px] leading-[1.55] rounded-sm"
-        rows={4}
-        placeholder="Add a description"
-        aria-label="Description"></textarea>
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
-        <label class="field">
-          Type<select bind:value={type}>
-            {#each types as value}<option {value}>{label(value)}</option>{/each}
-          </select>
-        </label>
-        <label class="field">
-          Status<select
-            value={body.columnId}
-            onchange={(event) => (columnId = event.currentTarget.value)}
-          >
-            {#each board.columns as column (column.id)}<option value={column.id}>
-                {column.name}
-              </option>{/each}
-          </select>
-        </label>
-        <label class="field">
-          Priority<select bind:value={priority}>
-            {#each priorities as value}<option {value}>{label(value)}</option>{/each}
-          </select>
-        </label>
-        <label class="field">
-          Assignee<select bind:value={assigneeId}>
-            <option value="">Unassigned</option>
-            {#each board.people as person (person.id)}<option value={person.id}>
-                {person.name}
-              </option>{/each}
-          </select>
-        </label>
+      {#key createdKey}
+        <Document
+          body={form.body}
+          label="Description"
+          placeholder="Add a description"
+          disabled={pending}
+          update={(body) => change({ body })}
+          submit={() => element.requestSubmit()}
+        />
+      {/key}
+      <div class="mt-3">
+        <IssueFields
+          {options}
+          {owner}
+          fields={form.fields}
+          bind:creating={adding}
+          update={(patch) => change({ fields: { ...form.fields, ...patch } })}
+        />
       </div>
     </fieldset>
-    {#if create.isError}<p class="px-5 pb-3 text-destructive" role="alert">
-        {failure(create.error)}
-      </p>{/if}
-    <footer class="dialog-footer">
-      <Dialog.Close>
-        {#snippet child({ props })}<Button {...props} disabled={create.isPending} variant="outline">
+    {#if error || draft.error}<p class="px-5 pb-3 text-destructive" role="alert">
+        {error || failure(draft.error)}
+      </p>
+    {:else if createdKey}<p class="px-5 pb-3" role="status">Created {createdKey}.</p>{/if}
+    <footer class="dialog-footer flex-wrap">
+      <label class="mr-auto flex items-center gap-2 cursor-pointer">
+        <input type="checkbox" bind:checked={another} disabled={pending} />Create another
+      </label>
+      <Dialog.Close onclick={() => draft.reset()}>
+        {#snippet child({ props })}<Button {...props} disabled={locked} variant="outline">
             Cancel
           </Button>{/snippet}
       </Dialog.Close>
-      <Button type="submit" disabled={create.isPending || !body.title}>
-        {create.isPending ? 'Creating…' : retry ? 'Retry' : 'Create issue'}
+      <Button type="submit" disabled={locked || !form.title.trim() || !!error}>
+        {pending ? 'Creating…' : retry ? 'Retry' : 'Create issue'}
       </Button>
     </footer>
   </form>

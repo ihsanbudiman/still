@@ -1,22 +1,33 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import { focusWhenScrollable } from '$lib/scrollable';
-  import { CircleDot, Flag, Layers, Maximize2, Minimize2, User, X } from '@lucide/svelte';
+  import { Flag, Maximize2, X } from '@lucide/svelte';
   import { Dialog } from 'bits-ui';
-  import { createQuery } from '@tanstack/svelte-query';
-  import { getIssue, type Board } from '$lib/api/client';
+  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import {
+    getIssue,
+    type Board,
+    type BatchResult,
+    type Issue,
+    type IssueRef,
+    type IssueOptions
+  } from '$lib/api/client';
   import { failure, retryable } from '$lib/state/requests';
   import RefreshWarning from '$lib/components/RefreshWarning.svelte';
   import { useSession } from '$lib/state/session';
   import { parseIssueKey } from '$lib/state/navigation';
   import { Button } from '$lib/components/ui/button';
-  import Avatar from '$lib/components/Avatar.svelte';
-  import PriorityMark from './PriorityMark.svelte';
   import IssueType from './IssueType.svelte';
-  import StatusMark from './StatusMark.svelte';
   import MoveIssue from './MoveIssue.svelte';
-  import { label } from './options';
   import type { Move } from './move';
+  import { types } from './options';
+  import Title from '../issues/Title.svelte';
+  import EditFields from '../issues/EditFields.svelte';
+  import Activity from '../issues/Activity.svelte';
+  import IssueActions from '../issues/IssueActions.svelte';
+  import RichDraft from '../issues/RichDraft.svelte';
+  import Children from '../issues/Children.svelte';
+  import { dated } from '../issues/fields';
 
   let {
     issueKey,
@@ -27,7 +38,12 @@
     pending,
     refreshWarning,
     moveAlert,
-    dismiss
+    dismiss,
+    options,
+    refresh,
+    openIssue,
+    createIssue,
+    deleted
   }: {
     issueKey: string;
     board: Board;
@@ -38,135 +54,252 @@
     refreshWarning?: Snippet;
     moveAlert?: Snippet;
     dismiss: () => void;
+    options: IssueOptions;
+    refresh: () => Promise<void>;
+    openIssue: (key: string) => void;
+    createIssue?: (parent?: IssueRef) => void;
+    deleted: (result: BatchResult) => void;
   } = $props();
 
   const session = useSession();
-  const parsed = $derived(parseIssueKey(issueKey));
-  const valid = $derived(!!parsed && parsed.project === board.project.key);
+  const client = useQueryClient();
+  const writable = $derived(session.me.permissions.includes('issue.write'));
+  // The shell keys this instance on project and issue. Keep completions in
+  // the originating namespace even after navigating to another project.
+  const parsed = untrack(() => parseIssueKey(issueKey));
+  const { id: projectId, key: projectKey } = untrack(() => board.project);
+  const valid = $derived(
+    !!parsed && parsed.project === projectKey && projectId === options.project.id
+  );
+  const queryKey = [...session.scope, 'issue', projectId, parsed?.number];
   const card = $derived(board.cards.find((item) => item.key === parsed?.key));
   const lookup = createQuery(() => ({
-    queryKey: [...session.scope, 'issue', board.project.id, parsed?.number],
-    queryFn: ({ signal }) => getIssue(board.project.key, parsed!.number, signal),
-    enabled: valid && (direct || !card)
+    queryKey,
+    queryFn: ({ signal }) => getIssue(projectKey, parsed!.number, signal),
+    enabled: valid,
+    refetchOnMount: 'always'
   }));
   const detail = $derived(
-    lookup.data && lookup.data.key === parsed?.key && (!card || lookup.data.id === card.id)
+    lookup.data &&
+      lookup.data.key === parsed?.key &&
+      lookup.data.number === parsed?.number &&
+      (!card || lookup.data.id === card.id)
       ? lookup.data
       : undefined
   );
+  const failed = $derived(lookup.isError || (lookup.isSuccess && !detail));
+  // A transient first lookup may still have a confirmed M1 card. Keep its
+  // placement controls usable, but never edit a body or subtree from a summary.
+  const fallback = $derived(
+    lookup.isError && !lookup.data && retryable(lookup.error) ? card : undefined
+  );
+  const stale = $derived(failed && !!(detail ?? fallback) && retryable(lookup.error));
+  // A stale detail read must not replace a newer confirmed Board placement.
   const issue = $derived(
-    !valid
+    !valid || (failed && !stale)
       ? undefined
-      : !card || (detail && detail.positionVersion > card.positionVersion)
-        ? detail
-        : card
+      : !detail
+        ? fallback
+        : card && card.positionVersion > detail.positionVersion
+          ? {
+              ...detail,
+              columnId: card.columnId,
+              positionVersion: card.positionVersion,
+              doneAt: card.doneAt
+            }
+          : detail
   );
-  const lookupFailed = $derived(
-    (lookup.isError || (lookup.isSuccess && !detail)) && (direct || !card)
-  );
-  const staleIssue = $derived(lookupFailed && issue && retryable(lookup.error));
-  const column = $derived(board.columns.find((item) => item.id === issue?.columnId));
-  let wide = $state(false);
 
-  // Moving between columns replaces the button that opened the dialog.
+  async function saved(result: Issue) {
+    if (result.key !== parsed?.key || result.number !== parsed?.number) return;
+    await client.cancelQueries({ queryKey });
+    client.setQueryData<Issue>(queryKey, (cached) => {
+      if (
+        !cached ||
+        cached.id !== result.id ||
+        !result.body ||
+        cached.bodyVersion > result.bodyVersion ||
+        cached.positionVersion > result.positionVersion ||
+        Date.parse(cached.updatedAt) > Date.parse(result.updatedAt)
+      )
+        return cached;
+      return result;
+    });
+    await refresh();
+  }
   function restoreCard(event: Event) {
     if (!parsed || direct) return;
-    // A completed card may no longer match My work.
     const button =
       document.querySelector<HTMLElement>('[data-issue-key="' + parsed.key + '"]') ??
       document.querySelector<HTMLElement>('[data-issue-key]') ??
-      document.getElementById('tab-board');
+      document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
     if (button) {
       event.preventDefault();
       button.focus({ preventScroll: true });
       button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
   }
+  function keyboard(event: KeyboardEvent) {
+    if (
+      !direct ||
+      event.key !== 'Escape' ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.repeat ||
+      document.querySelector('[role="dialog"],[role="menu"]')
+    )
+      return;
+    if (
+      event.target instanceof HTMLElement &&
+      (event.target.isContentEditable || event.target.closest('input,textarea,select'))
+    )
+      return;
+    event.preventDefault();
+    close();
+  }
 </script>
 
-<Dialog.Root
-  open
-  onOpenChange={(value) => {
-    if (!value) close();
-  }}
->
-  <Dialog.Portal>
-    <Dialog.Overlay class="fixed inset-0 z-40" />
-    <Dialog.Content onCloseAutoFocus={restoreCard} class={'panel' + (wide ? ' wide' : '')}>
-      <header class="header-row">
-        {#if issue}<IssueType type={issue.type} />{/if}
-        <span class="grow font-medium">{parsed?.key ?? 'Issue'}</span>
-        <Button
-          size="icon"
-          variant="ghost"
-          aria-label={wide ? 'Smaller view' : 'Full view'}
-          onclick={() => (wide = !wide)}
-        >
-          {#if wide}<Minimize2 />{:else}<Maximize2 />{/if}
-        </Button>
-        <Button size="icon" variant="ghost" aria-label="Close" onclick={close}><X /></Button>
-      </header>
-      {#if refreshWarning}
-        {@render refreshWarning()}
-      {:else if staleIssue}
-        <RefreshWarning
-          inline
-          resource="this issue"
-          busy={lookup.isFetching}
-          retry={() => lookup.refetch()}
-        />
-      {/if}
-      <div
-        {@attach focusWhenScrollable}
-        role="region"
-        aria-label="Issue details"
-        class="overflow-auto focus-visible:outline-offset-[-2px] px-5 pt-[18px] pb-6 wrap-anywhere"
+<svelte:window onkeydown={keyboard} />
+
+{#snippet content()}
+  <header class="header-row">
+    {#if issue?.parent}
+      <button
+        type="button"
+        title={issue.parent.title}
+        class="flex items-center rounded-md gap-1 px-1 py-1 hover:bg-hover text-muted-foreground"
+        onclick={() => openIssue(issue!.parent!.key)}
       >
-        {#if !valid || (lookupFailed && !staleIssue)}
-          <Dialog.Title>Issue unavailable</Dialog.Title>
-          <p role="alert" class="my-4">
-            {lookup.error ? failure(lookup.error) : 'Issue not found in this project.'}
-          </p>
-          {#if valid}<Button variant="outline" onclick={() => lookup.refetch()}>Retry</Button>{/if}
-        {:else if !issue}
-          <Dialog.Title>Loading issue…</Dialog.Title>
-        {:else}
-          <Dialog.Title
-            class="mb-3.5 text-[18px] font-semibold leading-[1.35] tracking-[-.015em] text-pretty"
-          >
-            {issue.title}
-          </Dialog.Title>
-          <dl>
-            <dt><CircleDot /> Status</dt>
-            <dd>
-              {#if column}<StatusMark {column} />{column.name}{:else}Unknown{/if}
-            </dd>
-            <dt><Layers /> Type</dt>
-            <dd><IssueType type={issue.type} />{label(issue.type)}</dd>
-            <dt><User /> Assignee</dt>
-            <dd><Avatar person={issue.assignee} />{issue.assignee?.name ?? 'Unassigned'}</dd>
-            <dt><Flag /> Priority</dt>
-            <dd><PriorityMark priority={issue.priority} />{label(issue.priority)}</dd>
-          </dl>
-          {#if move && card}
+        <IssueType type={issue.parent.type} /><span class="truncate">{issue.parent.key}</span>
+      </button>
+      <span class="text-muted-foreground">/</span>
+    {/if}
+    {#if issue}<IssueType type={issue.type} />{/if}
+    <span class="grow font-medium truncate">{parsed?.key ?? 'Issue'}</span>
+    {#if !direct && valid}
+      <Button
+        size="icon"
+        variant="ghost"
+        href={'/issue/' + parsed?.key}
+        aria-label="Full view"
+        title="Full view"
+      >
+        <Maximize2 />
+      </Button>
+    {/if}
+    {#if writable && issue && !fallback}
+      <IssueActions {projectId} {issue} {openIssue} {refresh} {deleted} {pending} />
+    {/if}
+    <Button
+      size="icon"
+      variant="ghost"
+      aria-label="Close"
+      title={direct ? 'Back to Board' : 'Close'}
+      onclick={close}
+    >
+      <X />
+    </Button>
+  </header>
+  {@render refreshWarning?.()}
+  {#if stale}
+    <RefreshWarning
+      inline
+      resource="this issue"
+      busy={lookup.isFetching}
+      retry={() => lookup.refetch()}
+    />
+  {/if}
+  <div
+    {@attach focusWhenScrollable}
+    role="region"
+    aria-label="Issue details"
+    class="overflow-auto focus-visible:outline-offset-[-2px] wrap-anywhere flex-1"
+  >
+    {#if !valid || (failed && !stale)}
+      <div class="p-5">
+        <h2 class="font-semibold text-lg">Issue unavailable</h2>
+        <p role="alert" class="my-4">
+          {lookup.error ? failure(lookup.error) : 'Issue not found in this project.'}
+        </p>
+        {#if valid}<Button variant="outline" onclick={() => lookup.refetch()}>Retry</Button>{/if}
+      </div>
+    {:else if !issue}
+      <p class="p-5" role="status">Loading issue…</p>
+    {:else}
+      <div class="details">
+        <div class="heading">
+          <Title {issue} {direct} {projectId} writable={writable && !fallback} {refresh} {saved} />
+          {#if issue.flagged}
+            <div class="mb-3 flex items-center gap-2 p-2 rounded-lg bg-muted">
+              <Flag />Flagged. This needs attention.
+            </div>
+          {/if}
+        </div>
+        <div class="properties">
+          <EditFields
+            {issue}
+            {options}
+            writable={writable && !fallback}
+            {pending}
+            {refresh}
+            {saved}
+          />
+          {#if move && card && types.includes(issue.type)}
             {#key issue.positionVersion}
               <MoveIssue {board} {issue} {pending} {move} {dismiss} />
             {/key}
           {/if}
-          {#if moveAlert}
-            <div class="mt-3">{@render moveAlert()}</div>
+          {#if moveAlert}<div class="mt-3">{@render moveAlert()}</div>{/if}
+          <div class="pt-3 text-xs text-muted-foreground">
+            <p>Created {dated(issue.createdAt)}</p>
+            <p>Updated {dated(issue.updatedAt)}</p>
+          </div>
+        </div>
+        <div class="discussion">
+          {#if fallback}
+            <h3 class="font-semibold mb-2">Description</h3>
+            <p class="whitespace-pre-wrap">{issue.description || 'No description.'}</p>
+          {:else}
+            <RichDraft {projectId} issueId={issue.id} description={issue} {refresh} {saved} />
+            <Children
+              {issue}
+              {options}
+              {openIssue}
+              createIssue={writable ? createIssue : undefined}
+            />
+            <Activity {projectId} issueId={issue.id} {refresh} />
           {/if}
-          <h3 class="mt-[22px] mb-2 font-semibold">Description</h3>
-          <Dialog.Description
-            class="whitespace-pre-wrap text-[13.5px] leading-[1.6] text-secondary-foreground"
-          >
-            {issue.description || 'No description.'}
-          </Dialog.Description>
-        {/if}
+        </div>
       </div>
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+    {/if}
+  </div>
+{/snippet}
+{#if direct}
+  <article aria-label="Issue" class="flex flex-col flex-1 min-h-0">
+    {@render content()}
+  </article>
+{:else}
+  <Dialog.Root
+    open
+    onOpenChange={(value) => {
+      if (!value) close();
+    }}
+  >
+    <Dialog.Portal>
+      <Dialog.Overlay class="fixed inset-0 z-40" />
+      <Dialog.Content
+        onCloseAutoFocus={restoreCard}
+        class="panel"
+        onEscapeKeydown={(e) => {
+          if (e.isComposing) e.preventDefault();
+        }}
+      >
+        <Dialog.Title class="sr-only">{issue?.title ?? parsed?.key ?? 'Issue'}</Dialog.Title>
+        {@render content()}
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>
+{/if}
 
 <style>
   :global(.panel[data-dialog-content]) {
@@ -182,44 +315,54 @@
     overflow: hidden;
     outline: 0;
   }
-  :global(.panel.wide[data-dialog-content]) {
-    width: min(940px, 100% - 16px);
-  }
   @media (max-width: 860px) {
-    :global(.panel[data-dialog-content]),
-    :global(.panel.wide[data-dialog-content]) {
+    :global(.panel[data-dialog-content]) {
       inset: 0 0 0 auto;
       width: min(470px, 100%);
       border-radius: 0;
     }
-    :global(.panel.wide[data-dialog-content]) {
-      width: 100%;
+  }
+  article {
+    container: issue / inline-size;
+  }
+  .details {
+    padding: 18px 20px 24px;
+  }
+  .discussion {
+    margin-top: 20px;
+  }
+  @container issue (min-width:780px) {
+    .details {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(330px, 30%);
+      grid-template-rows: auto 1fr;
+      column-gap: clamp(24px, 4cqw, 48px);
+      padding: 30px 36px 40px;
+      max-width: 1300px;
+      margin: auto;
+    }
+    .heading :global(h1) {
+      font-size: 24px;
+    }
+    .properties {
+      grid-column: 2;
+      grid-row: 1/3;
+      align-self: start;
+      border-radius: 11px;
+      box-shadow: var(--raised);
+      padding: 14px 16px;
+    }
+    .discussion {
+      grid-column: 1;
+      margin-top: 0;
     }
   }
-  @media (max-width: 470px) {
-    header :global(button:first-of-type) {
-      display: none;
+  @media (max-width: 400px) {
+    .header-row {
+      gap: 4px;
     }
-  }
-  dl {
-    display: grid;
-    grid-template-columns: 112px minmax(0, 1fr);
-  }
-  dt,
-  dd {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 32px;
-  }
-  dt {
-    color: var(--muted-foreground);
-  }
-  dt :global(svg) {
-    width: 14px;
-    height: 14px;
-  }
-  dd {
-    flex-wrap: wrap;
+    .details {
+      padding-inline: 14px;
+    }
   }
 </style>

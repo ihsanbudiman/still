@@ -153,3 +153,19 @@ describe('moves', () => {
     expect(projectMove(board, placement({ ...item, positionVersion: 1 }, 'closed'))).toBe(board);
   });
 });
+
+it('excludes epic and sub-task assignments and supports label and description searches', () => {
+  const cards: Issue[] = [
+    { ...item, id: 'epic', type: 'epic' },
+    { ...item, id: 'child', type: 'subtask' },
+    {
+      ...item,
+      description: 'Thermal printers',
+      labels: [{ id: 'label', name: 'Warehouse', color: '#364CE0' }]
+    }
+  ];
+  expect(filterIssues({ ...board, cards }, mine, me.id)).toEqual([cards[2]]);
+  for (const q of ['warehouse', 'thermal']) {
+    expect(filterIssues({ ...board, cards }, { ...mine, q }, me.id)).toEqual([cards[2]]);
+  }
+});

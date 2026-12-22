@@ -46,11 +46,20 @@ export function filterIssues(
   );
   return board.cards.filter(
     (issue) =>
+      issue.type !== 'epic' &&
+      issue.type !== 'subtask' &&
       (!owner || (issue.assignee?.id ?? 'none') === owner) &&
       (!status || !done.has(issue.columnId)) &&
       (!type || type === issue.type) &&
       (!query ||
-        [issue.key, issue.title, issue.assignee?.name ?? 'Unassigned']
+        [
+          issue.key,
+          issue.title,
+          issue.description,
+          issue.parent?.title,
+          issue.assignee?.name ?? 'Unassigned',
+          ...issue.labels.map((label) => label.name)
+        ]
           .join(' ')
           .toLowerCase()
           .includes(query))
