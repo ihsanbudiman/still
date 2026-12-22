@@ -48,6 +48,16 @@ func TestVersionImagesAndLiveIssueLinks(t *testing.T) {
 	if links := get(d.Id).Issues; len(links) != 1 || links[0].Embedded || !links[0].Manual {
 		t.Fatal("clearing the body must not remove manual links")
 	}
+	s.exec(t, `UPDATE issues SET title='Renamed issue' WHERE id=$1`, issue)
+	preview := func(version string) []api.IssueRef {
+		return decode[api.DocRevision](t, s.get(path+"/version?version="+version), 200).Issues
+	}
+	if refs := preview("2"); len(refs) != 1 || refs[0].Title != "Renamed issue" || refs[0].Id != issue {
+		t.Fatalf("version chips: %+v", refs)
+	}
+	if refs := preview("3"); refs == nil || len(refs) != 0 {
+		t.Fatal("manual links should not create chips in past bodies")
+	}
 	s.exec(t, `UPDATE issues SET column_id=(SELECT id FROM columns WHERE project_id=$1 AND category='todo' LIMIT 1) WHERE id=$2`, s.project, issue)
 	expect(t, s.send(s.editor, "POST", path+"/restore", "restore", api.RestoreDocInput{SourceVersion: 2, ExpectedVersion: 3}), 200)
 	if links := get(d.Id).Issues; len(links) != 1 || !links[0].Embedded || !links[0].Manual || links[0].Done {
@@ -62,6 +72,9 @@ func TestVersionImagesAndLiveIssueLinks(t *testing.T) {
 	s.exec(t, `UPDATE issues SET deleted_at=now() WHERE id=$1`, issue)
 	if len(get(d.Id).Issues) != 0 {
 		t.Fatal("deleted issue leaked into document links")
+	}
+	if len(preview("2")) != 0 {
+		t.Fatal("deleted issue leaked into a version preview")
 	}
 	loose := s.id(t, `INSERT INTO attachments(workspace_id,project_id,doc_id,name,media_type,size,image,digest,object_key,state,cleanup_at,author_id)
 		VALUES ($1,$2,$3,'loose.txt','text/plain',1,false,repeat('y',32)::bytea,'loose','ready',NULL,$4) RETURNING id`, s.workspace, s.project, d.Id, s.editor)

@@ -96,7 +96,12 @@ func (h handler) list(w http.ResponseWriter, r *http.Request) {
 		}
 		var page api.InboxPage
 		actor := tx.Actor
-		err = tx.DB().QueryRow(ctx, `SELECT count(*) FILTER (WHERE n.read_at IS NULL),coalesce(max(n.id),0)`+visible, actor.WorkspaceID, actor.UserID).Scan(&page.Unread, &page.Through)
+		// Project writes serialize before allocating notification IDs. Across
+		// projects, a smaller ID can still be in flight when a larger one
+		// commits. Capture each project's own boundary in this read snapshot.
+		err = tx.DB().QueryRow(ctx, `SELECT coalesce(sum(unread),0)::bigint,coalesce(array_agg(last_id::text ORDER BY last_id),'{}')
+        FROM (SELECT n.project_id,count(*) unread,max(n.id) last_id`+visible+`
+        AND n.read_at IS NULL GROUP BY n.project_id) boundaries`, actor.WorkspaceID, actor.UserID).Scan(&page.Unread, &page.Through)
 		if err != nil {
 			return nil, err
 		}
@@ -118,10 +123,7 @@ func (h handler) list(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(page.Items) > f.limit {
 			page.Items = page.Items[:f.limit]
-			id, err := strconv.ParseInt(page.Items[f.limit-1].Id, 10, 64)
-			if err != nil {
-				return nil, err
-			}
+			id := page.Items[f.limit-1].Id
 			page.NextBefore = &id
 		}
 		return page, nil
@@ -194,14 +196,27 @@ func (h handler) readAll(w http.ResponseWriter, r *http.Request) {
 	change.Write(w, r, h.pool, change.Mutation{
 		Input: &in, ActorScoped: true, Permission: "project.read", Status: 200,
 		Apply: func(ctx context.Context, tx *change.Tx) (any, error) {
-			if in.Through < 0 || r.URL.RawQuery != "" {
-				return nil, change.Invalid("Use the last visible notification boundary.")
+			if in.Through == nil || r.URL.RawQuery != "" {
+				return nil, change.Invalid("Use the visible Inbox boundaries.")
+			}
+			ids := make([]int64, len(in.Through))
+			for i, value := range in.Through {
+				id, err := strconv.ParseInt(value, 10, 64)
+				if err != nil || id < 1 || strconv.FormatInt(id, 10) != value {
+					return nil, change.Invalid("Use the visible Inbox boundaries.")
+				}
+				ids[i] = id
 			}
 			// The caller's snapshot excludes later deliveries. Replaying this key
 			// must not mark a notification that has since been marked unread.
-			tag, err := tx.DB().Exec(ctx, `UPDATE notifications SET read_at=statement_timestamp()
+			tag, err := tx.DB().Exec(ctx, `WITH bounds AS (
+      SELECT project_id,max(id) last_id FROM notifications WHERE workspace_id=$1
+         AND recipient_id=$2 AND id=ANY($3::bigint[]) GROUP BY project_id
+    )
+    UPDATE notifications SET read_at=statement_timestamp()
     WHERE read_at IS NULL AND dismissed_at IS NULL AND id IN (
-      SELECT n.id`+visible+` AND n.read_at IS NULL AND n.id<=$3)`, tx.Actor.WorkspaceID, tx.Actor.UserID, in.Through)
+      SELECT n.id`+visible+` AND n.read_at IS NULL AND EXISTS (
+          SELECT FROM bounds b WHERE b.project_id=n.project_id AND b.last_id>=n.id))`, tx.Actor.WorkspaceID, tx.Actor.UserID, ids)
 			if err != nil {
 				return nil, err
 			}

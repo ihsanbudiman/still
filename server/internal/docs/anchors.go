@@ -107,6 +107,7 @@ func LoadAnchors(ctx context.Context, tx *change.Tx, docID string, items []api.I
 // Later, only a unique quote or a unique full context can identify a match.
 // Index and LastIndex also detect overlapping occurrences (e.g. "aa" in "aaa").
 func place(a *api.CommentAnchor, version int64, text string) {
+	a.PlacementVersion = version
 	start := a.Start
 	if version != a.SourceVersion {
 		pos := strings.Index(text, a.Quote)

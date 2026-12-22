@@ -1687,6 +1687,8 @@ export interface components {
             quote: string;
             prefix: string;
             suffix: string;
+            /** Format: int64 */
+            placementVersion: number;
             currentStart?: number;
             currentEnd?: number;
             resolved: boolean;
@@ -1854,6 +1856,7 @@ export interface components {
         };
         DocRevision: {
             entry: components["schemas"]["DocVersion"];
+            issues: components["schemas"]["IssueRef"][];
             body: components["schemas"]["RichText"];
             plainText: string;
         };
@@ -1892,10 +1895,9 @@ export interface components {
             items: components["schemas"]["InboxItem"][];
             /** Format: int64 */
             unread: number;
-            /** Format: int64 */
-            nextBefore?: number;
-            /** Format: int64 */
-            through: number;
+            nextBefore?: string;
+            /** @description Highest unread notification ID per visible project, returned unchanged to mark all as read. */
+            through: string[];
         };
         InboxCount: {
             /** Format: int64 */
@@ -1905,8 +1907,8 @@ export interface components {
             action: string;
         };
         InboxReadAll: {
-            /** Format: int64 */
-            through: number;
+            /** @description Highest unread notification ID per visible project, returned unchanged to mark all as read. */
+            through: string[];
         };
     };
     responses: {
@@ -4142,7 +4144,7 @@ export interface operations {
     getInbox: {
         parameters: {
             query?: {
-                before?: number;
+                before?: string;
                 limit?: number;
                 unread?: boolean;
             };

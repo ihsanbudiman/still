@@ -1360,7 +1360,7 @@ paths:
       operationId: getInbox
       security: [{ session: [] }]
       parameters:
-        - { name: before, in: query, schema: { type: integer, format: int64 } }
+        - { name: before, in: query, schema: { type: string, pattern: '^[1-9][0-9]*$' } }
         - { name: limit, in: query, schema: { type: integer } }
         - { name: unread, in: query, schema: { type: boolean } }
       responses:
@@ -2186,7 +2186,7 @@ components:
     CommentAnchor:
       type: object
       additionalProperties: false
-      required: [sourceVersion, start, end, quote, prefix, suffix, resolved]
+      required: [sourceVersion, placementVersion, start, end, quote, prefix, suffix, resolved]
       properties:
         sourceVersion: { type: integer, format: int64, minimum: 1 }
         start: { type: integer, minimum: 0 }
@@ -2194,6 +2194,7 @@ components:
         quote: { type: string }
         prefix: { type: string }
         suffix: { type: string }
+        placementVersion: { type: integer, format: int64, minimum: 1 }
         currentStart: { type: integer, minimum: 0 }
         currentEnd: { type: integer, minimum: 0 }
         resolved: { type: boolean }
@@ -2421,9 +2422,10 @@ components:
     DocRevision:
       type: object
       additionalProperties: false
-      required: [entry, body, plainText]
+      required: [entry, body, plainText, issues]
       properties:
         entry: { $ref: '#/components/schemas/DocVersion' }
+        issues: { type: array, items: { $ref: '#/components/schemas/IssueRef' } }
         body: { $ref: '#/components/schemas/RichText' }
         plainText: { type: string }
     Attachment:
@@ -2470,8 +2472,11 @@ components:
       properties:
         items: { type: array, items: { $ref: '#/components/schemas/InboxItem' } }
         unread: { type: integer, format: int64 }
-        nextBefore: { type: integer, format: int64 }
-        through: { type: integer, format: int64 }
+        nextBefore: { type: string, pattern: '^[1-9][0-9]*$' }
+        through:
+          description: Highest unread notification ID per visible project, returned unchanged to mark all as read.
+          type: array
+          items: { type: string, pattern: '^[1-9][0-9]*$' }
     InboxCount:
       type: object
       additionalProperties: false
@@ -2489,4 +2494,7 @@ components:
       additionalProperties: false
       required: [through]
       properties:
-        through: { type: integer, format: int64 }
+        through:
+          description: Highest unread notification ID per visible project, returned unchanged to mark all as read.
+          type: array
+          items: { type: string, pattern: '^[1-9][0-9]*$' }

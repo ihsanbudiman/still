@@ -40,6 +40,20 @@
   let active = $state<{ url: string; id: string }>();
   const activeComment = $derived(active?.url === page.url.href ? active.id : undefined);
   let activeHighlight = $state<string>();
+  const wrongVersion = $derived(
+    threads.find(({ anchor }) => anchor && anchor.placementVersion !== doc.version)?.anchor
+      ?.placementVersion
+  );
+  // Page and discussion can finish on opposite sides of a save. Refresh
+  // once per mismatched pair and keep stale highlights off the page.
+  let reconciled = '';
+  $effect(() => {
+    if (!wrongVersion) return;
+    const mismatch = doc.version + '/' + wrongVersion;
+    if (reconciled === mismatch) return;
+    reconciled = mismatch;
+    untrack(() => void refresh());
+  });
 
   function jump(index: number) {
     const article = reader?.querySelector<HTMLElement>('[role="article"]');
@@ -170,7 +184,7 @@
         {refresh}
         {activeComment}
         onThreads={(items) => (threads = items)}
-        selectComment={editing ? undefined : showPassage}
+        selectComment={editing || wrongVersion ? undefined : showPassage}
       />
     </section>
   </div>

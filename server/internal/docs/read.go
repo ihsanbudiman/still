@@ -16,6 +16,7 @@ import (
 	"still/internal/auth"
 	"still/internal/change"
 	"still/internal/projects"
+	"still/internal/richtext"
 )
 
 type handler struct{ pool *pgxpool.Pool }
@@ -225,6 +226,35 @@ func (h handler) preview(w http.ResponseWriter, r *http.Request) {
 		if err != nil || version < 1 || len(q["version"]) > 1 {
 			return nil, change.Invalid("Choose a page version.")
 		}
-		return revision(ctx, tx, d.Id, version)
+		out, err := revision(ctx, tx, d.Id, version)
+		if err != nil {
+			return nil, err
+		}
+		// The live projection contains the current page's links only. Resolve
+		// historical chips from the selected body, with today's visibility.
+		content, err := richtext.Inspect(out.Body, 100000, true)
+		if err != nil {
+			return nil, err
+		}
+		out.Issues = []api.IssueRef{}
+		if len(content.Issues) == 0 {
+			return out, nil
+		}
+		rows, err := tx.DB().Query(ctx, `SELECT i.id,p.key||'-'||i.number,i.title,i.type,i.column_id,coalesce(u.id::text,''),coalesce(u.name,'')
+		  FROM issues i JOIN projects p ON p.id=i.project_id LEFT JOIN users u ON u.id=i.assignee_id
+		  WHERE i.project_id=$1 AND i.id=ANY($2::text[]::uuid[]) AND i.deleted_at IS NULL ORDER BY i.number`, tx.ProjectID, content.Issues)
+		if err != nil {
+			return nil, err
+		}
+		out.Issues, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (api.IssueRef, error) {
+			var i api.IssueRef
+			var a api.Person
+			err := row.Scan(&i.Id, &i.Key, &i.Title, &i.Type, &i.ColumnId, &a.Id, &a.Name)
+			if a.Id != "" {
+				i.Assignee = &a
+			}
+			return i, err
+		})
+		return out, err
 	})
 }

@@ -26,7 +26,7 @@
   let heading = $state<HTMLHeadingElement>();
   let list = $state<HTMLUListElement>();
   let unread = $state(false);
-  let cursors = $state<number[]>([]);
+  let cursors = $state<string[]>([]);
   let active = true;
   onDestroy(() => (active = false));
 
@@ -47,7 +47,7 @@
   });
 
   type Change =
-    | { action: 'all'; through: number }
+    | { action: 'all'; through: string[] }
     | { action: 'read' | 'unread' | 'dismiss' | 'restore'; id: string; open?: string };
   type Attempt = { change: Change; key: string };
   const write = createMutation(() => ({
@@ -132,7 +132,7 @@
     error = '';
   }
 
-  function turn(next?: number) {
+  function turn(next?: string) {
     if (next) cursors.push(next);
     else cursors.pop();
     heading?.focus();

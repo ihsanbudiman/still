@@ -697,16 +697,17 @@ type ColumnImpact struct {
 
 // CommentAnchor defines model for CommentAnchor.
 type CommentAnchor struct {
-	CurrentEnd    *int    `json:"currentEnd,omitempty"`
-	CurrentStart  *int    `json:"currentStart,omitempty"`
-	End           int     `json:"end"`
-	Prefix        string  `json:"prefix"`
-	Quote         string  `json:"quote"`
-	Resolved      bool    `json:"resolved"`
-	ResolvedBy    *Person `json:"resolvedBy,omitempty"`
-	SourceVersion int64   `json:"sourceVersion"`
-	Start         int     `json:"start"`
-	Suffix        string  `json:"suffix"`
+	CurrentEnd       *int    `json:"currentEnd,omitempty"`
+	CurrentStart     *int    `json:"currentStart,omitempty"`
+	End              int     `json:"end"`
+	PlacementVersion int64   `json:"placementVersion"`
+	Prefix           string  `json:"prefix"`
+	Quote            string  `json:"quote"`
+	Resolved         bool    `json:"resolved"`
+	ResolvedBy       *Person `json:"resolvedBy,omitempty"`
+	SourceVersion    int64   `json:"sourceVersion"`
+	Start            int     `json:"start"`
+	Suffix           string  `json:"suffix"`
 }
 
 // CommentPage defines model for CommentPage.
@@ -862,6 +863,7 @@ type DocRevision struct {
 	// Body Validated Tiptap document JSON.
 	Body      RichText   `json:"body"`
 	Entry     DocVersion `json:"entry"`
+	Issues    []IssueRef `json:"issues"`
 	PlainText string     `json:"plainText"`
 }
 
@@ -1001,14 +1003,17 @@ type InboxItem struct {
 // InboxPage defines model for InboxPage.
 type InboxPage struct {
 	Items      []InboxItem `json:"items"`
-	NextBefore *int64      `json:"nextBefore,omitempty"`
-	Through    int64       `json:"through"`
-	Unread     int64       `json:"unread"`
+	NextBefore *string     `json:"nextBefore,omitempty"`
+
+	// Through Highest unread notification ID per visible project, returned unchanged to mark all as read.
+	Through []string `json:"through"`
+	Unread  int64    `json:"unread"`
 }
 
 // InboxReadAll defines model for InboxReadAll.
 type InboxReadAll struct {
-	Through int64 `json:"through"`
+	// Through Highest unread notification ID per visible project, returned unchanged to mark all as read.
+	Through []string `json:"through"`
 }
 
 // InlineCommentInput defines model for InlineCommentInput.
@@ -1607,9 +1612,9 @@ type GetDocVersionsParams struct {
 
 // GetInboxParams defines parameters for GetInbox.
 type GetInboxParams struct {
-	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
-	Limit  *int   `form:"limit,omitempty" json:"limit,omitempty"`
-	Unread *bool  `form:"unread,omitempty" json:"unread,omitempty"`
+	Before *string `form:"before,omitempty" json:"before,omitempty"`
+	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
+	Unread *bool   `form:"unread,omitempty" json:"unread,omitempty"`
 }
 
 // ReadAllParams defines parameters for ReadAll.

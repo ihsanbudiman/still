@@ -66,7 +66,7 @@ func TestViewerSelectorsAndDirtyEditorInBothOrders(t *testing.T) {
 	expect(t, s.send(s.viewer, "PUT", path, "overwrite", draft), 403)
 	firstReply := comment(s.viewer, "first", in)
 	first := decode[api.IssueComment](t, firstReply, 201)
-	if first.Anchor == nil || first.Anchor.Suffix != "\n猫" || first.Anchor.Prefix != "🙂" {
+	if first.Anchor == nil || first.Anchor.PlacementVersion != 1 || first.Anchor.Suffix != "\n猫" || first.Anchor.Prefix != "🙂" {
 		t.Fatal("context was not derived from the saved text")
 	}
 	placed(t, *first.Anchor, 1, 4)
@@ -89,7 +89,7 @@ func TestViewerSelectorsAndDirtyEditorInBothOrders(t *testing.T) {
 	all := s.anchors(t, path)
 	placed(t, all[first.Id], 2, 5)
 	placed(t, all[second.Id], 3, 7)
-	if all[first.Id].Start != 1 || all[first.Id].SourceVersion != 1 || len(all) != 2 {
+	if all[first.Id].Start != 1 || all[first.Id].SourceVersion != 1 || all[first.Id].PlacementVersion != 2 || len(all) != 2 {
 		t.Fatal("selector was rewritten or stale comment survived")
 	}
 	if count := decode[api.CommentPage](t, s.get(path+"/comments"), 200).Total; count != 2 {

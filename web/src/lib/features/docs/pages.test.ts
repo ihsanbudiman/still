@@ -116,7 +116,7 @@ describe('inline discussions', () => {
     ).toBeUndefined();
   });
   it('never guesses ambiguous placements or decorates a mismatched read', () => {
-    const anchor = { ...passage, sourceVersion: 7, resolved: false };
+    const anchor = { ...passage, sourceVersion: 7, placementVersion: 7, resolved: false };
     const comment: IssueComment = {
       id: 'unplaced',
       issueId: '',
@@ -140,11 +140,12 @@ describe('inline discussions', () => {
       resolved,
       { ...placed, id: 'retained', deleted: true, replyCount: 1 }
     ];
-    expect(threadHighlights(text, threads)).toEqual([]);
-    expect(threadHighlights(passage.quote.repeat(2), threads)).toEqual([
+    expect(threadHighlights(text, threads, 7)).toEqual([]);
+    expect(threadHighlights(passage.quote.repeat(2), threads, 8)).toEqual([]);
+    expect(threadHighlights(passage.quote.repeat(2), threads, 7)).toEqual([
       { id: 'placed', start: 0, end: 3 },
       { id: 'retained', start: 0, end: 3 }
     ]);
-    expect(threadHighlights(passage.quote, threads, 'resolved')).toHaveLength(3);
+    expect(threadHighlights(passage.quote, threads, 7, 'resolved')).toHaveLength(3);
   });
 });

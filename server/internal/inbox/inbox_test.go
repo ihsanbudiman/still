@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -177,7 +176,7 @@ func TestPersonalReadBoundariesDismissAndReplay(t *testing.T) {
 	if first.NextBefore == nil || len(first.Items) != 2 || first.Unread != 3 {
 		t.Fatal(first)
 	}
-	second := s.read(s.reader, "?limit=2&before="+strconv.FormatInt(*first.NextBefore, 10))
+	second := s.read(s.reader, "?limit=2&before="+*first.NextBefore)
 	if second.NextBefore != nil || len(second.Items) != 1 || second.Items[0].Id == first.Items[1].Id {
 		t.Fatal(second)
 	}
@@ -209,5 +208,55 @@ func TestPersonalReadBoundariesDismissAndReplay(t *testing.T) {
 	s.assertCount(2)
 	if s.id("SELECT revision::text FROM projects WHERE id=$1", s.project) != "1" {
 		t.Fatal("personal read advanced project revision")
+	}
+}
+
+func TestReadAllExcludesLateCommitFromOtherProject(t *testing.T) {
+	s := setup(t)
+	ctx := t.Context()
+	s.deliver(notify.Event{IssueID: s.issue, AssignedTo: s.reader})
+	project := s.id("INSERT INTO projects(workspace_id,key,name,lead_id,visibility) VALUES ($1,'UX','Shared room',$2,'workspace') RETURNING id", s.workspace, s.author)
+	col := s.id("INSERT INTO columns(project_id,position,name,category,color) VALUES ($1,0,'Ready','todo','#555555') RETURNING id", project)
+	issue := s.id("INSERT INTO issues(workspace_id,project_id,number,title,column_id,reporter_id,rank) VALUES($1,$2,1,'Other project',$3,$4,100) RETURNING id", s.workspace, project, col, s.author)
+	deliver := func(tx pgx.Tx, project, issue string) {
+		t.Helper()
+		if _, err := tx.Exec(ctx, "SELECT id FROM projects WHERE id=$1 FOR UPDATE", project); err != nil {
+			t.Fatal(err)
+		}
+		if err := notify.Send(ctx, tx, access.Actor{WorkspaceID: s.workspace, UserID: s.author}, project, notify.Event{IssueID: issue, AssignedTo: s.reader}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pending, err := s.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pending.Rollback(ctx)
+	deliver(pending, s.project, s.issue)
+	if err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		deliver(tx, project, issue)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := s.read(s.reader, "?limit=1")
+	if len(snapshot.Through) != 2 || snapshot.Unread != 2 {
+		t.Fatalf("snapshot boundaries missing: %+v", snapshot)
+	}
+	if err := pending.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	s.assertCount(3)
+	var result api.BatchResult
+	s.request(s.reader, "POST", "/read-all", "captured", api.InboxReadAll{Through: snapshot.Through}, 200, &result)
+	if result.AffectedCount != 2 {
+		t.Fatalf("marked %d rows from a two-notification snapshot", result.AffectedCount)
+	}
+	remaining := s.read(s.reader, "?unread=true")
+	if remaining.Unread != 1 || len(remaining.Items) != 1 || remaining.Items[0].ProjectKey != "QA" {
+		t.Fatal("late delivery lost")
+	}
+	for _, v := range []string{"0", "-1", "01", "9223372036854775808", "x"} {
+		s.request(s.reader, "POST", "/read-all", "invalid-"+v, api.InboxReadAll{Through: []string{v}}, 400, nil)
 	}
 }

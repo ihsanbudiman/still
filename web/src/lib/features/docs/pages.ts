@@ -86,12 +86,14 @@ export function inlineInput(
 export function threadHighlights(
   text: string,
   threads: IssueComment[],
+  pageVersion: number,
   active?: string
 ): Highlight[] {
   const chars = Array.from(text);
   const highlights: Highlight[] = [];
   for (const { id, anchor } of threads) {
-    if (!anchor || (anchor.resolved && id !== active)) continue;
+    if (!anchor || anchor.placementVersion !== pageVersion || (anchor.resolved && id !== active))
+      continue;
     const { currentStart: start, currentEnd: end, quote } = anchor;
     if (
       start !== undefined &&
