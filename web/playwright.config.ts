@@ -1,5 +1,14 @@
 import { defineConfig, devices } from '@playwright/test';
 
+const engine = process.env.STILL_BROWSER ?? 'chromium';
+if (engine !== 'chromium' && engine !== 'webkit' && engine !== 'firefox') {
+  throw new Error('STILL_BROWSER must be chromium, webkit or firefox.');
+}
+const desktops = {
+  chromium: devices['Desktop Chrome'],
+  webkit: devices['Desktop Safari'],
+  firefox: devices['Desktop Firefox']
+};
 const baseURL = process.env.STILL_TEST_URL ?? 'http://127.0.0.1:8787';
 const url = new URL(baseURL);
 if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) {
@@ -23,5 +32,5 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure'
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }]
+  projects: [{ name: engine, use: desktops[engine] }]
 });

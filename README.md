@@ -32,6 +32,8 @@ make up
 make e2e
 ```
 
+The default browser is Chromium. Use `STILL_BROWSER=webkit make e2e` or `STILL_BROWSER=firefox make e2e` when the matching Playwright runtime is installed.
+
 Run [the CI script](ci/check.sh) on a clean checkout with those toolchains and a Docker daemon.
 
 ```sh
