@@ -1085,8 +1085,12 @@ type IssueLink struct {
 
 // IssueLinks defines model for IssueLinks.
 type IssueLinks struct {
-	Docs   []DocLink   `json:"docs"`
-	Issues []IssueLink `json:"issues"`
+	DocCount   int         `json:"docCount"`
+	Docs       []DocLink   `json:"docs"`
+	IssueCount int         `json:"issueCount"`
+	Issues     []IssueLink `json:"issues"`
+	Page       int         `json:"page"`
+	PageCount  int         `json:"pageCount"`
 }
 
 // IssueOptions defines model for IssueOptions.
@@ -1705,6 +1709,12 @@ type GetHistoryParams struct {
 
 // GetHistoryParamsDirection defines parameters for GetHistory.
 type GetHistoryParamsDirection string
+
+// GetLinksParams defines parameters for GetLinks.
+type GetLinksParams struct {
+	Page  *int `form:"page,omitempty" json:"page,omitempty"`
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
 
 // LinkIssueParams defines parameters for LinkIssue.
 type LinkIssueParams struct {

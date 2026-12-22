@@ -868,8 +868,8 @@ export function deleteWorklog(
   });
 }
 
-export function getLinks(id: string, signal?: AbortSignal) {
-  return request<IssueLinks>('/api/v1/issues/{id}/links', { path: { id }, signal });
+export function getLinks(id: string, query: URLSearchParams, signal?: AbortSignal) {
+  return request<IssueLinks>('/api/v1/issues/{id}/links', { path: { id }, query, signal });
 }
 
 export function linkIssue(

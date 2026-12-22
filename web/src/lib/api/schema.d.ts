@@ -1755,6 +1755,10 @@ export interface components {
             embedded: boolean;
         };
         IssueLinks: {
+            page: number;
+            pageCount: number;
+            issueCount: number;
+            docCount: number;
             issues: components["schemas"]["IssueLink"][];
             docs: components["schemas"]["DocLink"][];
         };
@@ -3857,7 +3861,10 @@ export interface operations {
     };
     getLinks: {
         parameters: {
-            query?: never;
+            query?: {
+                page?: number;
+                limit?: number;
+            };
             header?: never;
             path: {
                 id: components["parameters"]["ID"];
