@@ -46,6 +46,40 @@ func TestM7KeepsExistingSessionsAndAuditHistory(t *testing.T) {
     `).Scan(&ok); err != nil || !ok {
 		t.Fatalf("membership, session or audit changed on upgrade: %v", err)
 	}
+	// A running installation may have several sessions and a pending setup
+	// when their public tags are introduced. Never infer recent recovery.
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO sessions(token_hash,workspace_id,user_id,expires_at)
+		    SELECT decode(repeat('22',32),'hex'),workspace_id,user_id,now()+interval '1 hour' FROM memberships;
+		INSERT INTO totp_setups(session_hash,secret_ciphertext,expires_at)
+		    SELECT token_hash,decode(repeat('33',32),'hex'),now()+interval '5 minutes' FROM sessions;
+	`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrator.UpTo(ctx, 8); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT count(DISTINCT session_tag)=2
+		    AND bool_and(recovery_verified_at IS NULL AND NOT replacing AND NOT second_factor)
+		FROM sessions s JOIN totp_setups t ON t.session_hash=s.token_hash
+	`).Scan(&ok); err != nil || !ok {
+		t.Fatalf("session upgrade changed a prior enrollment or granted recovery: %v", err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE sessions SET recovery_verified_at=now()"); err == nil {
+		t.Fatal("password-only session acquired a recovery proof")
+	}
+	if _, err := pool.Exec(ctx, "UPDATE totp_setups SET replacing=true WHERE session_hash=decode(repeat('22',32),'hex')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrator.Down(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*)=1 AND bool_and(session_hash=decode(repeat('11',32),'hex')) FROM totp_setups
+	`).Scan(&ok); err != nil || !ok {
+		t.Fatalf("downgrade did not preserve only the original setup: %v", err)
+	}
 	for _, stmt := range []string{"UPDATE audit_log SET subject='changed'", "DELETE FROM audit_log"} {
 		if _, err := pool.Exec(ctx, stmt); err == nil {
 			t.Fatal("prior activity was editable")
