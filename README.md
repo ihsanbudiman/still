@@ -12,7 +12,15 @@ Install Docker with Compose, Make and OpenSSL. From the repository root run
 make up
 ```
 
-Open [Still on localhost](http://127.0.0.1:8787). Use the same origin for browser and API calls. The app binds to loopback. PostgreSQL, Valkey and RustFS are internal services. The first build needs access to the image and package registries.
+On a new deployment, provision the first workspace and administrator from a terminal with
+
+```sh
+make bootstrap
+```
+
+The command prompts for the workspace name, administrator name, email and a password of at least 12 characters. Password input is hidden. A second bootstrap is refused. Keep the password in your own password manager. There are no default accounts or sample projects in the application.
+
+Open [Still on localhost](http://127.0.0.1:8787). Sign in and select **Create project**. The project opens on Board. Use **Create** or the plus button in a column to add a card. Open a card and use **Move to** and **Position** to move it without dragging. Use the same origin for browser and API calls. The app binds to loopback. PostgreSQL, Valkey and RustFS are internal services. The first build needs access to the image and package registries.
 
 `make logs` follows service logs. `make down` stops the project and preserves its data volumes. Run `make up` again after a code change. Keep local credentials private and preserve them alongside local volumes. Replacing the credentials file does not rotate credentials inside existing databases.
 
@@ -32,7 +40,14 @@ make up
 make e2e
 ```
 
-By default `make browsers` installs Chromium into the ignored project-local `.browsers/` directory. Set `PLAYWRIGHT_BROWSERS_PATH` to use a shared browser cache. Use `STILL_BROWSER=webkit make e2e` or `STILL_BROWSER=firefox make e2e` when the matching Playwright runtime is installed.
+By default `make browsers` installs Chromium into the ignored project-local `.browsers/` directory. Set `PLAYWRIGHT_BROWSERS_PATH` to use a shared browser cache. `make e2e` launches a separate disposable Compose stack, initializes synthetic users and projects, and deletes only that test stack on exit. It leaves the development database and accounts alone. For other engines on a machine with Docker, run
+
+```sh
+STILL_BROWSER=webkit STILL_DOCKER_BROWSER=1 make e2e
+STILL_BROWSER=firefox STILL_DOCKER_BROWSER=1 make e2e
+```
+
+The Docker browser option runs a pinned, non-root Playwright image sharing the test app’s loopback network. It needs the web dependencies installed and does not require host browser downloads. Browser reports and traces contain only disposable data but may include test credentials. Keep them private.
 
 Run [the CI script](ci/check.sh) on a clean checkout with those toolchains and a Docker daemon.
 
@@ -40,7 +55,7 @@ Run [the CI script](ci/check.sh) on a clean checkout with those toolchains and a
 sh ci/check.sh
 ```
 
-The script runs in a new Compose project and uses loopback port 18787 by default. Set `STILL_TEST_PORT` to select another port. It compares regenerated files against the checkout, checks formatting and types, runs tests including Go race detection, builds the stack and exercises the served app in Chromium. The Playwright HTML report contains the reference and application screenshots. Reports and traces are local artifacts and may contain test data.
+The script runs in a new Compose project and uses loopback port 18787 by default. Set `STILL_TEST_PORT` to select another port. It compares regenerated files against the checkout, checks formatting and types, runs tests including Go race detection, builds the stack and exercises the served app in Chromium. The local Playwright HTML report contains the reference and application screenshots. Container browser runs print the test summary to the terminal.
 
 For a faster iteration, `sh ci/test-go.sh` creates a disposable PostgreSQL instance for the Go suite. `sh ci/verify-stack.sh` checks migration replay, anonymous bucket denial, Valkey failure, database loss, recovery and browser behavior. Both commands tear down only the temporary resources they created. The normal development services stay online.
 
