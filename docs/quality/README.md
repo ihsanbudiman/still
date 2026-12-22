@@ -102,6 +102,14 @@ The separate `TestLargeDocumentHistory` case in `make test-scale` edits 200 issu
 
 **Passed both independent xhigh reviews and high QA.** QA verified all 86 Chromium cases on `0392766` with no retries. On `87e9d04` it checked the button extraction and TypeScript and ran independent 390×844 touch probes in Chromium and WebKit covering comma-containing label sets, title conflicts and delayed comment submission across a remount and refocus. Both comments persisted exactly once. The development Docker stack runs `87e9d04` on loopback. Physical mobile hardware was not used.
 
+On `87e9d04`, the full WebKit and containerized Firefox suites each passed all 86 cases. The clean-archive Firefox run also checked generated code, Go modules, static analysis, race tests, Svelte and TypeScript, production builds and 56 frontend tests.
+
 ## M3
 
 The [M3 delivery contract](m3.md) records the planner’s scope, workflow invariants, API, shared component interfaces and test matrix. M3 extends the same per-project ordering and transaction protocol. Sprint tracking starts in M4.
+
+### Candidate checks
+
+The integrated Go race suite passed at `211e1a5`. It covers upgrade, scopes, permission checks, grouped placement, concurrency, impact preview, replay, reassignment, immutable history and restoration. The frontend passed all 76 unit tests, Svelte and TypeScript checks. Browser coverage in `e145849` includes a stale preview with a new arrival, a real saved write followed by a dropped response, cross-board pending writes, keyboard focus after expansion, drag, touch emulation, Axe checks and both color schemes at 390, 760, 1024 and 1440 pixels. Independent review and QA are still open.
+
+The local `make test-scale` run includes 10,000 cards and 500 sparse epic rows. Chromium initially rendered 200 cards and 6,560 DOM elements. Grouping rendered 20 rows and 1,173 elements, then expansion focused the first newly exposed card. First paint took 554 ms, a search for the last card took 116 ms and switching to All issues took 149 ms. The separate 30-sample Go workload measured 74 ms p95 for the full Board and 70 ms p95 for a 200-item edit. The maximum-document history edit and retry took 5.20 seconds. These observations are from a single local host.
