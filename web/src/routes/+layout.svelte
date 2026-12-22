@@ -12,7 +12,7 @@
     MutationCache
   } from '@tanstack/svelte-query';
   import { getMe, logout, type Me } from '$lib/api/client';
-  import { failure, unauthorized } from '$lib/state/requests';
+  import { failure, retryable, unauthorized } from '$lib/state/requests';
   import { provideSession, scopeFor } from '$lib/state/session';
   import { Deletions } from '$lib/state/deletions.svelte';
   import { clearIssueDrafts } from '$lib/features/issues/drafts';
@@ -52,7 +52,15 @@
       if (client === sessionClient && unauthorized(error)) clear();
     }
     const sessionClient = new QueryClient({
-      queryCache: new QueryCache({ onError }),
+      queryCache: new QueryCache({
+        onError(error, query) {
+          onError(error);
+          // A denied read invalidates the previous snapshot. A later network
+          // failure must not make those rows usable as stale data again.
+          if (!retryable(error) && query.state.data !== undefined)
+            query.setState({ data: undefined, dataUpdatedAt: 0 });
+        }
+      }),
       mutationCache: new MutationCache({ onError }),
       defaultOptions: {
         queries: { retry: false, refetchOnWindowFocus: false, networkMode: 'always' },

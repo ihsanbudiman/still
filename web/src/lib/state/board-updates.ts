@@ -2,12 +2,14 @@ import { useQueryClient } from '@tanstack/svelte-query';
 import type {
   Board,
   BoardSummary,
+  BurndownReport,
   Column,
   DeletedBoard,
   DeletedColumn,
   Issue,
   IssueOptions,
-  IssueView
+  IssueView,
+  Timeline
 } from '$lib/api/client';
 import { inScope, scopeIdentity } from '$lib/features/board/filters';
 import { useSession } from './session';
@@ -94,6 +96,34 @@ export function afterDeletion(board: Board, keys: ReadonlySet<string>): Board {
       cards: []
     };
   return cards.length === board.cards.length ? board : { ...board, cards };
+}
+
+function removeTimelineRows(current: Timeline, deleted: Set<string>) {
+  const ids = new Set(current.issues.filter((row) => deleted.has(row.key)).map((row) => row.id));
+  const parents = new Map<string, { childCount: number; childDone: number }>();
+  const remaining = current.issues.filter((row) => {
+    if (row.parentId && ids.has(row.parentId)) deleted.add(row.key);
+    if (!deleted.has(row.key)) return true;
+    if (row.parentId) {
+      const counts = parents.get(row.parentId) ?? { childCount: 0, childDone: 0 };
+      counts.childCount++;
+      if (row.category === 'done') counts.childDone++;
+      parents.set(row.parentId, counts);
+    }
+    return false;
+  });
+  return {
+    ...current,
+    issues: remaining.map((row) => {
+      const counts = parents.get(row.id);
+      if (!counts) return row;
+      return {
+        ...row,
+        childCount: row.childCount - counts.childCount,
+        childDone: row.childDone - counts.childDone
+      };
+    })
+  };
 }
 
 // Apply confirmed writes to existing snapshots before their refresh. A failed
@@ -184,16 +214,36 @@ export function useBoardUpdates(projectId: string) {
     const cache = client.getQueryCache();
     for (const query of cache.findAll({ queryKey: [...scope, 'issue', projectId] })) {
       const issue = query.state.data as Issue | undefined;
+      if (cascade && issue && deleted.has(issue.key))
+        for (const child of issue.children ?? []) deleted.add(child.key);
       if (cascade || !issue || affected(issue)) query.reset();
     }
     for (const query of cache.findAll({ queryKey: [...scope, 'issueView', projectId] })) {
       const view = query.state.data as IssueView | undefined;
       if (cascade || !view || view.rows.some((row) => affected(row.issue))) query.reset();
     }
-    await Promise.all([
-      client.cancelQueries({ queryKey: boards }),
-      client.cancelQueries({ queryKey: directory })
-    ]);
+    const timeline = [...scope, 'timeline', projectId];
+    const burndown = [...scope, 'burndown', projectId];
+    await Promise.all(
+      [boards, directory, timeline, burndown].map((queryKey) => client.cancelQueries({ queryKey }))
+    );
+    client.setQueriesData<Timeline>(
+      { queryKey: timeline },
+      (current) => current && removeTimelineRows(current, deleted)
+    );
+    // Some descendants of a deleted epic may have been outside every
+    // loaded page. In that case wait for an authorized read to enable links.
+    const incomplete = affectedCount > deleted.size;
+    client.setQueriesData<BurndownReport>(
+      { queryKey: burndown },
+      (current) =>
+        current && {
+          ...current,
+          events: current.events.map((event) =>
+            incomplete || deleted.has(event.key) ? { ...event, available: false } : event
+          )
+        }
+    );
     client.setQueriesData<Board>(
       { queryKey: boards },
       (current) => current && afterDeletion(current, deleted)

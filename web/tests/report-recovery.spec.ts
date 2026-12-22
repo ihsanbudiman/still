@@ -1,0 +1,99 @@
+import { test, expect } from './fixtures';
+import { button, card } from './board-fixtures';
+import { reportSample } from './reports-fixtures';
+
+for (const view of ['burndown', 'timeline'] as const) {
+  test(view + ' hides denied cached rows through retry outages', async ({ page }) => {
+    const { p, base, active, issue } = await reportSample(page);
+    const path =
+      view === 'timeline'
+        ? '**/projects/' + p.key + '/timeline'
+        : '**/sprints/' + active.id + '/burndown*';
+    await page.goto(base + view);
+    const links = card(page, issue.key);
+    await expect(links.first()).toBeVisible();
+    await page.getByRole('tab', { name: 'All issues' }).click();
+    await expect(page).toHaveURL((u) => u.pathname === base + 'issues');
+    let denied = true;
+    await page.route(path, (r) =>
+      r.fulfill({
+        status: denied ? 404 : 503,
+        json: {
+          code: denied ? 'not_found' : 'temporary',
+          message: denied ? 'Report hidden.' : 'Read unavailable.'
+        }
+      })
+    );
+    await page.getByRole('tab', { name: view === 'timeline' ? 'Timeline' : 'Burndown' }).click();
+    await expect(page.getByRole('alert')).toContainText('Report hidden.');
+    await expect(links).toHaveCount(0);
+    denied = false;
+    await button(page, 'Retry').click();
+    await expect(page.getByRole('alert')).toContainText('Read unavailable.');
+    await expect(links).toHaveCount(0);
+    await expect(page.getByText(issue.title, { exact: true })).toHaveCount(0);
+    await page.unroute(path);
+    await button(page, 'Retry').click();
+    await expect(links.first()).toBeVisible();
+  });
+
+  test(
+    view + ' removes deleted rows and returns focus even when refreshing fails',
+    async ({ page }) => {
+      const { p, base, active, issue } = await reportSample(page);
+      const path =
+        view === 'timeline'
+          ? '**/projects/' + p.key + '/timeline'
+          : '**/sprints/' + active.id + '/burndown*';
+      await page.goto(base + view);
+      await card(page, issue.key).last().press('Enter');
+      const panel = page.getByRole('dialog');
+      await expect(panel).toContainText(issue.title);
+      await page.route(path, (r) =>
+        r.fulfill({ status: 503, json: { code: 'temporary', message: 'Refresh unavailable.' } })
+      );
+      await button(panel, 'Delete issue').click();
+      await button(page, 'Confirm delete').click();
+      await expect(panel).toHaveCount(0);
+      await expect(page.getByText(/Refresh unavailable/).first()).toBeVisible();
+      await expect(card(page, issue.key)).toHaveCount(0);
+      if (view === 'burndown') {
+        await expect(page.getByRole('table', { name: 'Sprint changes' })).toContainText(
+          'Unavailable'
+        );
+      } else {
+        await expect(page.locator('[data-timeline-bar="' + issue.key + '"]')).toHaveCount(0);
+      }
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            document.activeElement?.matches('[data-issue-key],[role="tab"][aria-selected="true"]')
+          )
+        )
+        .toBe(true);
+      await page.unroute(path);
+      await button(page, 'Undo').click();
+      await expect(card(page, issue.key).first()).toBeVisible();
+    }
+  );
+}
+
+test('Burndown restores the exact event after a panel reload', async ({ page }) => {
+  const { base, issue } = await reportSample(page);
+  await page.goto(base + 'burndown');
+  const later = card(page, issue.key).nth(1);
+  await later.press('Enter');
+  const panel = page.getByRole('dialog');
+  await expect(panel).toContainText(issue.title);
+  await page.reload();
+  await expect(later).toBeAttached();
+  await expect(panel).toContainText(issue.title);
+  await button(panel, 'Close').click();
+  await expect(later).toBeFocused();
+  await expect(page).toHaveURL(
+    (u) =>
+      u.pathname === base + 'burndown' &&
+      !u.searchParams.has('eventSeq') &&
+      !u.searchParams.has('issue')
+  );
+});
