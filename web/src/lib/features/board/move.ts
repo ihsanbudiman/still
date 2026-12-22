@@ -140,6 +140,7 @@ export function confirmMove(board: Board, request: Move, result: Issue): Board {
         ...current,
         columnId: result.columnId,
         doneAt: result.doneAt,
+        sprintId: result.sprintId,
         positionVersion: result.positionVersion,
         ...(lane?.field === 'assigneeId' ? { assignee: result.assignee } : {}),
         ...(lane?.field === 'parentId' ? { parent: result.parent } : {})

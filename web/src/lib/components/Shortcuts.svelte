@@ -7,7 +7,7 @@
   const keys = $derived([
     ['Search issues and commands', '⌘ / Ctrl', 'K'],
     ...(canWrite ? [['Create issue', 'C']] : []),
-    ['Filter Board or All issues', '/'],
+    ['Filter Board, Backlog or All issues', '/'],
     ['Next or previous issue', 'J', 'K'],
     ['Open focused issue', 'Enter'],
     ['Comment on open issue', 'M'],

@@ -11,7 +11,14 @@
   import IssueCard from './IssueCard.svelte';
   import IssueType from './IssueType.svelte';
   import StatusMark from './StatusMark.svelte';
-  import { filterQuery, scopeIdentity, type BoardGroup, type Filters } from './filters';
+  import PlacementSelect from './PlacementSelect.svelte';
+  import {
+    effectiveSprint,
+    filterQuery,
+    scopeIdentity,
+    type BoardGroup,
+    type Filters
+  } from './filters';
   import { boardDisplay, chunk, dropAnchor, laneEnd, type ColumnStats, type Lane } from './lanes';
   import { label } from './options';
   import { type Move, placement, nextIssue, laneId } from './move';
@@ -55,7 +62,16 @@
     pending: boolean;
   } = $props();
 
-  const display = $derived(boardDisplay(board, filters, userId, group));
+  const sprint = $derived(effectiveSprint(board, options, filters));
+  const sprintOptions = $derived([
+    { id: 'none', name: 'Backlog' },
+    ...options.sprints.map((item) => ({
+      id: item.id,
+      name: item.name + ' · ' + label(item.state)
+    }))
+  ]);
+  const visibleFilters = $derived({ ...filters, sprint });
+  const display = $derived(boardDisplay(board, visibleFilters, userId, group));
   const grouped = $derived(group !== 'none');
   const noMatches = $derived(
     !display.count && (filters.q || filters.assignee || filters.status || filters.type)
@@ -78,7 +94,9 @@
 
   // Render complete rows and independently expand each cell in 50-card slices.
   // A filter/board change starts a fresh window, never an incomplete search.
-  const view = $derived([board.id, scopeIdentity(board), group, filterQuery(filters)].join(':'));
+  const view = $derived(
+    [board.id, scopeIdentity(board), group, filterQuery(visibleFilters)].join(':')
+  );
   const dragView = $derived(view + ':' + board.version);
   let expanded = $state.raw<{ view: string; sizes: Record<string, number>; rows: number }>();
   const windowSize = $derived(
@@ -220,7 +238,9 @@
         <span class="sr-only">Remove filter</span><User /><span>Assignee</span>{assigneeName}<X />
       </button>
     {/if}
-    <Button size="sm" variant="ghost" onclick={() => update({})}>Clear</Button>
+    <Button size="sm" variant="ghost" onclick={() => update({ sprint: filters.sprint })}>
+      Clear
+    </Button>
   </div>
 {/if}
 
@@ -250,6 +270,30 @@
 >
   <div class="summary">
     <BoardSelector {board} {options} {canManage} {selectBoard} {refresh} />
+    <div class="flex items-center gap-1 max-w-full min-w-[112px]">
+      <PlacementSelect
+        compact
+        label="Sprint"
+        value={sprint}
+        empty="All work"
+        emptyId="all"
+        options={sprintOptions}
+        disabled={false}
+        unavailable="Unavailable sprint"
+        choose={(value) => update({ ...filters, sprint: value })}
+      />
+      {#if filters.sprint}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Reset sprint filter"
+          title="Use board default"
+          onclick={() => update({ ...filters, sprint: undefined })}
+        >
+          <X />
+        </Button>
+      {/if}
+    </div>
     <span class="text-muted-foreground tabular-nums">{display.count - display.done} open</span>
     {#if display.count}
       <span class="distribution" title={distribution} role="img" aria-label={distribution}>
@@ -387,7 +431,9 @@
   {#if noMatches}
     <div class="empty">
       <h2 class="font-semibold">No matching issues</h2>
-      <Button variant="outline" onclick={() => update({})}>Clear filters</Button>
+      <Button variant="outline" onclick={() => update({ sprint: filters.sprint })}>
+        Clear filters
+      </Button>
     </div>
   {/if}
 </div>

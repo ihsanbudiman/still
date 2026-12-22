@@ -55,6 +55,7 @@
   }));
   const needsBoard = $derived(
     view === 'board' ||
+      view === 'backlog' ||
       !!directIssue ||
       !!page.state.issuePanelKey ||
       page.url.searchParams.has('issue')
@@ -139,7 +140,7 @@
       }
       return query.data;
     }
-    if (view === 'board' || !options.data) return;
+    if (view === 'board' || view === 'backlog' || !options.data) return;
     const { project, columns, people, boards, workflowVersion } = options.data;
     const summary = boards.find((b) => b.id === defaultBoardId && b.isDefault);
     if (!summary) return;
@@ -178,6 +179,7 @@
         ...cached,
         columnId: result.columnId,
         doneAt: result.doneAt,
+        sprintId: result.sprintId,
         positionVersion: result.positionVersion,
         updatedAt: newer ? cached.updatedAt : result.updatedAt,
         ...(lane?.field === 'assigneeId' && (cached.assignee?.id ?? null) === lane.expected
@@ -255,6 +257,7 @@
     {board}
     options={options.data}
     boardReady={needsBoard && !!query.data && !changed}
+    planningStale={query.isError || options.isError || query.isFetching || options.isFetching}
     {confirmed}
     {refresh}
     refreshWarning={(needsBoard && query.isError) || options.isError ? warning : undefined}

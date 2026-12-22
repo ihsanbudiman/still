@@ -126,6 +126,7 @@ describe('creation drafts', () => {
     workflowVersion: 1,
     releases: [],
     boards: [],
+    sprints: [],
     myWorkCount: 0
   };
   const board: Board = {
@@ -196,6 +197,16 @@ describe('creation drafts', () => {
       'Choose a new status'
     );
     expect(creationFields(form.fields, latest, null).error).toBe('');
+  });
+
+  it('requires a new sprint choice without changing draft fields or assigning children', () => {
+    const fields = { ...form.fields, sprintId: 'removed' };
+    const checked = creationFields(fields, options, null);
+    expect(checked.error).toContain('Sprint is unavailable');
+    expect(checked.fields).toEqual(fields);
+    expect(
+      creationFields({ ...fields, type: 'subtask', parent: child }, options, child).error
+    ).toBe('');
   });
 
   it('hides unavailable names without clearing unrelated choices or submitting stale IDs', () => {

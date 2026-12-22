@@ -7,6 +7,9 @@
     options,
     value,
     empty,
+    emptyId = '',
+    compact = false,
+    unavailable,
     disabled,
     choose
   }: {
@@ -14,6 +17,9 @@
     options: { id: string; name: string }[];
     value: string;
     empty: string;
+    emptyId?: string;
+    compact?: boolean;
+    unavailable?: string;
     disabled: boolean;
     choose: (value: string) => void;
   } = $props();
@@ -29,13 +35,14 @@
   // Keep the selected value in the native control when searching or paging.
   // Otherwise the browser would display a different destination on submit.
   const pinned = $derived(
-    value && !page.some((item) => item.id === value)
+    value !== emptyId && !page.some((item) => item.id === value)
       ? options.find((item) => item.id === value)
       : undefined
   );
+  const missing = $derived(value !== emptyId && !pinned && !page.some((item) => item.id === value));
 </script>
 
-<div class="grid min-w-0 gap-1.5">
+<div class={['grid min-w-0 gap-1.5', { compact }]}>
   {#if options.length > chunk}
     <label class="field min-w-0">
       Search {label.toLowerCase()}
@@ -79,7 +86,7 @@
     </div>
   {/if}
   <label class="field min-w-0 grid-cols-1">
-    {label}
+    <span class={{ 'sr-only': compact }}>{label}</span>
     <select
       class="min-w-0"
       aria-label={label}
@@ -87,7 +94,8 @@
       {disabled}
       onchange={(event) => choose(event.currentTarget.value)}
     >
-      <option value="">{empty}</option>
+      <option value={emptyId}>{empty}</option>
+      {#if missing}<option {value} disabled>{unavailable ?? 'Unavailable'}</option>{/if}
       {#if pinned}
         <option value={pinned.id}>{pinned.name}</option>
       {/if}
@@ -97,3 +105,13 @@
     </select>
   </label>
 </div>
+
+<style>
+  .compact {
+    max-width: min(100%, 245px);
+    flex: 1 1 auto;
+  }
+  .compact select {
+    height: 30px;
+  }
+</style>

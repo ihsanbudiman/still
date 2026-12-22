@@ -1,0 +1,553 @@
+<script lang="ts">
+  import { tick, untrack } from 'svelte';
+  import { ChevronRight, Flag, Pencil, Plus, Search, Trash2 } from '@lucide/svelte';
+  import { planIssue, type Board, type Issue, type IssueOptions } from '$lib/api/client';
+  import { Button } from '$lib/components/ui/button';
+  import { focusWhenScrollable } from '$lib/scrollable';
+  import { useSession } from '$lib/state/session';
+  import { draftFor, draftOwners } from '../issues/drafts';
+  import { useWrite } from '../issues/write';
+  import { unavailable } from '../board/configuration';
+  import { preserveFocus, reveal } from '../board/focus';
+  import { chunk, dropAnchor } from '../board/lanes';
+  import { proposal, titles, type Action, type Proposal } from './lifecycle';
+  import {
+    backlog,
+    searchGroups,
+    nextCard,
+    placement,
+    placementState,
+    type Group,
+    type Plan
+  } from './planning';
+  import BacklogRow from './BacklogRow.svelte';
+  import PlanDialog from './PlanDialog.svelte';
+  import SprintDialog from './SprintDialog.svelte';
+
+  let {
+    board,
+    options,
+    open,
+    refresh,
+    create,
+    stale = false
+  }: {
+    board: Board;
+    options: IssueOptions;
+    open: (key: string) => void;
+    refresh: () => Promise<void>;
+    create?: (sprintId: string | null) => void;
+    stale?: boolean;
+  } = $props();
+
+  const session = useSession();
+  const { projectId, reload } = untrack(() => ({ projectId: board.project.id, reload: refresh }));
+  const manage = $derived(session.me.permissions.includes('sprint.manage'));
+  const writable = $derived(session.me.permissions.includes('issue.write'));
+  const snapshot = $derived(backlog(board, options.sprints));
+  const revision = $derived(board.project.revision);
+  const split = $derived(snapshot.incomplete || revision !== options.project.revision);
+  const active = $derived(options.sprints.find((s) => s.state === 'active'));
+  let now = $state(Date.now());
+  const baseline = $derived(active?.baselineAt ? Date.parse(active.baselineAt) : 0);
+  const scheduled = $derived(baseline > now);
+  $effect(() => {
+    if (baseline <= now) return;
+    const timer = setTimeout(
+      () => (now = Date.now()),
+      Math.min(Math.max(baseline - Date.now(), 0), 2_000_000_000)
+    );
+    return () => clearTimeout(timer);
+  });
+
+  let viewport: HTMLDivElement;
+  let query = $state('');
+  let collapsed = $state<Record<string, boolean>>({});
+  let expanded = $state<Record<string, number>>({});
+  const results = $derived(searchGroups(board, snapshot, query));
+  const filtering = $derived(!!query.trim());
+  let refreshing = $state(false);
+  const blocked = $derived(stale || split || refreshing);
+  const { draft, save } = useWrite<Plan, Issue>(projectId, 'backlog-move');
+  let editing = $state.raw<Plan>();
+  let sprint = $state.raw<Proposal>();
+  let origin: HTMLElement | null = null;
+  let notice = $state('');
+  const plan = $derived(editing && (draft.value ?? editing));
+  const outstanding = $derived.by(() => {
+    const items = [];
+    for (const key of draftOwners(session.scope, projectId)) {
+      if (!key.startsWith('sprint:')) continue;
+      const entry = draftFor<Proposal>(session.scope, projectId, key);
+      if (entry.value) items.push({ key, value: entry.value, pending: entry.pending });
+    }
+    return items;
+  });
+  const saving = $derived(draft.pending || outstanding.some((d) => d.pending));
+  const canMove = $derived(writable && !blocked && !saving);
+  const draggable = $derived(canMove && !draft.value);
+
+  $effect.pre(() => {
+    void results;
+    if (viewport) void preserveFocus(viewport);
+  });
+
+  async function refreshData() {
+    refreshing = true;
+    try {
+      await reload();
+    } finally {
+      refreshing = false;
+    }
+  }
+  function groupButton(id: string | null) {
+    return viewport.querySelector<HTMLElement>(
+      '[data-sprint-id="' + CSS.escape(id ?? 'none') + '"] [aria-expanded]'
+    );
+  }
+  async function focusIssue(key: string, destination: string | null) {
+    await tick();
+    if (!viewport?.isConnected || document.querySelector('[role="dialog"],[role="menu"]')) return;
+    reveal(
+      viewport.querySelector<HTMLElement>('[data-issue-key="' + CSS.escape(key) + '"]') ??
+        groupButton(destination) ??
+        groupButton(null)
+    );
+  }
+  async function close(id?: string) {
+    const trigger = origin;
+    editing = undefined;
+    sprint = undefined;
+    origin = null;
+    await tick();
+    if (!viewport?.isConnected || document.querySelector('[role="dialog"],[role="menu"]')) return;
+    reveal((id && groupButton(id)) || (trigger?.isConnected && trigger) || groupButton(null));
+  }
+  function lifecycle(event: MouseEvent, action: Action, group?: Group) {
+    if (!manage || saving) return;
+    origin = event.currentTarget as HTMLElement;
+    sprint =
+      outstanding.find(
+        (item) => item.value.action === action && item.value.original?.id === group?.sprint?.id
+      )?.value ?? proposal(action, revision, group);
+  }
+  function edit(event: MouseEvent, group: Group, issue: Issue) {
+    origin = event.currentTarget as HTMLElement;
+    editing = draft.value ?? placement(issue, issue.sprintId, nextCard(group, issue));
+  }
+
+  async function move(request: Plan) {
+    if (
+      !writable ||
+      saving ||
+      (!draft.retrying(request) && (blocked || placementState(snapshot, request) !== 'ready'))
+    )
+      return;
+    const focus = !!editing;
+    draft.value = request;
+    notice = '';
+    const result = await save(request, (key) => planIssue(request.id, request.input, key));
+    if (result || draft.conflict || unavailable(draft.error)) await refreshData();
+    if (!viewport?.isConnected) return;
+    if (result) {
+      editing = undefined;
+      origin = null;
+      notice = request.key + ' moved.';
+      if (focus) await focusIssue(request.key, request.input.sprintId);
+    } else if (!focus && draft.value && !document.querySelector('[role="dialog"],[role="menu"]')) {
+      editing = draft.value;
+    }
+  }
+
+  let dragged = $state.raw<{ issue: Issue; revision: number; query: string }>();
+  let target = $state.raw<Plan>();
+  function end() {
+    dragged = undefined;
+    target = undefined;
+  }
+  function over(event: DragEvent, id: string | null, cards: Issue[], folded: boolean) {
+    if (!dragged || !draggable || revision !== dragged.revision || query !== dragged.query) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    const buttons = (event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(
+      '[data-issue-key]'
+    );
+    const before = folded ? undefined : dropAnchor(cards, dragged.issue.id, event.clientY, buttons);
+    if (target?.input.sprintId !== id || target.input.beforeId !== before?.id)
+      target = placement(dragged.issue, id, before);
+  }
+  function drop(event: DragEvent, id: string | null, next?: Issue, limit = 0) {
+    if (!dragged || !target || target.input.sprintId !== id) return;
+    event.preventDefault();
+    const request = target;
+    const valid = draggable && revision === dragged.revision && query === dragged.query;
+    end();
+    if (!valid) return;
+    if (next && request.input.beforeId === next.id) expanded[id ?? 'none'] = limit + chunk;
+    void move(request);
+  }
+</script>
+
+<div
+  class="viewport flex-1 overflow-auto"
+  bind:this={viewport}
+  {@attach focusWhenScrollable}
+  role="region"
+  aria-label="Sprint planning"
+>
+  <div class="mx-auto max-w-[1180px] grid grid-cols-1 gap-3.5 p-3 sm:p-4 pb-10">
+    <div class="summary flex flex-wrap items-center gap-3">
+      <div class="mr-auto">
+        <h2 class="text-base font-semibold">Plan your sprints</h2>
+        <p class="text-muted-foreground">
+          {writable
+            ? 'Drag issues or use Move to choose a sprint and position.'
+            : 'Explore planned work and the backlog.'}
+        </p>
+      </div>
+      <label
+        class="flex items-center gap-2 rounded-lg px-2 shadow-control bg-card text-muted-foreground"
+      >
+        <Search />
+        <input
+          aria-label="Search backlog"
+          type="search"
+          data-backlog-filter
+          placeholder="Search backlog"
+          class="h-8 text-foreground w-40"
+          value={query}
+          oninput={(e) => {
+            query = e.currentTarget.value;
+            expanded = {};
+          }}
+          onkeydown={(e) => {
+            if (e.key === 'Escape' && !query) e.currentTarget.blur();
+          }}
+        />
+      </label>
+      {#if manage}
+        <Button disabled={saving} onclick={(event) => lifecycle(event, 'create')}>
+          <Plus />Create sprint
+        </Button>
+      {/if}
+    </div>
+    {#if split}
+      <div role="alert" class="flex flex-wrap items-center gap-2">
+        Sprint and issue snapshots differ. Refresh before planning.
+        <Button variant="outline" disabled={refreshing} onclick={refreshData}>Refresh</Button>
+      </div>
+    {/if}
+    <div role="status" class="text-muted-foreground empty:hidden">
+      {#if saving}Saving…{:else if filtering}{results.total} of {snapshot.cards.size} issues match{:else if notice}{notice}{/if}
+    </div>
+    {#if !editing && !sprint}
+      {#if draft.value && writable && !draft.pending}
+        <div class="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            onclick={(e) => {
+              origin = e.currentTarget;
+              editing = draft.value;
+            }}
+          >
+            Resume move · {draft.value.key}
+          </Button>
+          <Button variant="ghost" onclick={() => draft.reset()}>Discard move</Button>
+        </div>
+      {/if}
+      {#if manage}
+        {#each outstanding as item (item.key)}
+          {#if !item.pending}
+            <Button
+              variant="outline"
+              class="justify-self-start max-w-full"
+              onclick={(e) => {
+                origin = e.currentTarget;
+                sprint = item.value;
+              }}
+            >
+              <span class="truncate">
+                Resume: {titles[item.value.action]} · {item.value.fields.name}
+              </span>
+            </Button>
+          {/if}
+        {/each}
+      {/if}
+    {/if}
+    {#each results.sections as { id, group, items, initial } (id)}
+      {const key = $derived(id ?? 'none')}
+      {const item = $derived(group.sprint)}
+      {const folded = $derived(!!collapsed[key])}
+      {const limit = $derived(expanded[key] ?? initial)}
+      {const next = $derived(items[limit])}
+      {const hovering = $derived(target?.input.sprintId === id)}
+      {const before = $derived(hovering ? target?.input.beforeId : undefined)}
+      <section
+        aria-label={group.name}
+        data-sprint-id={key}
+        class={['rounded-xl bg-card shadow-raised', { hovering }]}
+        ondragover={(e) => over(e, id, items, folded)}
+        ondrop={(e) => drop(e, id, next, limit)}
+      >
+        <header>
+          <h3 class="max-w-full">
+            <button
+              class="flex items-center gap-1.5 font-semibold max-w-full rounded-md py-1 pr-1"
+              aria-label={'Toggle ' + group.name}
+              aria-expanded={!folded}
+              onclick={() => (collapsed[key] = !folded)}
+            >
+              <ChevronRight class={folded ? '' : 'rotate-90'} /><span
+                class="truncate"
+                title={group.name}
+              >
+                {group.name}
+              </span>
+            </button>
+          </h3>
+          {#if item}
+            <span class={['badge', { active: item.state === 'active' }]}>
+              {item.state === 'planned' ? 'Planned' : scheduled ? 'Scheduled' : 'Active'}
+            </span>
+            {#if item.startDate}
+              <span class="text-muted-foreground text-xs" title={item.timezone}>
+                {item.startDate} – {item.endDate}
+              </span>
+            {/if}
+          {/if}
+          <span class="text-muted-foreground tabular-nums">
+            {#if filtering}{items.length} of
+            {/if}{group.cards.length}
+            {group.cards.length === 1 ? 'issue' : 'issues'} · {group.points}
+            {group.points === 1 ? 'point' : 'points'}
+          </span>
+          <div class="flex gap-1 ml-auto tabular-nums">
+            {#each ['todo', 'active', 'done'] as category, i}
+              {const points = $derived(group.estimates[category as keyof typeof group.estimates])}
+              {const label = $derived(['Not started', 'In progress', 'Done'][i])}
+              <span
+                class="badge"
+                style:--tone={['var(--gray)', 'var(--amber)', 'var(--green)'][i]}
+                title={label + ': ' + points + ' points'}
+              >
+                <span class="sr-only">{label} points: </span>{points}
+              </span>
+            {/each}
+          </div>
+          {#if manage && item}
+            <div class="flex items-center gap-1">
+              {#if item.state === 'active'}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={scheduled || saving || blocked}
+                  title={scheduled
+                    ? 'Scheduled for ' + item.startDate + ' · ' + item.timezone
+                    : undefined}
+                  onclick={(e) => lifecycle(e, 'complete', group)}
+                >
+                  Complete sprint
+                </Button>
+              {:else}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!!active || !group.cards.length || saving || blocked}
+                  title={active
+                    ? 'Complete the active sprint first'
+                    : !group.cards.length
+                      ? 'Add an issue first'
+                      : undefined}
+                  onclick={(e) => lifecycle(e, 'start', group)}
+                >
+                  Start sprint
+                </Button>
+              {/if}
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Edit sprint"
+                title="Edit sprint"
+                disabled={saving}
+                onclick={(e) => lifecycle(e, 'edit', group)}
+              >
+                <Pencil />
+              </Button>
+              {#if item.state === 'planned'}
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Delete sprint"
+                  title="Delete sprint"
+                  disabled={saving || blocked}
+                  onclick={(e) => lifecycle(e, 'delete', group)}
+                >
+                  <Trash2 />
+                </Button>
+              {/if}
+            </div>
+          {/if}
+        </header>
+        {#if !folded}
+          {#if item?.goal}
+            <p
+              class="border-t flex items-start gap-2 px-4 py-2 text-muted-foreground wrap-anywhere whitespace-pre-wrap"
+            >
+              <Flag class="mt-0.5" />{item.goal}
+            </p>
+          {/if}
+          {#each items.slice(0, limit) as issue (issue.id)}
+            <div
+              class={[
+                'relative',
+                { anchor: before === issue.id, dragging: dragged?.issue.id === issue.id }
+              ]}
+            >
+              <BacklogRow
+                {issue}
+                column={snapshot.columns.get(issue.columnId)!}
+                {open}
+                {writable}
+                {draggable}
+                disabled={!canMove || (!!draft.value && draft.value.id !== issue.id)}
+                move={(e) => edit(e, group, issue)}
+                start={() => (dragged = { issue, revision, query })}
+                {end}
+              />
+            </div>
+          {:else}
+            {#if !next}
+              <p data-drop-zone class="border-t text-muted-foreground text-center py-5">
+                {group.cards.length
+                  ? 'No matching issues'
+                  : item && writable
+                    ? 'Drag issues here to plan this sprint.'
+                    : item
+                      ? 'No issues yet'
+                      : 'The backlog is empty.'}
+              </p>
+            {/if}
+          {/each}
+          <div
+            class={[
+              'relative flex flex-wrap items-center gap-2 border-t px-2 py-1 empty:hidden',
+              { anchor: hovering && (!before || next?.id === before) }
+            ]}
+          >
+            {#if next}
+              <Button
+                variant="outline"
+                size="sm"
+                data-more-backlog
+                onclick={() => {
+                  expanded[key] = limit + chunk;
+                  void focusIssue(next.key, id);
+                }}
+              >
+                Show {Math.min(chunk, items.length - limit)} more · {items.length - limit} left
+              </Button>
+            {/if}
+            {#if create && writable}
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={blocked || saving}
+                onclick={() => create?.(id)}
+              >
+                <Plus />Add issue
+              </Button>
+            {/if}
+          </div>
+        {/if}
+      </section>
+    {/each}
+  </div>
+</div>
+
+{#if sprint && manage}
+  <SprintDialog
+    initial={sprint}
+    {options}
+    {snapshot}
+    {revision}
+    stale={blocked}
+    {scheduled}
+    refresh={reload}
+    {close}
+  />
+{:else if plan && writable}
+  <PlanDialog
+    {plan}
+    {snapshot}
+    stale={blocked}
+    busy={saving || refreshing}
+    retry={draft.retrying(plan)}
+    error={draft.error}
+    change={(next) => (draft.value = next)}
+    submit={move}
+    close={() => {
+      draft.reset();
+      void close();
+    }}
+    dismiss={() => close()}
+    refresh={refreshData}
+  />
+{/if}
+
+<style>
+  .viewport {
+    outline-offset: -2px;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 9px;
+    padding: 7px 10px;
+    min-height: 46px;
+    border-radius: inherit;
+    background: color-mix(in oklab, var(--muted) 60%, var(--card));
+  }
+  header:not(:last-child) {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+  .badge {
+    --tone: var(--gray);
+    color: color-mix(in oklab, var(--tone) 42%, var(--foreground));
+    background: color-mix(in oklab, var(--tone) 14%, transparent);
+    padding: 1px 6px;
+    min-width: 22px;
+    text-align: center;
+    border-radius: 5px;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+  .badge.active {
+    --tone: var(--green);
+  }
+  .hovering {
+    outline: 2px solid var(--accent-foreground);
+  }
+  .dragging {
+    opacity: 0.4;
+  }
+  .anchor::before {
+    content: '';
+    position: absolute;
+    inset: -1px 0 auto;
+    height: 2px;
+    background: var(--accent-foreground);
+  }
+  @container (max-width:560px) {
+    .summary > div {
+      width: 100%;
+    }
+    .summary label {
+      flex: 1;
+    }
+    .summary input {
+      width: 100%;
+    }
+  }
+</style>

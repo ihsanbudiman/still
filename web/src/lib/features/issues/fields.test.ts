@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { IssueRef, IssueType } from '$lib/api/client';
 import {
   defaults,
+  creationScalars,
+  discardSprintEdit,
   scalars,
   change,
   checkEdits,
@@ -45,6 +47,28 @@ describe('issue creation and edits', () => {
     expect(invalidFields(defaults('open', 'me', ref('task')), [ref('subtask')])).toMatch(
       /children/
     );
+  });
+  it('never stores inherited membership and only validates changed sprint references', () => {
+    const current = { ...initial, sprintId: 'closed' };
+    const options = { columns: [], people: [], labels: [], releases: [], sprints: [] };
+    expect(creationScalars({ ...current, type: 'subtask' })).not.toHaveProperty('sprintId');
+    expect(creationScalars({ ...current, type: 'epic' })).not.toHaveProperty('sprintId');
+    expect(creationScalars({ ...initial, sprintId: 'active' })).toHaveProperty(
+      'sprintId',
+      'active'
+    );
+    const priority = change(undefined, current, { priority: 'low' });
+    expect(checkEdits(current, priority, options, null).error).toBe('');
+    const proposal = change(priority, current, { sprintId: 'gone' });
+    expect(checkEdits(current, proposal, options, null).error).toMatch(/sprint is unavailable/i);
+    expect(discardSprintEdit(proposal)).toEqual(priority);
+    expect(editInput(current, change(proposal, current, { type: 'epic' })).changes).toEqual([
+      { field: 'type', expected: 'task', value: 'epic' },
+      { field: 'priority', expected: 'medium', value: 'low' }
+    ]);
+    expect(editInput(current, change(undefined, current, { sprintId: null })).changes).toEqual([
+      { field: 'sprintId', expected: 'closed', value: null }
+    ]);
   });
   it('freezes field-specific expectations, not an entire issue at editor open', () => {
     const first = change(undefined, initial, { points: '0' });
@@ -138,7 +162,7 @@ describe('issue creation and edits', () => {
     });
   });
   it('keeps unrelated edits while replacing missing proposals, including after a rebase', () => {
-    const options = { columns: [], people: [], labels: [], releases: [] };
+    const options = { columns: [], people: [], labels: [], releases: [], sprints: [] };
     const epic = ref('epic');
     const start = change(undefined, initial, {
       columnId: 'removed',
@@ -163,7 +187,7 @@ describe('issue creation and edits', () => {
   });
   it('validates only edited references and lets users discard unavailable label operations', () => {
     const [a, b, c] = ['a', 'b', 'c'].map((id) => ({ id, name: id, color: '#ffffff' }));
-    const options = { columns: [], people: [], labels: [c], releases: [] };
+    const options = { columns: [], people: [], labels: [c], releases: [], sprints: [] };
     const current = { ...initial, labels: [a], parent: ref('epic') };
     const start = change(undefined, current, {
       labels: [b, c],

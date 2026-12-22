@@ -8,6 +8,7 @@
     Hash,
     Layers,
     Package,
+    RefreshCw,
     Tag,
     User,
     Workflow
@@ -19,6 +20,7 @@
   import StatusMark from '../board/StatusMark.svelte';
   import { allTypes, priorities, label } from '../board/options';
   import { overdue, type Fields } from './fields';
+  import PlacementSelect from '../board/PlacementSelect.svelte';
   import ParentPicker from './ParentPicker.svelte';
   import NewOption from './NewOption.svelte';
 
@@ -38,6 +40,27 @@
     creating?: boolean;
   } = $props();
   const column = $derived(options.columns.find((x) => x.id === fields.columnId));
+  const candidates = $derived(options.sprints.filter((s) => s.state !== 'completed'));
+  // New or changed parents have been checked by useParentReference (detail GET).
+  // Only the existing parent may use the sub-task detail's inherited value.
+  const membership = $derived.by(() => {
+    if (fields.type !== 'subtask') return fields.sprintId;
+    const parent = fields.parent;
+    if (parent && 'sprintId' in parent) return (parent as Issue).sprintId;
+    return issue?.type === 'subtask' && issue.parent?.id === parent?.id
+      ? issue.sprintId
+      : undefined;
+  });
+  const sprint = $derived(options.sprints.find((s) => s.id === membership));
+  const sprintName = $derived(
+    membership === undefined
+      ? 'From parent'
+      : membership === null
+        ? 'Backlog'
+        : sprint
+          ? sprint.name + (sprint.state === 'completed' ? ' · Completed' : '')
+          : 'Unavailable sprint'
+  );
   const labels = $derived([
     ...options.labels,
     ...fields.labels.filter((x) => !options.labels.some((y) => x.id === y.id))
@@ -201,6 +224,27 @@
       </div>
     </div>
   {/if}
+  <div class="row wide">
+    <span><RefreshCw />Sprint</span>
+    <div>
+      {#if fields.type === 'epic'}
+        <span class="text-muted-foreground">Not applicable</span>
+      {:else if fields.type === 'subtask'}
+        <span>{sprintName} · Inherited</span>
+      {:else if update}
+        <PlacementSelect
+          compact
+          label="Sprint"
+          options={candidates}
+          empty="Backlog"
+          unavailable={sprintName}
+          disabled={false}
+          value={fields.sprintId ?? ''}
+          choose={(id) => update?.({ sprintId: id || null })}
+        />
+      {:else}{sprintName}{/if}
+    </div>
+  </div>
   <div class="row wide">
     <span><Package />Release</span>
     <div class="flex-wrap">

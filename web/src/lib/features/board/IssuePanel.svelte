@@ -113,15 +113,16 @@
                 ? { assignee: card.assignee, parent: card.parent }
                 : {}),
               columnId: card.columnId,
+              sprintId: card.sprintId,
               positionVersion: card.positionVersion,
               doneAt: card.doneAt
             }
           : detail
   );
 
-  async function saved(result: Issue) {
+  async function saved(result: Issue, preserveRank = false) {
     if (result.key !== parsed?.key || result.number !== parsed?.number) return;
-    await updates.edited(result);
+    await updates.edited(result, preserveRank);
     await refresh();
   }
   function restoreCard(event: Event) {

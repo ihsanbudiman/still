@@ -33,12 +33,13 @@ export function currentEdit(previous: Issue, saved: Issue) {
   );
 }
 
-export function editedBoard(board: Board, saved: Issue) {
+export function editedBoard(board: Board, saved: Issue, preserveRank = false) {
   const index = board.cards.findIndex((item) => item.id === saved.id);
   if (index < 0 || !currentEdit(board.cards[index], saved)) return board;
   const cards = board.cards.slice();
   if (!inScope(board, saved)) cards.splice(index, 1);
   else if (
+    !preserveRank &&
     saved.positionVersion > cards[index].positionVersion &&
     saved.columnId !== cards[index].columnId
   ) {
@@ -103,14 +104,14 @@ export function useBoardUpdates(projectId: string) {
   const boards = [...scope, 'board', projectId];
   const directory = [...scope, 'issueOptions', projectId];
 
-  async function edited(saved: Issue) {
+  async function edited(saved: Issue, preserveRank = false) {
     const detail = [...scope, 'issue', projectId, saved.number];
     await Promise.all([
       client.cancelQueries({ queryKey: boards }),
       client.cancelQueries({ queryKey: detail })
     ]);
     client.setQueriesData<Board>({ queryKey: boards }, (board) =>
-      board && board.project.id === projectId ? editedBoard(board, saved) : board
+      board && board.project.id === projectId ? editedBoard(board, saved, preserveRank) : board
     );
     client.setQueryData<Issue>(detail, (cached) =>
       cached && saved.body && currentEdit(cached, saved) ? saved : cached

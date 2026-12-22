@@ -7,7 +7,15 @@ import {
   editedBoard,
   workflowColumns
 } from '$lib/state/board-updates';
-import { filterIssues, filterQuery, inScope, mine, parseFilters, scopeIdentity } from './filters';
+import {
+  effectiveSprint,
+  filterIssues,
+  filterQuery,
+  inScope,
+  mine,
+  parseFilters,
+  scopeIdentity
+} from './filters';
 import { boardDisplay, chunk, columnOrder, dropAnchor, laneEnd } from './lanes';
 import { confirmMove, nextIssue, placement, projectMove } from './move';
 
@@ -36,6 +44,7 @@ const item: Issue = {
   bodyVersion: 1,
   childCount: 0,
   childDone: 0,
+  sprintId: null,
   createdAt: '2026-12-20T08:00:00Z',
   updatedAt: '2026-12-20T08:00:00Z'
 };
@@ -92,6 +101,38 @@ const board: Board = {
 };
 
 describe('board filters', () => {
+  it('keeps implicit sprint defaults out of the URL and WIP independent of sprint filters', () => {
+    const active = me.id;
+    const options = { sprints: [{ id: active, state: 'active' }] } as Pick<
+      import('$lib/api/client').IssueOptions,
+      'sprints'
+    >;
+    const raw = parseFilters(new URLSearchParams('q=name&sprint=invalid'));
+    expect(filterQuery(raw)).toBe('q=name');
+    expect(effectiveSprint(board, options, raw)).toBe('all');
+    expect(effectiveSprint({ kind: 'sprint' }, options, raw)).toBe(active);
+    expect(effectiveSprint({ kind: 'sprint' }, { sprints: [] }, {})).toBe('all');
+    expect(effectiveSprint({ kind: 'sprint' }, options, mine)).toBe('all');
+    const scoped = {
+      ...board,
+      columns: [{ ...board.columns[0], wipLimit: 1 }, board.columns[1]],
+      cards: [{ ...item, sprintId: active }, second, third]
+    };
+    const filters = parseFilters(new URLSearchParams({ sprint: active }));
+    expect(boardDisplay(scoped, filters, me.id, 'epic').columns[0]).toMatchObject({
+      count: 1,
+      wip: 2,
+      over: 1
+    });
+    expect(filterIssues(scoped, { sprint: 'none' }, me.id)).toEqual([second, third]);
+    expect(filterIssues(scoped, { sprint: other.id }, me.id)).toEqual([]);
+  });
+  it('accepts a confirmed reopen clearing the sprint alongside fresher unrelated fields', () => {
+    const current = { ...third, sprintId: me.id, bodyVersion: 3 };
+    const saved = { ...third, columnId: 'queue', positionVersion: 5 };
+    const result = confirmMove({ ...board, cards: [current] }, placement(current, 'queue'), saved);
+    expect(result.cards[0]).toMatchObject({ sprintId: null, bodyVersion: 3, columnId: 'queue' });
+  });
   it('defaults to the full board and counts only open work assigned to the authenticated user', () => {
     expect(filterIssues(board, {}, me.id)).toEqual(board.cards);
     const params = new URLSearchParams(filterQuery(mine));

@@ -10,6 +10,7 @@
   import ProjectTabs from './ProjectTabs.svelte';
   import CommandPalette from './CommandPalette.svelte';
   import Shortcuts from './Shortcuts.svelte';
+  import Backlog from '$lib/features/sprints/Backlog.svelte';
   import IssueList from '$lib/features/list/IssueList.svelte';
   import UndoDeletion from './UndoDeletion.svelte';
   import Board from '$lib/features/board/Board.svelte';
@@ -17,6 +18,7 @@
   import CreateIssue from '$lib/features/board/CreateIssue.svelte';
   import IssuePanel from '$lib/features/board/IssuePanel.svelte';
   import {
+    effectiveSprint,
     filterIssues,
     mine,
     filterQuery,
@@ -53,6 +55,7 @@
     view,
     board,
     boardReady,
+    planningStale,
     options,
     projects,
     directIssue,
@@ -64,6 +67,7 @@
     view: View;
     board: BoardData;
     boardReady: boolean;
+    planningStale: boolean;
     options: IssueOptions;
     projects: Project[];
     directIssue?: string;
@@ -112,11 +116,13 @@
   let initial = $state<Column>();
   let parent = $state.raw<IssueRef>();
   let createdKey = $state<string>();
+  let creationSprint = $state<string | null>(null);
   let active = true;
   onDestroy(() => {
     active = false;
   });
   const filters = $derived(parseFilters(page.url.searchParams));
+  const sprint = $derived(view === 'board' ? effectiveSprint(board, options, filters) : 'all');
   const group = $derived.by((): BoardGroup => {
     const selected = page.url.searchParams.get('group');
     if (view === 'board' && (selected === 'assignee' || selected === 'epic')) return selected;
@@ -235,9 +241,15 @@
 
   function create(
     column: Column = board.columns.find((c) => c.category !== 'done') ?? board.columns[0],
-    related?: IssueRef
+    related?: IssueRef,
+    sprintId: string | null = sprint
   ) {
     if (!canWrite) return;
+    creationSprint =
+      (!related || related.type === 'epic') &&
+      options.sprints.some((s) => s.id === sprintId && s.state !== 'completed')
+        ? sprintId
+        : null;
     parent = related;
     initial = column;
     overlay = 'create';
@@ -295,10 +307,12 @@
     if (key === 'c' && canWrite) create();
     else if (key === '?') overlay = 'shortcuts';
     else if (view === 'board' && key === '/' && input) input.focus();
-    else if (view === 'board' && (key === 'j' || key === 'k')) {
+    else if (view === 'backlog' && key === '/')
+      document.querySelector<HTMLInputElement>('[data-backlog-filter]')?.focus();
+    else if ((view === 'board' || view === 'backlog') && (key === 'j' || key === 'k')) {
       const cards = Array.from(
         document.querySelectorAll<HTMLButtonElement>(
-          '[data-issue-key],[data-more-cards],[data-more-lanes]'
+          '[data-issue-key],[data-more-cards],[data-more-lanes],[data-more-backlog]'
         )
       );
       const index = cards.findIndex((card) => card === document.activeElement);
@@ -482,6 +496,15 @@
             move={canWrite ? move : undefined}
             pending={!!moves.pending}
           />
+        {:else if view === 'backlog'}
+          <Backlog
+            {board}
+            stale={planningStale || !!moves.pending}
+            {options}
+            open={openIssue}
+            {refresh}
+            create={canWrite ? (id) => create(undefined, undefined, id) : undefined}
+          />
         {:else if view === 'issues'}
           <IssueList
             {options}
@@ -526,7 +549,14 @@
       shortcuts={() => (overlay = 'shortcuts')}
     />
   {:else if overlay === 'create'}
-    {#if initial && canWrite}<CreateIssue {initial} {board} {options} {parent} {created} />{/if}
+    {#if initial && canWrite}<CreateIssue
+        {initial}
+        {board}
+        {options}
+        {parent}
+        {created}
+        sprintId={creationSprint}
+      />{/if}
   {:else if overlay === 'shortcuts'}
     <Shortcuts {canWrite} />
   {/if}

@@ -1,10 +1,10 @@
-import type { Board, Issue } from '$lib/api/client';
+import type { Board, Issue, IssueOptions } from '$lib/api/client';
 import { types } from './options';
 
 export type BoardGroup = 'none' | 'assignee' | 'epic';
 
 export type Filters = {
-  sprint?: 'all';
+  sprint?: string;
   assignee?: string;
   status?: 'open';
   type?: Board['cards'][number]['type'];
@@ -25,10 +25,25 @@ export function scopeIdentity({ scope, scopeAvailable }: Pick<Board, 'scope' | '
   ].join(':');
 }
 
+export function effectiveSprint(
+  board: Pick<Board, 'kind'>,
+  options: Pick<IssueOptions, 'sprints'>,
+  filters: Filters
+): string {
+  if (filters.sprint) return filters.sprint;
+  if (board.kind === 'sprint')
+    return options.sprints.find((s) => s.state === 'active')?.id ?? 'all';
+  return 'all';
+}
+
 export function parseFilters(params: URLSearchParams): Filters {
   const assignee = params.get('assignee');
+  const sprint = params.get('sprint')?.toLowerCase();
   return {
-    sprint: params.get('sprint') === 'all' ? 'all' : undefined,
+    sprint:
+      sprint && /^(?:all|none|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/.test(sprint)
+        ? sprint
+        : undefined,
     assignee:
       assignee && /^(?:me|none|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i.test(assignee)
         ? assignee
@@ -71,7 +86,7 @@ export function filterIssues(
   filters: Filters,
   userId: string
 ) {
-  const { assignee, status, type, q } = filters;
+  const { assignee, status, type, q, sprint } = filters;
   const scope = {
     scope: board.scope ?? { kind: 'all' as const },
     scopeAvailable: board.scopeAvailable ?? true
@@ -84,6 +99,9 @@ export function filterIssues(
   return board.cards.filter(
     (issue) =>
       inScope(scope, issue) &&
+      (!sprint ||
+        sprint === 'all' ||
+        (sprint === 'none' ? issue.sprintId === null : issue.sprintId === sprint)) &&
       (!owner || (issue.assignee?.id ?? 'none') === owner) &&
       (!status || !done.has(issue.columnId)) &&
       (!type || type === issue.type) &&

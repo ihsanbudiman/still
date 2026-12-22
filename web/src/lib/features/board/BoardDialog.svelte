@@ -6,6 +6,7 @@
   let {
     title,
     close,
+    dismiss = close,
     children,
     submit,
     label,
@@ -15,6 +16,7 @@
   }: {
     title: string;
     close: () => void;
+    dismiss?: () => void;
     children: Snippet;
     submit?: () => void;
     label?: string;
@@ -35,7 +37,7 @@
 <Dialog.Root
   open
   onOpenChange={(open) => {
-    if (!open && !locked) close();
+    if (!open && !locked) dismiss();
   }}
 >
   <Dialog.Content

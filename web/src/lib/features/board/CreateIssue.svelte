@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { useQueryClient } from '@tanstack/svelte-query';
   import { tick, untrack } from 'svelte';
   import { ChevronRight } from '@lucide/svelte';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -18,12 +19,13 @@
   import Document from '../issues/Document.svelte';
   import IssueFields from '../issues/IssueFields.svelte';
   import { useWrite } from '../issues/write';
-  import { invalidFields, scalars, type Fields } from '../issues/fields';
+  import { invalidFields, creationScalars, type Fields } from '../issues/fields';
   import {
     boardOptions,
     creationFields,
     creationOwner,
     scopedDefaults,
+    unavailable,
     useParentReference
   } from './configuration';
   import { plain, textOf } from '../issues/document';
@@ -33,16 +35,20 @@
     board,
     options,
     parent,
+    sprintId = null,
     created
   }: {
     initial: Column;
     board: Board;
     options: IssueOptions;
     parent?: IssueRef;
+    sprintId?: string | null;
     created: (issue: Issue, another?: boolean) => Promise<void>;
   } = $props();
   type Form = { title: string; body: RichText; fields: Fields };
   const session = useSession();
+  const client = useQueryClient();
+  const directoryKey = untrack(() => [...session.scope, 'issueOptions', board.project.id]);
   const project = $derived(board.project);
   const directory = $derived(boardOptions(board, options));
   const owner = untrack(() =>
@@ -52,7 +58,10 @@
   const empty = untrack(() => ({
     title: '',
     body: plain(),
-    fields: scopedDefaults(board, directory, initial.id, session.me.user.id, parent)
+    fields: {
+      ...scopedDefaults(board, directory, initial.id, session.me.user.id, parent),
+      sprintId
+    }
   }));
   const form = $derived(draft.value ?? empty);
   const resolveParent = useParentReference(() => ({
@@ -72,7 +81,7 @@
   const data = $derived<CreateIssueInput>({
     title: form.title.trim(),
     body: form.body,
-    ...scalars(form.fields),
+    ...creationScalars(form.fields),
     labelIds: form.fields.labels.map((x) => x.id)
   });
   const retry = $derived(draft.retrying(data));
@@ -100,7 +109,11 @@
     const { fields } = form;
     const inputData = data;
     const result = await save(inputData, (key) => createIssue(project.key, inputData, key));
-    if (!result) return;
+    if (!result) {
+      if (fields.sprintId && (draft.conflict || unavailable(draft.error)))
+        await client.invalidateQueries({ queryKey: directoryKey });
+      return;
+    }
     finishing = true;
     if (another) {
       draft.value = { ...empty, fields };

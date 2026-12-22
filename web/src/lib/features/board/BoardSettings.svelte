@@ -170,7 +170,8 @@
       </select>
     </label>
     {#if kind === 'sprint'}<p class="text-muted-foreground">
-        Sprint boards currently show all matching cards.
+        Sprint boards open on the active sprint, or all matching cards when there is no active
+        sprint.
       </p>{/if}
     {#if isDefault}
       <p class="text-muted-foreground">

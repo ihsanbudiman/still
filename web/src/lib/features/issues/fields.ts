@@ -11,7 +11,7 @@ import type {
 } from '$lib/api/client';
 import { types } from '../board/options';
 
-export type Fields = Pick<Issue, 'type' | 'columnId' | 'priority' | 'flagged'> & {
+export type Fields = Pick<Issue, 'type' | 'columnId' | 'priority' | 'flagged' | 'sprintId'> & {
   assigneeId: string | null;
   reporterId: string;
   parent: IssueRef | null;
@@ -28,6 +28,9 @@ export function issueFields(issue: Issue): Fields {
     columnId,
     priority,
     flagged,
+    // Inheritance is display-only. Never use it as the scalar expectation
+    // when a sub-task is promoted to an independently planned card.
+    sprintId: types.includes(type) ? issue.sprintId : null,
     parent,
     release,
     labels,
@@ -45,6 +48,7 @@ export function defaults(columnId: string, reporterId: string, parent?: IssueRef
     parent: parent ?? null,
     type: parent ? (parent.type === 'epic' ? 'story' : 'subtask') : 'task',
     flagged: false,
+    sprintId: null,
     priority: 'medium',
     assigneeId: null,
     release: null,
@@ -81,6 +85,20 @@ export function scalars(fields: Fields) {
   };
 }
 
+export function creationScalars(fields: Fields) {
+  const { sprintId, ...rest } = scalars(fields);
+  return types.includes(fields.type) && sprintId ? { ...rest, sprintId } : rest;
+}
+
+export function invalidSprint(
+  id: string | null | undefined,
+  options: Pick<IssueOptions, 'sprints'>
+) {
+  return id && !options.sprints.some((s) => s.id === id && s.state !== 'completed')
+    ? 'Sprint is unavailable. Choose another sprint or Backlog.'
+    : '';
+}
+
 type ScalarDraft = Partial<Omit<Fields, 'labels'>>;
 export type Edits = {
   original: ScalarDraft;
@@ -111,7 +129,7 @@ export function editedFields(current: Fields, edits?: Edits): Fields {
 export function checkEdits(
   current: Fields,
   edits: Edits | undefined,
-  options: Pick<IssueOptions, 'columns' | 'people' | 'labels' | 'releases'>,
+  options: Pick<IssueOptions, 'columns' | 'people' | 'labels' | 'releases' | 'sprints'>,
   parent: IssueRef | null
 ) {
   const fields = editedFields(current, edits);
@@ -139,7 +157,18 @@ export function checkEdits(
   else if (proposed.release && !release)
     error = 'Release is unavailable. Choose a new release or None.';
   else if (missingLabels.length) error = 'Some labels are unavailable.';
+  else if ('sprintId' in proposed && !types.includes(fields.type))
+    error = 'Only stories, tasks and bugs can be assigned to a sprint.';
+  else error = invalidSprint(proposed.sprintId, options);
   return { fields, error, missingLabels };
+}
+
+export function discardSprintEdit(edits: Edits): Edits {
+  const original = { ...edits.original };
+  const proposed = { ...edits.proposed };
+  delete original.sprintId;
+  delete proposed.sprintId;
+  return { ...edits, original, proposed };
 }
 
 export function discardLabelEdits(edits: Edits, missing: Label[]): Edits {
@@ -168,6 +197,12 @@ export function change(
       delete original[key];
       delete proposed[key];
     } else if (!(key in original)) Object.assign(original, { [key]: current[key] });
+  }
+  // A type transition clears independent membership server-side. Do not
+  // send a separate assignment alongside a change to an ineligible type.
+  if (patch.type && !types.includes(patch.type)) {
+    delete original.sprintId;
+    delete proposed.sprintId;
   }
   return {
     original,

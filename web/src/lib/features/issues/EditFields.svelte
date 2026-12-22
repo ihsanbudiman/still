@@ -6,6 +6,7 @@
     change,
     checkEdits,
     discardLabelEdits,
+    discardSprintEdit,
     editInput,
     invalidFields,
     issueFields,
@@ -34,7 +35,7 @@
     writable: boolean;
     pending: boolean;
     refresh: () => Promise<void>;
-    saved: (result: Issue) => Promise<void>;
+    saved: (result: Issue, preserveRank?: boolean) => Promise<void>;
   } = $props();
   const { draft, save } = untrack(() =>
     useWrite<Edits, Issue>(options.project.id, issue.id, 'fields')
@@ -81,6 +82,13 @@
         return 'Assignee: ' + (issue.assignee?.name ?? 'Unassigned');
       case 'reporterId':
         return 'Reporter: ' + issue.reporter.name;
+      case 'sprintId':
+        return (
+          'Sprint: ' +
+          (issue.sprintId
+            ? (options.sprints.find((s) => s.id === issue.sprintId)?.name ?? 'Unavailable')
+            : 'Backlog')
+        );
       case 'releaseId':
         return 'Release: ' + (issue.release?.name ?? 'None');
       case 'parentId':
@@ -94,7 +102,11 @@
     if (disabled || !data) return;
     const input = data;
     const result = await save(input, (key) => editIssue(issue.id, input, key));
-    if (result) await saved(result);
+    if (result)
+      await saved(
+        result,
+        input.changes?.some((c) => c.field === 'sprintId' && c.value !== c.expected)
+      );
     else if (draft.conflict || unavailable(draft.error)) await refresh();
   }
 </script>
@@ -125,6 +137,16 @@
           onclick={() => update({ parent: null })}
         >
           Remove parent
+        </Button>
+      {/if}
+      {#if 'sprintId' in draft.value.proposed && !retry}
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={busy || creating}
+          onclick={() => draft.reapply(discardSprintEdit(draft.value!))}
+        >
+          Discard sprint change
         </Button>
       {/if}
       {#if checked.missingLabels.length}

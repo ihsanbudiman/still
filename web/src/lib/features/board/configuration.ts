@@ -14,7 +14,8 @@ import { ApiError, getIssue } from '$lib/api/client';
 import { parseIssueKey } from '$lib/state/navigation';
 import { useSession } from '$lib/state/session';
 import { draftFor, draftOwners } from '../issues/drafts';
-import { defaults, type Fields } from '../issues/fields';
+import { types } from './options';
+import { defaults, invalidSprint, type Fields } from '../issues/fields';
 
 // A permission or reference may have disappeared since the last board read.
 // Do not refresh an ambiguous result: keep the exact request for retry.
@@ -129,6 +130,7 @@ export function creationFields(fields: Fields, options: IssueOptions, parent: Is
     error = 'Release is unavailable. Choose a new release or None.';
   else if (labels.some((label) => !options.labels.some((l) => l.id === label.id)))
     error = 'Remove unavailable labels.';
+  else if (types.includes(fields.type)) error = invalidSprint(fields.sprintId, options);
   return { fields: { ...fields, parent, release, labels }, error };
 }
 
