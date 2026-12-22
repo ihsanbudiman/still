@@ -67,6 +67,9 @@ func ReadValue(ctx context.Context, pool *pgxpool.Pool, read func(context.Contex
 	var body any
 	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
 	err := pgx.BeginTxFunc(ctx, pool, opts, func(tx pgx.Tx) error {
+		if err := requireCurrent(ctx, tx); err != nil {
+			return err
+		}
 		var err error
 		body, err = read(ctx, &Tx{Actor: auth.Actor(ctx), Q: store.New(tx), db: tx})
 		return err
@@ -81,6 +84,9 @@ type Mutation struct {
 	Permission string
 	// ActorScoped receipts belong to the workspace user, without a project revision.
 	ActorScoped bool
+	// ExclusiveWorkspace serializes membership, policy and visibility changes
+	// against project operations and other workspace administrators.
+	ExclusiveWorkspace bool
 	// Resolve looks up only the immutable project scope. Only project creation has
 	// no existing project; its Apply must set ProjectID on success.
 	Resolve func(context.Context, *Tx) (string, error)
@@ -97,7 +103,46 @@ func Write(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, m Mutatio
 	WritePrepared(w, r, pool, m)
 }
 
-// WritePrepared accepts inputs already decoded and validated by a binary endpoint.
+func requireCurrent(ctx context.Context, tx pgx.Tx) error {
+	ok, err := auth.Current(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return Unauthorized
+	}
+	return nil
+}
+
+// Lock the workspace first. Independent project writes can proceed together.
+// Use separate statements so the permission check sees commits made during a wait.
+func (t *Tx) lock(ctx context.Context, m Mutation) error {
+	query := "SELECT id FROM workspaces WHERE id=$1 FOR SHARE"
+	if m.ExclusiveWorkspace {
+		query = "SELECT id FROM workspaces WHERE id=$1 FOR NO KEY UPDATE"
+	}
+	var id string
+	if err := t.db.QueryRow(ctx, query, t.Actor.WorkspaceID).Scan(&id); err != nil {
+		return err
+	}
+	if m.Resolve != nil {
+		if err := requireCurrent(ctx, t.db); err != nil {
+			return err
+		}
+		if err := t.Check(ctx, t.ProjectID, m.Permission); err != nil {
+			return err
+		}
+		if _, err := t.Q.LockProject(ctx, store.LockProjectParams{WorkspaceID: t.Actor.WorkspaceID, ID: t.ProjectID}); err != nil {
+			return err
+		}
+	}
+	if err := requireCurrent(ctx, t.db); err != nil {
+		return err
+	}
+	return t.Check(ctx, t.ProjectID, m.Permission)
+}
+
+// WritePrepared accepts inputs already decoded and validated before locking.
 // Input is the logical retry identity, excluding temporary object keys.
 func WritePrepared(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, m Mutation) {
 	retry, keyErr := idempotency.New(r, m.Input)
@@ -126,15 +171,8 @@ func WritePrepared(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, m
 		if keyErr != nil {
 			return keyErr
 		}
-		if m.Resolve != nil {
-			// Never queue denied writes on the project's lock. Recheck on a
-			// fresh snapshot in case a permission changed while we waited.
-			if _, err := t.Q.LockProject(ctx, store.LockProjectParams{WorkspaceID: t.Actor.WorkspaceID, ID: t.ProjectID}); err != nil {
-				return err
-			}
-			if err := t.Check(ctx, t.ProjectID, m.Permission); err != nil {
-				return err
-			}
+		if err := t.lock(ctx, m); err != nil {
+			return err
 		}
 		row, err := retry.Claim(ctx, t.Q, t.Actor)
 		if err != nil {
@@ -191,9 +229,10 @@ type problem struct {
 func (p *problem) Error() string { return p.message }
 
 var (
-	NotFound  = &problem{404, "not_found", "Not found."}
-	Forbidden = &problem{403, "forbidden", "Permission denied."}
-	uuid      = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	Unauthorized = &problem{401, "unauthorized", "Sign in to continue."}
+	NotFound     = &problem{404, "not_found", "Not found."}
+	Forbidden    = &problem{403, "forbidden", "Permission denied."}
+	uuid         = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 )
 
 func ValidID(s string) bool { return uuid.MatchString(s) }

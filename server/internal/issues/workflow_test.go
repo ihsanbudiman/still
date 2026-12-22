@@ -79,7 +79,7 @@ func TestWorkflowColumnConfigurationAndPermutation(t *testing.T) {
 	if decode[api.DeletedColumn](t, del, 200).AffectedCount != 0 {
 		t.Fatal("empty deletion")
 	}
-	s.assertWorkflow(t, `SELECT (SELECT count(*) FROM audit_log WHERE project_id=$1)=5 AND (SELECT count(*) FROM issue_history WHERE project_id=$1)=1
+	s.assertWorkflow(t, `SELECT (SELECT count(*) FROM audit_log WHERE project_id=$1 AND action<>'project.create')=5 AND (SELECT count(*) FROM issue_history WHERE project_id=$1)=1
 		AND workflow_version=6 AND revision=7 FROM projects WHERE id=$1`, b.Project.Id)
 }
 
@@ -113,7 +113,7 @@ func TestWorkflowAllTypesAndIndependentDeletionBatches(t *testing.T) {
 	s.exec(t, `ALTER TABLE idempotency_keys ADD CONSTRAINT fail_workflow CHECK (key<>'fail' OR status IS NULL)`)
 	expect(t, changeCategory("fail"), 500)
 	s.assertWorkflow(t, `SELECT workflow_version=1 AND revision=9 AND NOT EXISTS (SELECT FROM issue_history WHERE action LIKE 'workflow.%')
-		AND NOT EXISTS (SELECT FROM audit_log) AND NOT EXISTS (SELECT FROM idempotency_keys WHERE key='fail')
+		AND NOT EXISTS (SELECT FROM audit_log WHERE action<>'project.create') AND NOT EXISTS (SELECT FROM idempotency_keys WHERE key='fail')
 		AND (SELECT name='To do' FROM columns WHERE id=$1) AND NOT EXISTS(SELECT FROM issues WHERE done_at IS NOT NULL) FROM projects`, src.Id)
 	updated := changeCategory("category")
 	if got := decode[api.Column](t, updated, 200); got.Category != api.Done || got.Id != src.Id || changeCategory("category") != updated {
@@ -168,7 +168,7 @@ func TestWorkflowAllTypesAndIndependentDeletionBatches(t *testing.T) {
 	if len(cat) != 2 || cat[0].Field != "Status" || *cat[0].Before != "To do" || *cat[0].After != "Finished" || cat[1].Field != "Category" || *cat[1].Before != "todo" || *cat[1].After != "done" || len(moved) != 1 || *moved[0].Before != "Finished" || *moved[0].After != "Done" {
 		t.Fatal("history followed mutable columns", cat, moved)
 	}
-	s.assertWorkflow(t, `SELECT workflow_version=4 AND revision=14 AND (SELECT count(*) FROM audit_log)=3
+	s.assertWorkflow(t, `SELECT workflow_version=4 AND revision=14 AND (SELECT count(*) FROM audit_log WHERE action<>'project.create')=3
 		AND (SELECT count(*) FROM issue_history WHERE action LIKE 'workflow.%')=10 FROM projects`)
 }
 
@@ -252,6 +252,6 @@ func TestWorkflowConcurrentCategoryAndMove(t *testing.T) {
 	if wins != 1 {
 		t.Fatal("expected one winner")
 	}
-	s.assertWorkflow(t, `SELECT (SELECT count(*) FROM columns WHERE category='done')=1 AND (SELECT count(*) FROM audit_log)=2
+	s.assertWorkflow(t, `SELECT (SELECT count(*) FROM columns WHERE category='done')=1 AND (SELECT count(*) FROM audit_log WHERE action<>'project.create')=2
 		AND bool_and((c.category='done')=(i.done_at IS NOT NULL)) FROM issues i JOIN columns c ON c.id=i.column_id`)
 }

@@ -75,7 +75,7 @@ func TestBoardManagementAccessVersionsAndLostResponses(t *testing.T) {
 	}
 	expect(t, s.request(viewer, "/boards/"+named.Id+"/cards", "", nil), 404)
 	s.assertWorkflow(t, `SELECT revision=5 AND workflow_version=1 AND (SELECT count(*) FROM boards WHERE project_id=$1)=1
-		AND (SELECT count(*) FROM audit_log WHERE project_id=$1 AND actor_id=$2)=4
+		AND (SELECT count(*) FROM audit_log WHERE project_id=$1 AND actor_id=$2 AND action<>'project.create')=4
 		AND EXISTS(SELECT FROM audit_log WHERE action='board.delete' AND before_state->>'name'='Flow' AND after_state IS NULL)
 		FROM projects WHERE id=$1`, b.Project.Id, a.id)
 	s.exec(t, `UPDATE memberships SET role='member' WHERE user_id=$1`, a.id)
@@ -169,7 +169,7 @@ func TestAmbiguousWorkflowRequestsLeaveNoWrites(t *testing.T) {
 	if after := viewCards(t, s, b.Id); !reflect.DeepEqual(before, after) {
 		t.Fatal("malformed input changed board, revision, columns or issues")
 	}
-	s.assertWorkflow(t, `SELECT (SELECT count(*) FROM audit_log WHERE project_id=$1)=2
+	s.assertWorkflow(t, `SELECT (SELECT count(*) FROM audit_log WHERE project_id=$1 AND action<>'project.create')=2
 		AND EXISTS (SELECT FROM boards WHERE project_id=$1 AND id=$2 AND name='Updated' AND version=2)
 		AND NOT EXISTS (SELECT FROM idempotency_keys WHERE key='ambiguous')`, b.Project.Id, extra.Id)
 }
