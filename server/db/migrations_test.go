@@ -1,62 +1,21 @@
-package db
+package db_test
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
-	"net"
-	"os"
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pressly/goose/v3/lock"
+
+	"still/db"
+	"still/internal/testdb"
 )
 
-// Each test owns a fresh schema on the disposable PostgreSQL instance provided
-// by ci/test-go.sh. Never fall back to DATABASE_URL or the public schema.
-func testPool(t *testing.T) *pgxpool.Pool {
-	t.Helper()
-	dsn := os.Getenv("STILL_TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set STILL_TEST_DATABASE_URL via ci/test-go.sh for PostgreSQL tests")
-	}
-	cfg, err := pgxpool.ParseConfig(dsn)
-	if err != nil || !net.ParseIP(cfg.ConnConfig.Host).IsLoopback() || len(cfg.ConnConfig.Fallbacks) != 0 {
-		t.Fatal("expected a single loopback PostgreSQL test address")
-	}
-	var random [12]byte
-	rand.Read(random[:])
-	name := "still_test_" + hex.EncodeToString(random[:])
-	cfg.ConnConfig.RuntimeParams["search_path"] = name
-	pool, err := pgxpool.NewWithConfig(t.Context(), cfg)
-	if err != nil {
-		t.Fatal("cannot initialize test pool")
-	}
-	t.Cleanup(pool.Close)
-	quoted := pgx.Identifier{name}.Sanitize()
-	if _, err := pool.Exec(t.Context(), "CREATE SCHEMA "+quoted); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if _, err := pool.Exec(ctx, "DROP SCHEMA "+quoted+" CASCADE"); err != nil {
-			t.Error(err)
-		}
-	})
-	var current string
-	if err := pool.QueryRow(t.Context(), "SELECT current_schema()").Scan(&current); err != nil || current != name {
-		t.Fatal("test schema is not active")
-	}
-	return pool
-}
-
 func TestFoundationMigrations(t *testing.T) {
-	pool := testPool(t)
+	pool := testdb.Unmigrated(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
-	schema, err := NewSchema(pool)
+	schema, err := db.NewSchema(pool)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,23 +41,50 @@ func TestFoundationMigrations(t *testing.T) {
 		if err := schema.Ready(ctx); err != nil {
 			t.Fatal(err)
 		}
-		checkTableCount(1) // Only Goose's own metadata in M0.
+		var empty bool
+		if err := pool.QueryRow(ctx, `SELECT NOT EXISTS (SELECT FROM workspaces)
+			AND NOT EXISTS (SELECT FROM users) AND NOT EXISTS (SELECT FROM projects)
+			AND NOT EXISTS (SELECT FROM issues)`).Scan(&empty); err != nil || !empty {
+			t.Fatalf("unexpected domain data after migration: %v", err)
+		}
+	}
+}
+
+func TestIsolatedMigrationsDoNotWaitOnDeploymentLock(t *testing.T) {
+	pool := testdb.Unmigrated(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", lock.DefaultLockID); err != nil {
+		t.Fatal(err)
+	}
+	schema, err := db.NewTestSchema(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer schema.Close()
+	if err := schema.Up(ctx); err != nil {
+		t.Fatal(err)
 	}
 }
 
 func TestReadinessRejectsIncompatibleHistory(t *testing.T) {
 	for name, change := range map[string]string{
-		"older":     "DELETE FROM goose_db_version WHERE version_id = 1",
-		"newer":     "INSERT INTO goose_db_version (version_id, is_applied) VALUES (2, true)",
+		"older":     "DELETE FROM goose_db_version WHERE version_id = (SELECT max(version_id) FROM goose_db_version)",
+		"newer":     "INSERT INTO goose_db_version (version_id, is_applied) SELECT max(version_id)+1, true FROM goose_db_version",
 		"gap":       "DELETE FROM goose_db_version WHERE version_id = 0",
 		"unapplied": "UPDATE goose_db_version SET is_applied = false WHERE version_id = 1",
 		"duplicate": "INSERT INTO goose_db_version (version_id, is_applied) VALUES (1, true)",
 	} {
 		t.Run(name, func(t *testing.T) {
-			pool := testPool(t)
+			pool := testdb.Unmigrated(t)
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
-			schema, err := NewSchema(pool)
+			schema, err := db.NewSchema(pool)
 			if err != nil {
 				t.Fatal(err)
 			}

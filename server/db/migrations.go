@@ -4,8 +4,11 @@ package db
 import (
 	"context"
 	"embed"
+	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"io/fs"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -23,11 +26,27 @@ type Schema struct {
 }
 
 func NewSchema(pool *pgxpool.Pool) (*Schema, error) {
+	return newSchema(pool, lock.DefaultLockID)
+}
+
+// NewTestSchema isolates the database-wide advisory lock for each disposable
+// testdb schema. All migrators of the same schema still share a lock.
+func NewTestSchema(pool *pgxpool.Pool) (*Schema, error) {
+	name := pool.Config().ConnConfig.RuntimeParams["search_path"]
+	suffix, ok := strings.CutPrefix(name, "still_test_")
+	id, err := hex.DecodeString(suffix)
+	if !ok || err != nil || len(id) != 12 {
+		return nil, errors.New("expected an isolated test schema")
+	}
+	return newSchema(pool, int64(binary.BigEndian.Uint64(id)))
+}
+
+func newSchema(pool *pgxpool.Pool, lockID int64) (*Schema, error) {
 	files, err := fs.Sub(migrations, "migrations")
 	if err != nil {
 		return nil, err
 	}
-	locker, err := lock.NewPostgresSessionLocker()
+	locker, err := lock.NewPostgresSessionLocker(lock.WithLockID(lockID))
 	if err != nil {
 		return nil, err
 	}
