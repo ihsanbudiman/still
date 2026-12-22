@@ -56,6 +56,7 @@ const historyProjection = `SELECT c.id,u.id,u.name,c.created_at,c.source,c.actio
 	(SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
 		'Title',s->>'title','Type',s->>'type','Priority',s->>'priority',
 		'Status',col.name,'Assignee',a.name,'Reporter',r.name,'Release',rel.name,
+		'AssigneeID',a.id::text,'ReporterID',r.id::text,
 		'Parent',p.key||'-'||par.number,'Start date',s->>'start_date','Due date',s->>'due_date',
 		'Points',s->>'points','Flagged',CASE s->>'flagged' WHEN 'true' THEN 'Yes' WHEN 'false' THEN 'No' END,
 		'Labels',(SELECT string_agg(name,', ' ORDER BY n) FROM jsonb_array_elements_text(s->'labels') WITH ORDINALITY AS labels(name,n)),
@@ -95,6 +96,18 @@ func (h handler) history(w http.ResponseWriter, r *http.Request) {
 			}
 			for _, field := range fields {
 				before, after := states[0][field], states[1][field]
+				// A move between namesakes is still an assignment change.
+				if before != nil && after != nil && *before == *after && (field == "Assignee" || field == "Reporter") {
+					from, to := states[0][field+"ID"], states[1][field+"ID"]
+					if from != nil && to != nil && *from != *to {
+						n := 8
+						for (*from)[:n] == (*to)[:n] {
+							n++
+						}
+						oldName, newName := *before+" · "+(*from)[:n], *after+" · "+(*to)[:n]
+						before, after = &oldName, &newName
+					}
+				}
 				if valueOr(before, "") != valueOr(after, "") {
 					entry.Changes = append(entry.Changes, api.HistoryChange{Field: field, Before: before, After: after})
 				}

@@ -186,3 +186,26 @@ func TestDuplicateCopiesOnlyEditableFields(t *testing.T) {
 	expect(t, s.send(a, "PUT", path+"/body", "body", body), 404)
 	s.detail(t, copy)
 }
+
+func TestHistoryDistinguishesPeopleWithTheSameName(t *testing.T) {
+	s := setup(t)
+	b := s.project(t, "NS", s.admin, api.Workspace)
+	a := s.person(t, s.admin.workspace, "member")
+	other := s.person(t, s.admin.workspace, "member")
+	i := decode[api.Issue](t, s.request(s.admin, "/projects/NS/issues", "namesakes", api.CreateIssueInput{
+		Title: "Same names", ColumnId: b.Columns[0].Id, AssigneeId: &a.id, ReporterId: &a.id,
+	}), 201)
+	expect(t, s.send(s.admin, "PATCH", issuePath(i), "change", edit(
+		patch("assigneeId", a.id, other.id), patch("reporterId", a.id, other.id))), 200)
+	history := decode[api.HistoryPage](t, s.request(s.admin, issuePath(i)+"/history", "", nil), 200)
+	changes := history.Items[0].Changes
+	if len(changes) != 2 || changes[0].Field != "Assignee" || changes[1].Field != "Reporter" {
+		t.Fatalf("lost assignment between two members with identical names: %+v", changes)
+	}
+	for _, c := range changes {
+		if c.Before == nil || c.After == nil || *c.Before == *c.After ||
+			!strings.HasPrefix(*c.Before, "member · "+a.id[:8]) || !strings.HasPrefix(*c.After, "member · "+other.id[:8]) {
+			t.Fatalf("assignment is ambiguous: %+v", c)
+		}
+	}
+}
