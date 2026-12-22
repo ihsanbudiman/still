@@ -29,6 +29,7 @@
   let challenge = $state.raw<LoginChallenge>();
   let result = $state.raw<ChallengeResult>();
   let verified = $state(false);
+  let checkError = $state('');
   let active = $state(false);
   let verification = 0;
   let pending = $state(false);
@@ -40,6 +41,7 @@
     verification++;
     result = undefined;
     verified = false;
+    checkError = '';
     failures = 0;
     error = message;
   }
@@ -57,12 +59,13 @@
   }
   onDestroy(discard);
 
+  function expire() {
+    restart('Verification expired. Sign in again.');
+  }
+
   $effect(() => {
     if (!challenge) return;
-    const timer = setTimeout(
-      () => restart('Verification expired. Sign in again.'),
-      proofLifetime(challenge.expiresAt)
-    );
+    const timer = setTimeout(expire, proofLifetime(challenge.expiresAt));
     return () => clearTimeout(timer);
   });
 
@@ -72,43 +75,58 @@
     void verify();
   }
 
-  // The layout is still anonymous until the kit is acknowledged. Never install
-  // the login response: another tab can change the cookie even before it arrives.
+  // The layout stays anonymous through setup and kit acknowledgement. Another
+  // tab can change the cookie even before a challenge or login response arrives.
   async function verify(acknowledge = false) {
     if (acknowledge && !verified) return;
     const request = ++verification;
     verified = false;
-    if (!result || (result.recoveryCodes && !active) || signal.aborted) return;
-    error = '';
+    checkError = '';
+    const setup = challenge?.enrollment;
+    const privateView = !!(setup || result?.recoveryCodes);
+    // Don't race a pending challenge completion's Set-Cookie response.
+    if ((!result && !setup) || (setup && pending) || (privateView && !active) || signal.aborted)
+      return;
+    const stale = () =>
+      signal.aborted || request !== verification || (privateView && !inForeground());
     try {
       const current = await getMe(signal);
-      if (signal.aborted || request !== verification || (result.recoveryCodes && !inForeground()))
-        return;
-      if (!sameSession(result.me, result.me.sessionTag, current)) {
+      if (stale()) return;
+      if (result && !sameSession(result.me, result.me.sessionTag, current)) {
         restart('Your session changed. Sign in again.');
         void session.refresh();
-      } else if (!result.recoveryCodes || acknowledge) {
+      } else if (!result?.recoveryCodes || acknowledge) {
         restart();
         session.signedIn(current);
       } else {
         verified = true;
       }
     } catch (err) {
-      if (signal.aborted || request !== verification) return;
-      if (unauthorized(err)) restart('Your session ended. Sign in again.');
-      else error = 'Could not verify your session. Check your connection and try again.';
+      if (stale()) return;
+      if (!unauthorized(err)) {
+        checkError = 'Could not verify your session. Check your connection and try again.';
+      } else if (!setup) {
+        restart('Your session ended. Sign in again.');
+      } else if (!proofLifetime(setup.expiresAt)) {
+        expire();
+      } else {
+        // Only an anonymous browser may continue a pending enrollment.
+        verified = true;
+      }
     }
   }
 
   async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
-    if (pending || result) return;
+    const proof = challenge;
+    if (pending || result || (proof?.enrollment && (!verified || !inForeground()))) return;
+    if (proof && !proofLifetime(proof.expiresAt)) return expire();
     const fields = new FormData(event.currentTarget);
     clearSecrets(event.currentTarget);
     pending = true;
     error = '';
     try {
-      if (!challenge) {
+      if (!proof) {
         const result = await login(
           { email: String(fields.get('email')).trim(), password: String(fields.get('password')) },
           signal
@@ -117,7 +135,6 @@
         if ('challenge' in result) challenge = result;
         else completed({ me: result });
       } else {
-        const proof = challenge;
         const result = await completeChallenge(
           { challenge: proof.challenge, code: String(fields.get('code')).trim() },
           signal
@@ -126,8 +143,8 @@
         completed(result);
       }
     } catch (err) {
-      if (signal.aborted) return;
-      if (challenge && err instanceof ApiError && err.body.code === 'invalid_proof') {
+      if (signal.aborted || challenge !== proof) return;
+      if (proof && err instanceof ApiError && err.body.code === 'invalid_proof') {
         if (++failures >= 5) restart('Too many incorrect codes. Sign in again.');
         else error = 'Use a fresh code. If verification expired, start over.';
       } else {
@@ -135,6 +152,7 @@
       }
     } finally {
       pending = false;
+      if (challenge?.enrollment && !verified) void verify();
     }
   }
 </script>
@@ -148,14 +166,14 @@
 <main class="center-page">
   <div class="page-box">
     <span class="logo" aria-hidden="true"></span>
-    {#if result}
-      {#if verified && result.recoveryCodes}
+    {#if result || (challenge?.enrollment && !verified)}
+      {#if verified && result?.recoveryCodes}
         <h1 class="text-xl font-semibold tracking-tight">Two-step sign-in enabled</h1>
         <RecoveryCodes codes={result.recoveryCodes} saved={() => verify(true)} />
       {:else if !active}
         <p role="status">Return to this tab to continue.</p>
-      {:else if error}
-        <p role="alert" class="text-destructive">{error}</p>
+      {:else if checkError}
+        <p role="alert" class="text-destructive">{checkError}</p>
         <Button onclick={() => verify()}>Retry</Button>
       {:else}
         <p role="status">Verifying your session…</p>
@@ -217,14 +235,15 @@
           {/if}
         </Button>
       </form>
-      {#if challenge}
-        <Button variant="ghost" disabled={pending} onclick={() => restart()}>Start over</Button>
-      {:else}
+      {#if !challenge}
         <div class="flex flex-wrap justify-between gap-2 text-accent-foreground" inert={pending}>
           <a class="hover:underline" href="/reset">Forgot password?</a>
           <a class="hover:underline" href="/join">Join a workspace</a>
         </div>
       {/if}
+    {/if}
+    {#if challenge}
+      <Button variant="ghost" disabled={pending} onclick={() => restart()}>Start over</Button>
     {/if}
   </div>
 </main>

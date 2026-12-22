@@ -40,6 +40,37 @@ test('mandatory two-step sign-in revokes old sessions and only grants access aft
     await guest.bringToFront();
     await signIn(guest, member);
     await expect(heading(guest, 'Set up two-step sign-in')).toBeVisible();
+    const setupKey = guest.locator('code[aria-label="Setup key"]');
+    await expect(setupKey).toBeVisible();
+    const pendingKey = await setupKey.innerText();
+    await guest.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await expect.poll(() => setupKey.count()).toBe(0);
+    await expect(guest.getByRole('img', { name: /Scan with your authenticator/ })).toHaveCount(0);
+    await guest.route('**/api/v1/me', (route) =>
+      route.fulfill({ status: 503, json: { code: 'unavailable', message: 'Offline' } })
+    );
+    await refocus(guest);
+    await expect(guest.getByRole('alert')).toContainText('Could not verify');
+    await expect.poll(() => setupKey.count()).toBe(0);
+    await expect(button(guest, 'Verify')).toHaveCount(0);
+    await guest.unroute('**/api/v1/me');
+    await button(guest, 'Retry').click();
+    await expect(setupKey).toBeVisible();
+    expect((await setupKey.innerText()) === pendingKey).toBe(true);
+
+    const sibling = await guest.context().newPage();
+    await signIn(sibling, { ...testCredentials('admin'), name: 'Admin' });
+    await field(sibling, 'Authenticator or recovery code').fill(adminCodes[1]);
+    await button(sibling, 'Verify').click();
+    await expect(heading(sibling, 'Account security')).toBeVisible();
+    await refocus(guest);
+    await expect(heading(guest, 'Account security')).toBeVisible();
+    await expect.poll(() => setupKey.count()).toBe(0);
+    await expect(guest.getByRole('img', { name: /Scan with your authenticator/ })).toHaveCount(0);
+    expect((await read<Me>(guest.request, '/me')).role).toBe('admin');
+    await authPost(sibling.request, 'logout', undefined, 204);
+    await sibling.close();
+    await signIn(guest, member);
     await enterCode(guest);
     expect((await guest.request.get('/api/v1/projects')).status()).toBe(401);
     await button(guest, 'Verify').click();
