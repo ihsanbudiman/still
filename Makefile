@@ -1,5 +1,8 @@
 .PHONY: up down logs generate check test e2e
 
+# Only the isolated integration runner can supply a database for tests.
+unexport STILL_TEST_DATABASE_URL
+
 up down logs:
 	@sh ops/local.sh $@
 
@@ -13,7 +16,7 @@ check:
 	cd web && npm run format:check && npm run check && npm run build && test -s build/200.html
 
 test:
-	cd server && unset STILL_TEST_DATABASE_URL && go test ./...
+	cd server && go test ./...
 	cd web && npm test
 
 e2e:
