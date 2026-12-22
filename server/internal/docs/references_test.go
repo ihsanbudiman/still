@@ -63,7 +63,15 @@ func TestVersionImagesAndLiveIssueLinks(t *testing.T) {
 	if len(get(d.Id).Issues) != 0 {
 		t.Fatal("deleted issue leaked into document links")
 	}
+	loose := s.id(t, `INSERT INTO attachments(workspace_id,project_id,doc_id,name,media_type,size,image,digest,object_key,state,cleanup_at,author_id)
+		VALUES ($1,$2,$3,'loose.txt','text/plain',1,false,repeat('y',32)::bytea,'loose','ready',NULL,$4) RETURNING id`, s.workspace, s.project, d.Id, s.editor)
 	expect(t, s.send(s.editor, "DELETE", path, "delete", api.ExpectedVersion{ExpectedVersion: 4}), 200)
+	if state := s.id(t, `SELECT state FROM attachments WHERE id=$1 AND cleanup_at IS NOT NULL`, loose); state != "deleting" {
+		t.Fatalf("unreferenced file state = %s", state)
+	}
+	if state := s.id(t, `SELECT state FROM attachments WHERE id=$1 AND cleanup_at IS NULL`, image); state != "ready" {
+		t.Fatalf("referenced file state = %s", state)
+	}
 	expect(t, duplicate(), 404)
 	// A duplicate keeps its own file binding after the source is deleted;
 	// retained invisible chips are inert and do not become live links again.

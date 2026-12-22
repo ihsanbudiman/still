@@ -48,13 +48,14 @@ export async function request<T>(route: keyof paths, options: RequestOptions = {
     return encodeURIComponent(String(part));
   });
   const headers: Record<string, string> = { Accept: 'application/json' };
-  if (data !== undefined) headers['Content-Type'] = 'application/json';
+  if (data !== undefined && !(data instanceof FormData))
+    headers['Content-Type'] = 'application/json';
   if (retryKey !== undefined) headers['Idempotency-Key'] = retryKey;
   const response = await fetcher(query?.size ? endpoint + '?' + query : endpoint, {
     method,
     headers,
     signal,
-    body: data === undefined ? undefined : JSON.stringify(data),
+    body: data instanceof FormData ? data : data === undefined ? undefined : JSON.stringify(data),
     credentials: 'same-origin',
     redirect: 'error',
     cache: 'no-store'
@@ -959,4 +960,8 @@ export function readAll(input: InboxReadAll, retryKey: string, signal?: AbortSig
     retryKey,
     signal
   });
+}
+
+export function getDocSummary(id: string, signal?: AbortSignal) {
+  return request<DocSummary>('/api/v1/docs/{id}/summary', { path: { id }, signal });
 }

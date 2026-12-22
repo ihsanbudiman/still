@@ -173,6 +173,10 @@ func TestTreeSearchDeletionAndRetryAccess(t *testing.T) {
 	mid := s.create(t, "B", &root.Id, richtext.Plain("Needle 100%"))
 	leaf := s.create(t, "C", &mid.Id, body)
 	path := "/docs/" + mid.Id
+	if summary := decode[api.DocSummary](t, s.get(path+"/summary"), 200); !reflect.DeepEqual(summary, mid) {
+		t.Fatal("deep link did not resolve the current page in its project")
+	}
+	expect(t, s.get(path+"/summary?q=filter"), 400)
 	for _, q := range []string{"needle", "%25"} {
 		page := decode[api.DocPage](t, s.get(list+"?q="+q), 200)
 		if page.Total != 1 || len(page.Items) != 1 || page.Items[0].Id != mid.Id {
@@ -200,7 +204,7 @@ func TestTreeSearchDeletionAndRetryAccess(t *testing.T) {
 	expect(t, remove("delete", 1), 200)
 	expect(t, remove("again", 1), 404)
 	expect(t, move(mid.Id, "back", nil, &root.Id), 404)
-	for _, suffix := range []string{"", "/version?version=1", "/versions", "/comments"} {
+	for _, suffix := range []string{"", "/summary", "/version?version=1", "/versions", "/comments"} {
 		expect(t, s.get(path+suffix), 404)
 	}
 	after := decode[api.DocDetail](t, s.get("/docs/"+leaf.Id), 200)
@@ -215,6 +219,7 @@ func TestTreeSearchDeletionAndRetryAccess(t *testing.T) {
 	expect(t, remove("delete", 1), 404)
 	expect(t, s.get(list), 404)
 	expect(t, s.get("/docs/"+leaf.Id), 404)
+	expect(t, s.get("/docs/"+leaf.Id+"/summary"), 404)
 	expect(t, s.send(s.editor, "POST", list, "A", api.CreateDocInput{Title: "A", Body: body}), 404)
 }
 

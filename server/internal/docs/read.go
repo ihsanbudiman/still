@@ -25,6 +25,7 @@ func Register(mux *http.ServeMux, pool *pgxpool.Pool) {
 	mux.HandleFunc("GET /api/v1/projects/{key}/docs", auth.Require(pool, h.list))
 	mux.HandleFunc("POST /api/v1/projects/{key}/docs", auth.Require(pool, h.create))
 	mux.HandleFunc("GET /api/v1/docs/{id}", auth.Require(pool, h.get))
+	mux.HandleFunc("GET /api/v1/docs/{id}/summary", auth.Require(pool, h.summary))
 	mux.HandleFunc("PUT /api/v1/docs/{id}", auth.Require(pool, h.save))
 	mux.HandleFunc("PATCH /api/v1/docs/{id}/parent", auth.Require(pool, h.move))
 	mux.HandleFunc("POST /api/v1/docs/{id}/duplicate", auth.Require(pool, h.duplicate))
@@ -135,6 +136,15 @@ func (h handler) list(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Items, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (api.DocSummary, error) { return scanPage(row) })
 		return out, err
+	})
+}
+
+func (h handler) summary(w http.ResponseWriter, r *http.Request) {
+	h.read(w, r, func(_ context.Context, _ *change.Tx, d api.DocSummary) (any, error) {
+		if r.URL.RawQuery != "" {
+			return nil, change.Invalid("This page summary does not accept filters.")
+		}
+		return d, nil
 	})
 }
 

@@ -1432,6 +1432,19 @@ paths:
             '*/*':
               schema: { type: string, format: binary }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/docs/{id}/summary:
+    get:
+      operationId: getDocSummary
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocSummary' }
+        default: { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     session:
