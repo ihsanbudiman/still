@@ -1,0 +1,108 @@
+import { useQueryClient } from '@tanstack/svelte-query';
+import { onDestroy } from 'svelte';
+import { ApiError } from '$lib/api/client';
+import { failure, newRetryKey, retryable } from '$lib/state/requests';
+import { useSession } from '$lib/state/session';
+
+type Options = {
+  success?: () => void;
+  identity?: boolean;
+  resetForm?: boolean;
+};
+
+const stale = new Set([
+  'version_conflict',
+  'revision_conflict',
+  'lead_access',
+  'required_access',
+  'request_changed',
+  'handoff_conflict',
+  'account_exists'
+]);
+
+// One operation per mounted settings page. Keep an ambiguous write and its
+// key together, outside the mutation cache; never rebase a retry on a new read.
+export class Changes {
+  private session = useSession();
+  private client = useQueryClient();
+  private scope = [...this.session.scope];
+  private disposed = false;
+  pending = $state(false);
+  retry = $state.raw<(() => Promise<void>) | undefined>();
+  locked = $derived(this.pending || !!this.retry);
+  error = $state('');
+  notice = $state('');
+  conflict = $state('');
+  resetting = $state(false);
+  generation = $state(0);
+
+  constructor() {
+    onDestroy(() => {
+      this.disposed = true;
+      this.clear();
+    });
+  }
+
+  clear() {
+    this.retry = undefined;
+    this.error = '';
+    this.notice = '';
+    this.conflict = '';
+  }
+
+  async refresh() {
+    await this.client.invalidateQueries({ queryKey: this.scope });
+  }
+
+  async reload() {
+    this.clear();
+    this.resetting = true;
+    await this.client.resetQueries({ queryKey: [...this.scope, 'admin'] });
+    this.generation++;
+    this.resetting = false;
+  }
+
+  async save(send: (key: string) => Promise<unknown>, notice: string, options: Options = {}) {
+    if (this.locked || this.disposed) return;
+    const key = newRetryKey();
+    const attempt = async () => {
+      if (this.pending || this.disposed) return;
+      this.clear();
+      this.pending = true;
+      try {
+        await send(key);
+      } catch (error) {
+        if (this.disposed) return;
+        if (retryable(error)) {
+          this.retry = attempt;
+          this.error = 'Could not confirm the change. Retry to safely check or complete it.';
+        } else if (error instanceof ApiError && error.status === 401) {
+          this.resetting = true;
+          await this.session.refresh();
+          if (!this.disposed) await this.reload();
+        } else if (
+          error instanceof ApiError &&
+          ([403, 404, 410].includes(error.status) || stale.has(error.body.code))
+        ) {
+          await this.reload();
+          this.conflict = failure(error) + ' Review the latest settings before trying again.';
+        } else {
+          this.error = failure(error);
+        }
+        this.pending = false;
+        return;
+      }
+      if (!this.disposed) {
+        options.success?.();
+        this.notice = notice;
+      }
+      // Receipts may predate subsequent changes. Always read the current
+      // state instead of publishing the mutation response into a query.
+      if (options.identity && !this.disposed) await this.session.refresh();
+      else await this.refresh();
+      if (options.resetForm) this.generation++;
+      this.pending = false;
+    };
+    await attempt();
+  }
+}
