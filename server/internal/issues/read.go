@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"still/internal/api"
@@ -20,11 +20,25 @@ type handler struct{ pool *pgxpool.Pool }
 
 func Register(mux *http.ServeMux, pool *pgxpool.Pool) {
 	h := handler{pool}
+	h.registerDiscovery(mux)
 	mux.HandleFunc("GET /api/v1/boards/{id}/cards", auth.Require(pool, h.board))
 	mux.HandleFunc("GET /api/v1/projects/{key}/issues", auth.Require(pool, h.read))
 	mux.HandleFunc("GET /api/v1/projects/{key}/issues/{number}", auth.Require(pool, h.read))
 	mux.HandleFunc("POST /api/v1/projects/{key}/issues", auth.Require(pool, h.create))
 	mux.HandleFunc("POST /api/v1/issues/{id}/move", auth.Require(pool, h.move))
+	mux.HandleFunc("PATCH /api/v1/issues/{id}", auth.Require(pool, h.edit))
+	mux.HandleFunc("PUT /api/v1/issues/{id}/body", auth.Require(pool, h.body))
+	mux.HandleFunc("POST /api/v1/issues/{id}/duplicate", auth.Require(pool, h.duplicate))
+	mux.HandleFunc("DELETE /api/v1/issues/{id}", auth.Require(pool, h.remove))
+	mux.HandleFunc("POST /api/v1/delete-batches/{id}/restore", auth.Require(pool, h.restore))
+	mux.HandleFunc("POST /api/v1/projects/{key}/issues/bulk", auth.Require(pool, h.bulk))
+	mux.HandleFunc("POST /api/v1/projects/{key}/labels", auth.Require(pool, h.label))
+	mux.HandleFunc("POST /api/v1/projects/{key}/releases", auth.Require(pool, h.release))
+	mux.HandleFunc("GET /api/v1/issues/{id}/history", auth.Require(pool, h.history))
+	mux.HandleFunc("GET /api/v1/issues/{id}/comments", auth.Require(pool, h.comments))
+	mux.HandleFunc("POST /api/v1/issues/{id}/comments", auth.Require(pool, h.addComment))
+	mux.HandleFunc("PATCH /api/v1/comments/{id}", auth.Require(pool, h.editComment))
+	mux.HandleFunc("DELETE /api/v1/comments/{id}", auth.Require(pool, h.removeComment))
 }
 
 func (h handler) read(w http.ResponseWriter, r *http.Request) {
@@ -40,45 +54,128 @@ func (h handler) read(w http.ResponseWriter, r *http.Request) {
 			}
 			return single(ctx, tx, id, n)
 		}
-		return list(ctx, tx, id, 0)
+		return projectIssues(ctx, tx, id, issueSelection{})
 	})
 }
 
-func single(ctx context.Context, tx *change.Tx, id string, number int64) (api.Issue, error) {
-	rows, err := list(ctx, tx, id, number)
+type issueSelection struct {
+	number int64 // only detail reads include the document
+	ids    []string
+	board  bool
+}
+
+func summaries(ctx context.Context, tx *change.Tx, projectID string, ids []string) ([]api.Issue, error) {
+	if len(ids) == 0 {
+		return []api.Issue{}, nil
+	}
+	return projectIssues(ctx, tx, projectID, issueSelection{ids: ids})
+}
+
+func single(ctx context.Context, tx *change.Tx, projectID string, number int64) (api.Issue, error) {
+	list, err := projectIssues(ctx, tx, projectID, issueSelection{number: number})
 	if err != nil {
 		return api.Issue{}, err
 	}
-	if len(rows) == 0 {
+	if len(list) == 0 {
 		return api.Issue{}, change.NotFound
 	}
-	return rows[0], nil
+	i := list[0]
+	// Depth is limited to two edges. Fetch all direct references and the
+	// extra count for each branch in one query, even for a large epic.
+	rows, err := tx.DB().Query(ctx, `SELECT c.id,p.key||'-'||c.number,c.title,c.type,c.column_id,
+		coalesce(a.id::text,''),coalesce(a.name,''),
+		(SELECT count(*) FROM issues g WHERE g.project_id=c.project_id AND g.parent_id=c.id AND g.deleted_at IS NULL)
+		FROM issues c JOIN projects p ON p.id=c.project_id LEFT JOIN users a ON a.id=c.assignee_id
+		WHERE c.project_id=$1 AND c.parent_id=$2 AND c.deleted_at IS NULL ORDER BY c.rank`, projectID, i.Id)
+	if err != nil {
+		return api.Issue{}, err
+	}
+	descendants := i.ChildCount
+	children, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (api.IssueRef, error) {
+		var ref api.IssueRef
+		var a api.Person
+		var count int
+		err := row.Scan(&ref.Id, &ref.Key, &ref.Title, &ref.Type, &ref.ColumnId, &a.Id, &a.Name, &count)
+		if a.Id != "" {
+			ref.Assignee = &a
+		}
+		descendants += count
+		return ref, err
+	})
+	i.Children, i.DescendantCount = &children, &descendants
+	return i, err
 }
 
-func list(ctx context.Context, tx *change.Tx, projectID string, number int64) ([]api.Issue, error) {
-	rows, err := tx.Q.ListIssues(ctx, store.ListIssuesParams{
-		ProjectID: projectID, Number: pgtype.Int8{Int64: number, Valid: number != 0},
-	})
+func projectIssues(ctx context.Context, tx *change.Tx, projectID string, selection issueSelection) ([]api.Issue, error) {
+	args := pgx.NamedArgs{"project": projectID}
+	where, body := "", "NULL::jsonb"
+	switch {
+	case selection.number != 0:
+		where, body = " AND i.number=@number", "i.body"
+		args["number"] = selection.number
+	case selection.board:
+		where = " AND i.type IN ('story','task','bug')"
+	case selection.ids != nil:
+		where = " AND i.id=ANY(@ids::text[]::uuid[])"
+		args["ids"] = selection.ids
+	}
+	// Select IDs once. Group labels and child progress over that set rather
+	// than running a pair of correlated aggregates for every card on a board.
+	rows, err := tx.DB().Query(ctx, `WITH selected AS MATERIALIZED (
+			SELECT i.id FROM issues i WHERE i.project_id=@project AND i.deleted_at IS NULL`+where+`
+		), tags AS (
+			SELECT il.issue_id, jsonb_agg(jsonb_build_object('id',l.id,'name',l.name,'color',l.color)
+			 ORDER BY lower(l.name),l.id) AS items
+			FROM selected s JOIN issue_labels il ON il.project_id=@project AND il.issue_id=s.id
+			JOIN labels l ON l.project_id=il.project_id AND l.id=il.label_id
+			GROUP BY il.issue_id
+		), children AS (
+			SELECT c.parent_id, count(*) AS total, count(*) FILTER (WHERE col.category='done') AS done
+			FROM selected s JOIN issues c ON c.project_id=@project AND c.parent_id=s.id AND c.deleted_at IS NULL
+			JOIN columns col ON col.project_id=c.project_id AND col.id=c.column_id
+			GROUP BY c.parent_id
+		)
+		SELECT i.id,p.key||'-'||i.number,i.number,i.title,i.description,i.type,i.priority,
+			i.column_id,i.position_version,i.done_at,i.created_at,i.updated_at,i.body_version,i.flagged,
+			to_char(i.start_date,'YYYY-MM-DD'),to_char(i.due_date,'YYYY-MM-DD'),i.points,
+			r.id,r.name,coalesce(a.id::text,''),coalesce(a.name,''),coalesce(rel.id::text,''),coalesce(rel.name,''),
+			CASE WHEN par.id IS NOT NULL THEN jsonb_build_object(
+				'id',par.id,'key',p.key||'-'||par.number,'title',par.title,'type',par.type,'columnId',par.column_id,
+				'assignee',CASE WHEN pa.id IS NOT NULL THEN jsonb_build_object('id',pa.id,'name',pa.name) END) END,
+			coalesce(tags.items,'[]'::jsonb),coalesce(children.total,0),coalesce(children.done,0),`+body+`
+		FROM selected s JOIN issues i ON i.project_id=@project AND i.id=s.id
+		JOIN projects p ON p.id=i.project_id
+		LEFT JOIN tags ON tags.issue_id=i.id
+		LEFT JOIN children ON children.parent_id=i.id
+		JOIN users r ON r.id=i.reporter_id LEFT JOIN users a ON a.id=i.assignee_id
+		LEFT JOIN releases rel ON rel.project_id=i.project_id AND rel.id=i.release_id
+		LEFT JOIN issues par ON par.project_id=i.project_id AND par.id=i.parent_id AND par.deleted_at IS NULL
+		LEFT JOIN users pa ON pa.id=par.assignee_id
+		ORDER BY i.rank`, args)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]api.Issue, len(rows))
-	for j, row := range rows {
-		i := row.Issue
-		out[j] = api.Issue{
-			Id: i.ID, Key: row.ProjectKey + "-" + strconv.FormatInt(i.Number, 10), Number: i.Number,
-			Title: i.Title, Description: i.Description, Type: api.IssueType(i.Type),
-			Priority: api.Priority(i.Priority), ColumnId: i.ColumnID, PositionVersion: i.PositionVersion,
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (api.Issue, error) {
+		var i api.Issue
+		var a api.Person
+		var rel api.Release
+		err := row.Scan(&i.Id, &i.Key, &i.Number, &i.Title, &i.Description, &i.Type, &i.Priority, &i.ColumnId,
+			&i.PositionVersion, &i.DoneAt, &i.CreatedAt, &i.UpdatedAt, &i.BodyVersion, &i.Flagged,
+			&i.StartDate, &i.DueDate, &i.Points, &i.Reporter.Id, &i.Reporter.Name, &a.Id, &a.Name, &rel.Id, &rel.Name,
+			&i.Parent, &i.Labels, &i.ChildCount, &i.ChildDone, &i.Body)
+		if a.Id != "" {
+			i.Assignee = &a
 		}
-		if i.AssigneeID != nil {
-			out[j].Assignee = &api.Person{Id: *i.AssigneeID, Name: row.AssigneeName}
+		if rel.Id != "" {
+			i.Release = &rel
 		}
-		if i.DoneAt.Valid {
-			at := i.DoneAt.Time.UTC()
-			out[j].DoneAt = &at
+		i.CreatedAt, i.UpdatedAt = i.CreatedAt.UTC(), i.UpdatedAt.UTC()
+		if i.DoneAt != nil {
+			at := i.DoneAt.UTC()
+			i.DoneAt = &at
 		}
-	}
-	return out, nil
+		return i, err
+	})
 }
 
 func (h handler) board(w http.ResponseWriter, r *http.Request) {
@@ -95,7 +192,7 @@ func (h handler) board(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		cards, err := list(ctx, tx, project.Id, 0)
+		cards, err := projectIssues(ctx, tx, project.Id, issueSelection{board: true})
 		if err != nil {
 			return nil, err
 		}

@@ -5,97 +5,208 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
-	"unicode/utf8"
 
 	"still/internal/api"
 	"still/internal/change"
 	"still/internal/projects"
+	"still/internal/richtext"
 	"still/internal/store"
 )
 
-// A retry may arrive long after a successful write. Never return a stored
-// card that has since disappeared from this project.
+func resolveIssue(id string) func(context.Context, *change.Tx) (string, error) {
+	return func(ctx context.Context, tx *change.Tx) (string, error) {
+		if !change.ValidID(id) {
+			return "", change.NotFound
+		}
+		return tx.Q.IssueProject(ctx, store.IssueProjectParams{WorkspaceID: tx.Actor.WorkspaceID, ID: id})
+	}
+}
+
+func live(ctx context.Context, tx *change.Tx, id string) (store.Issue, error) {
+	return tx.Q.LiveIssue(ctx, store.LiveIssueParams{ProjectID: tx.ProjectID, ID: id})
+}
+
+func requireLive(ctx context.Context, tx *change.Tx, ids []string) error {
+	var count int
+	err := tx.DB().QueryRow(ctx, `SELECT count(*) FROM issues WHERE project_id=$1 AND id=ANY($2::text[]::uuid[]) AND deleted_at IS NULL`, tx.ProjectID, ids).Scan(&count)
+	if err == nil && count != len(ids) {
+		return change.NotFound
+	}
+	return err
+}
+
+// A saved detail can contain other issues. Don't replay their titles after
+// deletion, even when the original issue has since been reparented.
 func checkReplay(ctx context.Context, tx *change.Tx, body json.RawMessage) error {
-	var issue api.Issue
-	if err := json.Unmarshal(body, &issue); err != nil {
+	var i api.Issue
+	if err := json.Unmarshal(body, &i); err != nil {
 		return err
 	}
-	_, err := tx.Q.LiveIssue(ctx, store.LiveIssueParams{ProjectID: tx.ProjectID, ID: issue.Id})
-	return err
+	ids := []string{i.Id}
+	if i.Parent != nil {
+		ids = append(ids, i.Parent.Id)
+	}
+	for _, c := range valueOr(i.Children, nil) {
+		ids = append(ids, c.Id)
+	}
+	return requireLive(ctx, tx, ids)
 }
 
 func (h handler) create(w http.ResponseWriter, r *http.Request) {
 	var input api.CreateIssueInput
 	change.Write(w, r, h.pool, change.Mutation{
-		Input: &input, Status: http.StatusCreated, Permission: "issue.write",
-		Nullable:    []string{"assigneeId"},
-		Resolve:     projects.ResolveByKey(r.PathValue("key")),
-		CheckReplay: checkReplay,
+		Input: &input, Status: http.StatusCreated, Permission: "issue.write", CheckReplay: checkReplay,
+		Nullable: []string{"assigneeId", "parentId", "releaseId", "startDate", "dueDate", "points"},
+		Resolve:  projects.ResolveByKey(r.PathValue("key")),
+		Apply:    func(ctx context.Context, tx *change.Tx) (any, error) { return create(ctx, tx, input) },
+	})
+}
+
+func document(body api.RichText) ([]byte, string, error) {
+	text, err := richtext.Validate(body, 20000)
+	if err != nil {
+		return nil, "", change.Invalid("This " + err.Error() + ".")
+	}
+	data, err := json.Marshal(body)
+	return data, text, err
+}
+
+func create(ctx context.Context, tx *change.Tx, in api.CreateIssueInput) (any, error) {
+	i := store.Issue{
+		Title: strings.TrimSpace(in.Title), Type: string(valueOr(in.Type, api.Task)), Priority: string(valueOr(in.Priority, api.Medium)),
+		ColumnID: in.ColumnId, AssigneeID: in.AssigneeId, ReporterID: valueOr(in.ReporterId, tx.Actor.UserID),
+		ParentID: in.ParentId, ReleaseID: in.ReleaseId, Flagged: valueOr(in.Flagged, false),
+	}
+	var err error
+	if i.StartDate, err = date(in.StartDate); err != nil {
+		return nil, err
+	}
+	if i.DueDate, err = date(in.DueDate); err != nil {
+		return nil, err
+	}
+	if i.Points, err = points(in.Points); err != nil {
+		return nil, err
+	}
+	if in.Body != nil && in.Description != nil {
+		return nil, change.Invalid("Provide either a description or a rich document, not both.")
+	}
+	body := in.Body
+	if body == nil {
+		plain := richtext.Plain(valueOr(in.Description, ""))
+		body = &plain
+	}
+	i.Body, i.Description, err = document(*body)
+	if err != nil {
+		return nil, err
+	}
+	return insert(ctx, tx, i, valueOr(in.LabelIds, nil), "create")
+}
+
+func (h handler) duplicate(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	change.Write(w, r, h.pool, change.Mutation{
+		Input: &struct{}{}, Status: http.StatusCreated, Permission: "issue.write", Resolve: resolveIssue(id),
+		CheckReplay: func(ctx context.Context, tx *change.Tx, data json.RawMessage) error {
+			if err := requireLive(ctx, tx, []string{id}); err != nil {
+				return err
+			}
+			return checkReplay(ctx, tx, data)
+		},
 		Apply: func(ctx context.Context, tx *change.Tx) (any, error) {
-			return create(ctx, tx, input)
+			i, err := live(ctx, tx, id)
+			if err != nil {
+				return nil, err
+			}
+			var ids []string
+			err = tx.DB().QueryRow(ctx, `SELECT ARRAY(SELECT label_id::text FROM issue_labels WHERE project_id=$1 AND issue_id=$2)`, tx.ProjectID, i.ID).Scan(&ids)
+			if err != nil {
+				return nil, err
+			}
+			const suffix = " (copy)"
+			title := []rune(i.Title)
+			i.Title = strings.TrimSpace(string(title[:min(len(title), 255-len(suffix))])) + suffix
+			i.ReporterID = tx.Actor.UserID
+			return insert(ctx, tx, i, ids, "duplicate")
 		},
 	})
 }
 
-func create(ctx context.Context, tx *change.Tx, in api.CreateIssueInput) (any, error) {
-	title := strings.TrimSpace(in.Title)
-	if title == "" || utf8.RuneCountInString(title) > 255 || strings.ContainsRune(title, 0) {
-		return nil, change.Invalid("Enter an issue title of 1–255 characters.")
+func insert(ctx context.Context, tx *change.Tx, i store.Issue, labels []string, action string) (any, error) {
+	refs := newReferences()
+	if err := refs.validateIssue(i, nil); err != nil {
+		return nil, err
 	}
-	var description string
-	if in.Description != nil {
-		description = *in.Description
+	if err := refs.check(ctx, tx); err != nil {
+		return nil, err
 	}
-	if utf8.RuneCountInString(description) > 20000 || strings.ContainsRune(description, 0) {
-		return nil, change.Invalid("Enter a description of at most 20,000 characters.")
-	}
-	kind, priority := api.Task, api.Medium
-	if in.Type != nil {
-		kind = *in.Type
-	}
-	if in.Priority != nil {
-		priority = *in.Priority
-	}
-	if !kind.Valid() || !priority.Valid() {
-		return nil, change.Invalid("Choose a valid issue type and priority.")
-	}
-	done, err := destination(ctx, tx, in.ColumnId)
+	done, err := destination(ctx, tx, i.ColumnID)
 	if err != nil {
 		return nil, err
 	}
-	if in.AssigneeId != nil {
-		if !change.ValidID(*in.AssigneeId) {
-			return nil, change.Invalid("Choose a valid assignee.")
-		}
-		eligible, err := tx.Q.ProjectPeople(ctx, store.ProjectPeopleParams{ProjectID: tx.ProjectID, UserID: in.AssigneeId})
-		if err != nil {
-			return nil, err
-		}
-		if len(eligible) == 0 {
-			return nil, change.NotFound
-		}
-	}
-
 	number, err := tx.Q.AllocateNumber(ctx, tx.ProjectID)
 	if err != nil {
 		return nil, err
 	}
-	rank, err := position(ctx, tx, nil)
+	rank, err := position(ctx, tx, nil, 1)
 	if err != nil {
 		return nil, err
 	}
-	issue, err := tx.Q.InsertIssue(ctx, store.InsertIssueParams{
-		WorkspaceID: tx.Actor.WorkspaceID, ProjectID: tx.ProjectID, Number: number, Title: title,
-		Description: description, Type: string(kind), Priority: string(priority), ColumnID: in.ColumnId,
-		AssigneeID: in.AssigneeId, ReporterID: tx.Actor.UserID, Rank: rank, Done: done,
+	saved, err := tx.Q.InsertIssue(ctx, store.InsertIssueParams{
+		WorkspaceID: tx.Actor.WorkspaceID, ProjectID: tx.ProjectID, Number: number, Rank: rank, Done: done,
+		Title: i.Title, Description: i.Description, Body: i.Body, Type: i.Type, Priority: i.Priority, ColumnID: i.ColumnID,
+		AssigneeID: i.AssigneeID, ReporterID: i.ReporterID, ParentID: i.ParentID, ReleaseID: i.ReleaseID,
+		Points: i.Points, StartDate: i.StartDate, DueDate: i.DueDate, Flagged: i.Flagged,
 	})
 	if err != nil {
 		return nil, err
 	}
-	if err := tx.Record(ctx, "api", "create", nil, issue); err != nil {
+	if saved.ParentID != nil {
+		if err := checkTree(ctx, tx, []string{saved.ID}); err != nil {
+			return nil, err
+		}
+	}
+	events := []change.Transition{{After: saved}}
+	if len(labels) > 0 {
+		if err := updateLabels(ctx, tx, events, []labelEdit{{Issue: saved.ID, Add: labels}}); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Record(ctx, "api", action, events...); err != nil {
 		return nil, err
 	}
-	return single(ctx, tx, tx.ProjectID, issue.Number)
+	return single(ctx, tx, tx.ProjectID, number)
+}
+
+func (h handler) body(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var input api.SaveBodyInput
+	change.Write(w, r, h.pool, change.Mutation{
+		Input: &input, Status: http.StatusOK, Permission: "issue.write", Resolve: resolveIssue(id), CheckReplay: checkReplay,
+		Apply: func(ctx context.Context, tx *change.Tx) (any, error) {
+			before, err := live(ctx, tx, id)
+			if err != nil {
+				return nil, err
+			}
+			if input.ExpectedBodyVersion < 1 {
+				return nil, change.Invalid("Provide the current description version.")
+			}
+			body, text, err := document(input.Body)
+			if err != nil {
+				return nil, err
+			}
+			if before.BodyVersion != input.ExpectedBodyVersion {
+				return nil, change.Conflict("stale_body", "The description changed. Refresh the issue and try again.")
+			}
+			after, err := tx.Q.UpdateBody(ctx, store.UpdateBodyParams{ProjectID: tx.ProjectID, ID: id, Description: text, Body: body})
+			if err != nil {
+				return nil, err
+			}
+			if err := tx.Record(ctx, "api", "body", change.Transition{Before: &before, After: after}); err != nil {
+				return nil, err
+			}
+			return single(ctx, tx, tx.ProjectID, after.Number)
+		},
+	})
 }
 
 func destination(ctx context.Context, tx *change.Tx, id string) (bool, error) {
@@ -110,17 +221,8 @@ func (h handler) move(w http.ResponseWriter, r *http.Request) {
 	var input api.MoveIssueInput
 	id := r.PathValue("id")
 	change.Write(w, r, h.pool, change.Mutation{
-		Input: &input, Status: http.StatusOK, Permission: "issue.write",
-		CheckReplay: checkReplay,
-		Resolve: func(ctx context.Context, tx *change.Tx) (string, error) {
-			if !change.ValidID(id) {
-				return "", change.NotFound
-			}
-			return tx.Q.IssueProject(ctx, store.IssueProjectParams{WorkspaceID: tx.Actor.WorkspaceID, ID: id})
-		},
-		Apply: func(ctx context.Context, tx *change.Tx) (any, error) {
-			return move(ctx, tx, id, input)
-		},
+		Input: &input, Status: http.StatusOK, Permission: "issue.write", CheckReplay: checkReplay, Resolve: resolveIssue(id),
+		Apply: func(ctx context.Context, tx *change.Tx) (any, error) { return move(ctx, tx, id, input) },
 	})
 }
 
@@ -129,11 +231,7 @@ func move(ctx context.Context, tx *change.Tx, id string, in api.MoveIssueInput) 
 		(in.BeforeId != nil && (!change.ValidID(*in.BeforeId) || *in.BeforePositionVersion < 1)) {
 		return nil, change.Invalid("Provide the current card version and, if placing before a card, its ID and version.")
 	}
-	before, err := tx.Q.LiveIssue(ctx, store.LiveIssueParams{ProjectID: tx.ProjectID, ID: id})
-	if err != nil {
-		return nil, err
-	}
-	done, err := destination(ctx, tx, in.ColumnId)
+	before, err := live(ctx, tx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -147,20 +245,16 @@ func move(ctx context.Context, tx *change.Tx, id string, in api.MoveIssueInput) 
 			return nil, err
 		}
 	}
-	rank, err := position(ctx, tx, anchor)
-	if err != nil {
+	draft := before
+	draft.ColumnID = in.ColumnId
+	events := []change.Transition{{Before: &before, After: draft}}
+	if err := save(ctx, tx, events, true, anchor); err != nil {
 		return nil, err
 	}
-	after, err := tx.Q.MoveIssue(ctx, store.MoveIssueParams{
-		ProjectID: tx.ProjectID, ID: id, ColumnID: in.ColumnId, Rank: rank, Done: done,
-	})
-	if err != nil {
+	if err := tx.Record(ctx, "api", "move", events...); err != nil {
 		return nil, err
 	}
-	if err := tx.Record(ctx, "api", "move", &before, after); err != nil {
-		return nil, err
-	}
-	return single(ctx, tx, tx.ProjectID, after.Number)
+	return single(ctx, tx, tx.ProjectID, events[0].After.Number)
 }
 
 func checkAnchor(ctx context.Context, tx *change.Tx, movingID string, in api.MoveIssueInput) (*store.Issue, error) {
@@ -173,4 +267,63 @@ func checkAnchor(ctx context.Context, tx *change.Tx, movingID string, in api.Mov
 		return nil, stale
 	}
 	return &a, nil
+}
+
+// Scalar status changes and drag/drop must agree about order, version and
+// completion. Non-positional edits leave all three untouched.
+func save(ctx context.Context, tx *change.Tx, events []change.Transition, explicitMove bool, anchor *store.Issue) error {
+	params := make([]store.UpdateIssueParams, len(events))
+	moves := 0
+	for j, event := range events {
+		i := event.After
+		moving := explicitMove || !strings.EqualFold(event.Before.ColumnID, i.ColumnID)
+		if moving {
+			moves++
+		}
+		params[j] = store.UpdateIssueParams{
+			ProjectID: tx.ProjectID, ID: i.ID, Title: i.Title, Type: i.Type, Priority: i.Priority, ColumnID: i.ColumnID,
+			AssigneeID: i.AssigneeID, ReporterID: i.ReporterID, ParentID: i.ParentID, ReleaseID: i.ReleaseID,
+			Points: i.Points, StartDate: i.StartDate, DueDate: i.DueDate, Flagged: i.Flagged, Moving: moving,
+		}
+	}
+	if moves > 0 {
+		columns, err := tx.Q.Columns(ctx, tx.ProjectID)
+		if err != nil {
+			return err
+		}
+		done := make(map[string]bool, len(columns))
+		for _, c := range columns {
+			done[c.ID] = c.Category == string(api.Done)
+		}
+		first, err := position(ctx, tx, anchor, moves)
+		if err != nil {
+			return err
+		}
+		var index int64
+		for j, p := range params {
+			if !p.Moving {
+				continue
+			}
+			if !change.ValidID(p.ColumnID) {
+				return change.Invalid("Choose a valid column.")
+			}
+			complete, ok := done[strings.ToLower(p.ColumnID)]
+			if !ok {
+				return change.NotFound
+			}
+			params[j].Done = complete
+			params[j].Rank = first + index*rankGap
+			index++
+		}
+	}
+	// sqlc sends all conditional updates in one pgx batch. Use RETURNING
+	// values rather than draft values for each immutable history snapshot.
+	var failure error
+	tx.Q.UpdateIssue(ctx, params).QueryRow(func(j int, saved store.Issue, err error) {
+		if failure == nil {
+			failure = err
+		}
+		events[j].After = saved
+	})
+	return failure
 }

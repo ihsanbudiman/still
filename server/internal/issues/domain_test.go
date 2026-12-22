@@ -71,9 +71,15 @@ type response struct {
 
 func (s *site) request(a account, path, key string, input any) response {
 	method := http.MethodGet
-	var data []byte
 	if input != nil {
 		method = http.MethodPost
+	}
+	return s.send(a, method, path, key, input)
+}
+
+func (s *site) send(a account, method, path, key string, input any) response {
+	var data []byte
+	if input != nil {
 		var err error
 		data, err = json.Marshal(input)
 		if err != nil {
@@ -204,7 +210,14 @@ func TestBoardRoundTripAndReplays(t *testing.T) {
 	b = decode[api.Board](t, s.request(a, boardPath(p), "", nil), 200)
 	items := decode[[]api.Issue](t, s.request(a, path, "", nil), 200)
 	item := decode[api.Issue](t, s.request(a, path+"/1", "", nil), 200)
-	if !reflect.DeepEqual(items, []api.Issue{result, two}) || !reflect.DeepEqual(item, result) ||
+	summary := func(i api.Issue) api.Issue {
+		if i.Body == nil || i.Children == nil || len(*i.Children) != 0 || i.DescendantCount == nil || *i.DescendantCount != 0 {
+			t.Fatal("expected detail on single-issue response")
+		}
+		i.Body, i.Children, i.DescendantCount = nil, nil, nil
+		return i
+	}
+	if !reflect.DeepEqual(items, []api.Issue{summary(result), summary(two)}) || !reflect.DeepEqual(item, result) ||
 		!reflect.DeepEqual(items, b.Cards) || b.Project.Revision != 4 {
 		t.Fatal("board, list and detail diverged")
 	}
@@ -254,7 +267,7 @@ func TestValidation(t *testing.T) {
 	const path = "/projects/VA/issues"
 	for j, fields := range []map[string]any{
 		{"title": "   "}, {"title": strings.Repeat("a", 256)}, {"title": "bad\x00"},
-		{"type": "epic"}, {"priority": "banana"}, {"description": strings.Repeat("d", 20001)},
+		{"type": "invalid"}, {"type": "subtask"}, {"priority": "banana"}, {"description": strings.Repeat("d", 20001)},
 		{"assigneeId": "not-an-id"}, {"unknown": 42},
 	} {
 		if _, ok := fields["title"]; !ok {

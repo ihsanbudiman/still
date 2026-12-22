@@ -41,26 +41,34 @@ func (q *Queries) ColumnCategory(ctx context.Context, arg ColumnCategoryParams) 
 
 const insertIssue = `-- name: InsertIssue :one
 INSERT INTO issues (workspace_id, project_id, number, title, description, type, priority,
-                    column_id, assignee_id, reporter_id, rank, done_at, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-        CASE WHEN $12::boolean THEN statement_timestamp() END,
+                    column_id, assignee_id, reporter_id, rank, body, parent_id, start_date, due_date,
+                    points, release_id, flagged, done_at, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
+        CASE WHEN $19::boolean THEN statement_timestamp() END,
         statement_timestamp(), statement_timestamp())
 RETURNING id, workspace_id, project_id, number, title, description, type, priority, column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at, created_at, updated_at, parent_id, body, body_version, start_date, due_date, points, release_id, flagged, deletion_batch_id
 `
 
 type InsertIssueParams struct {
-	WorkspaceID string  `json:"workspace_id"`
-	ProjectID   string  `json:"project_id"`
-	Number      int64   `json:"number"`
-	Title       string  `json:"title"`
-	Description string  `json:"description"`
-	Type        string  `json:"type"`
-	Priority    string  `json:"priority"`
-	ColumnID    string  `json:"column_id"`
-	AssigneeID  *string `json:"assignee_id"`
-	ReporterID  string  `json:"reporter_id"`
-	Rank        int64   `json:"rank"`
-	Done        bool    `json:"done"`
+	WorkspaceID string      `json:"workspace_id"`
+	ProjectID   string      `json:"project_id"`
+	Number      int64       `json:"number"`
+	Title       string      `json:"title"`
+	Description string      `json:"description"`
+	Type        string      `json:"type"`
+	Priority    string      `json:"priority"`
+	ColumnID    string      `json:"column_id"`
+	AssigneeID  *string     `json:"assignee_id"`
+	ReporterID  string      `json:"reporter_id"`
+	Rank        int64       `json:"rank"`
+	Body        []byte      `json:"body"`
+	ParentID    *string     `json:"parent_id"`
+	StartDate   pgtype.Date `json:"start_date"`
+	DueDate     pgtype.Date `json:"due_date"`
+	Points      pgtype.Int4 `json:"points"`
+	ReleaseID   *string     `json:"release_id"`
+	Flagged     bool        `json:"flagged"`
+	Done        bool        `json:"done"`
 }
 
 func (q *Queries) InsertIssue(ctx context.Context, arg InsertIssueParams) (Issue, error) {
@@ -76,6 +84,13 @@ func (q *Queries) InsertIssue(ctx context.Context, arg InsertIssueParams) (Issue
 		arg.AssigneeID,
 		arg.ReporterID,
 		arg.Rank,
+		arg.Body,
+		arg.ParentID,
+		arg.StartDate,
+		arg.DueDate,
+		arg.Points,
+		arg.ReleaseID,
+		arg.Flagged,
 		arg.Done,
 	)
 	var i Issue
@@ -110,6 +125,62 @@ func (q *Queries) InsertIssue(ctx context.Context, arg InsertIssueParams) (Issue
 	return i, err
 }
 
+const issuesByID = `-- name: IssuesByID :many
+SELECT id, workspace_id, project_id, number, title, description, type, priority, column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at, created_at, updated_at, parent_id, body, body_version, start_date, due_date, points, release_id, flagged, deletion_batch_id FROM issues WHERE project_id = $1 AND id = ANY($2::text[]::uuid[])
+`
+
+type IssuesByIDParams struct {
+	ProjectID string   `json:"project_id"`
+	Ids       []string `json:"ids"`
+}
+
+func (q *Queries) IssuesByID(ctx context.Context, arg IssuesByIDParams) ([]Issue, error) {
+	rows, err := q.db.Query(ctx, issuesByID, arg.ProjectID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Issue{}
+	for rows.Next() {
+		var i Issue
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.ProjectID,
+			&i.Number,
+			&i.Title,
+			&i.Description,
+			&i.Type,
+			&i.Priority,
+			&i.ColumnID,
+			&i.AssigneeID,
+			&i.ReporterID,
+			&i.Rank,
+			&i.PositionVersion,
+			&i.DoneAt,
+			&i.DeletedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ParentID,
+			&i.Body,
+			&i.BodyVersion,
+			&i.StartDate,
+			&i.DueDate,
+			&i.Points,
+			&i.ReleaseID,
+			&i.Flagged,
+			&i.DeletionBatchID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lastRank = `-- name: LastRank :one
 SELECT coalesce(max(rank), 0)::bigint FROM issues WHERE project_id = $1
 `
@@ -121,76 +192,6 @@ func (q *Queries) LastRank(ctx context.Context, projectID string) (int64, error)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
-}
-
-const listIssues = `-- name: ListIssues :many
-SELECT i.id, i.workspace_id, i.project_id, i.number, i.title, i.description, i.type, i.priority, i.column_id, i.assignee_id, i.reporter_id, i.rank, i.position_version, i.done_at, i.deleted_at, i.created_at, i.updated_at, i.parent_id, i.body, i.body_version, i.start_date, i.due_date, i.points, i.release_id, i.flagged, i.deletion_batch_id, p.key AS project_key, coalesce(u.name, '')::text AS assignee_name
-FROM issues i
-JOIN projects p ON p.id = i.project_id
-LEFT JOIN users u ON u.id = i.assignee_id
-WHERE i.project_id = $1 AND i.deleted_at IS NULL
-  AND ($2::bigint IS NULL OR i.number = $2)
-ORDER BY i.rank
-`
-
-type ListIssuesParams struct {
-	ProjectID string      `json:"project_id"`
-	Number    pgtype.Int8 `json:"number"`
-}
-
-type ListIssuesRow struct {
-	Issue        Issue  `json:"issue"`
-	ProjectKey   string `json:"project_key"`
-	AssigneeName string `json:"assignee_name"`
-}
-
-func (q *Queries) ListIssues(ctx context.Context, arg ListIssuesParams) ([]ListIssuesRow, error) {
-	rows, err := q.db.Query(ctx, listIssues, arg.ProjectID, arg.Number)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListIssuesRow{}
-	for rows.Next() {
-		var i ListIssuesRow
-		if err := rows.Scan(
-			&i.Issue.ID,
-			&i.Issue.WorkspaceID,
-			&i.Issue.ProjectID,
-			&i.Issue.Number,
-			&i.Issue.Title,
-			&i.Issue.Description,
-			&i.Issue.Type,
-			&i.Issue.Priority,
-			&i.Issue.ColumnID,
-			&i.Issue.AssigneeID,
-			&i.Issue.ReporterID,
-			&i.Issue.Rank,
-			&i.Issue.PositionVersion,
-			&i.Issue.DoneAt,
-			&i.Issue.DeletedAt,
-			&i.Issue.CreatedAt,
-			&i.Issue.UpdatedAt,
-			&i.Issue.ParentID,
-			&i.Issue.Body,
-			&i.Issue.BodyVersion,
-			&i.Issue.StartDate,
-			&i.Issue.DueDate,
-			&i.Issue.Points,
-			&i.Issue.ReleaseID,
-			&i.Issue.Flagged,
-			&i.Issue.DeletionBatchID,
-			&i.ProjectKey,
-			&i.AssigneeName,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const liveIssue = `-- name: LiveIssue :one
@@ -280,62 +281,6 @@ func (q *Queries) MoveAnchor(ctx context.Context, arg MoveAnchorParams) (Issue, 
 	return i, err
 }
 
-const moveIssue = `-- name: MoveIssue :one
-UPDATE issues SET column_id = $3, rank = $4,
-    position_version = position_version + 1, updated_at = statement_timestamp(),
-    done_at = CASE WHEN $5::boolean THEN coalesce(done_at, statement_timestamp()) END
-WHERE project_id = $1 AND id = $2 AND deleted_at IS NULL
-RETURNING id, workspace_id, project_id, number, title, description, type, priority, column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at, created_at, updated_at, parent_id, body, body_version, start_date, due_date, points, release_id, flagged, deletion_batch_id
-`
-
-type MoveIssueParams struct {
-	ProjectID string `json:"project_id"`
-	ID        string `json:"id"`
-	ColumnID  string `json:"column_id"`
-	Rank      int64  `json:"rank"`
-	Done      bool   `json:"done"`
-}
-
-func (q *Queries) MoveIssue(ctx context.Context, arg MoveIssueParams) (Issue, error) {
-	row := q.db.QueryRow(ctx, moveIssue,
-		arg.ProjectID,
-		arg.ID,
-		arg.ColumnID,
-		arg.Rank,
-		arg.Done,
-	)
-	var i Issue
-	err := row.Scan(
-		&i.ID,
-		&i.WorkspaceID,
-		&i.ProjectID,
-		&i.Number,
-		&i.Title,
-		&i.Description,
-		&i.Type,
-		&i.Priority,
-		&i.ColumnID,
-		&i.AssigneeID,
-		&i.ReporterID,
-		&i.Rank,
-		&i.PositionVersion,
-		&i.DoneAt,
-		&i.DeletedAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.ParentID,
-		&i.Body,
-		&i.BodyVersion,
-		&i.StartDate,
-		&i.DueDate,
-		&i.Points,
-		&i.ReleaseID,
-		&i.Flagged,
-		&i.DeletionBatchID,
-	)
-	return i, err
-}
-
 const rankBefore = `-- name: RankBefore :one
 SELECT coalesce(max(rank), 0)::bigint FROM issues WHERE project_id = $1 AND rank < $2
 `
@@ -370,38 +315,116 @@ func (q *Queries) RebalanceRanks(ctx context.Context, arg RebalanceRanksParams) 
 	return err
 }
 
-const recordIssueChange = `-- name: RecordIssueChange :one
-INSERT INTO issue_history (workspace_id, project_id, issue_id, actor_id, source, action,
-                           issue_key, title, before_state, after_state, created_at)
-SELECT p.workspace_id, p.id, i.id, $1, $2, $3,
-       p.key || '-' || i.number, i.title, $4::jsonb, $5::jsonb,
-       statement_timestamp()
-FROM projects p JOIN issues i ON i.project_id = p.id
-WHERE p.id = $6 AND i.id = $7
-RETURNING id
+const setDeletion = `-- name: SetDeletion :many
+UPDATE issues SET deletion_batch_id = $1::uuid,
+    deleted_at = CASE WHEN $1::uuid IS NOT NULL THEN statement_timestamp() END,
+    updated_at = statement_timestamp(), position_version = position_version + 1
+WHERE project_id = $2 AND id = ANY($3::text[]::uuid[])
+RETURNING id, workspace_id, project_id, number, title, description, type, priority, column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at, created_at, updated_at, parent_id, body, body_version, start_date, due_date, points, release_id, flagged, deletion_batch_id
 `
 
-type RecordIssueChangeParams struct {
-	ActorID     string `json:"actor_id"`
-	Source      string `json:"source"`
-	Action      string `json:"action"`
-	BeforeState []byte `json:"before_state"`
-	AfterState  []byte `json:"after_state"`
-	ProjectID   string `json:"project_id"`
-	IssueID     string `json:"issue_id"`
+type SetDeletionParams struct {
+	BatchID   *string  `json:"batch_id"`
+	ProjectID string   `json:"project_id"`
+	Ids       []string `json:"ids"`
 }
 
-func (q *Queries) RecordIssueChange(ctx context.Context, arg RecordIssueChangeParams) (string, error) {
-	row := q.db.QueryRow(ctx, recordIssueChange,
-		arg.ActorID,
-		arg.Source,
-		arg.Action,
-		arg.BeforeState,
-		arg.AfterState,
+func (q *Queries) SetDeletion(ctx context.Context, arg SetDeletionParams) ([]Issue, error) {
+	rows, err := q.db.Query(ctx, setDeletion, arg.BatchID, arg.ProjectID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Issue{}
+	for rows.Next() {
+		var i Issue
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.ProjectID,
+			&i.Number,
+			&i.Title,
+			&i.Description,
+			&i.Type,
+			&i.Priority,
+			&i.ColumnID,
+			&i.AssigneeID,
+			&i.ReporterID,
+			&i.Rank,
+			&i.PositionVersion,
+			&i.DoneAt,
+			&i.DeletedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ParentID,
+			&i.Body,
+			&i.BodyVersion,
+			&i.StartDate,
+			&i.DueDate,
+			&i.Points,
+			&i.ReleaseID,
+			&i.Flagged,
+			&i.DeletionBatchID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const updateBody = `-- name: UpdateBody :one
+UPDATE issues SET body = $3, description = $4, body_version = body_version + 1,
+    updated_at = statement_timestamp()
+WHERE project_id = $1 AND id = $2 AND deleted_at IS NULL
+RETURNING id, workspace_id, project_id, number, title, description, type, priority, column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at, created_at, updated_at, parent_id, body, body_version, start_date, due_date, points, release_id, flagged, deletion_batch_id
+`
+
+type UpdateBodyParams struct {
+	ProjectID   string `json:"project_id"`
+	ID          string `json:"id"`
+	Body        []byte `json:"body"`
+	Description string `json:"description"`
+}
+
+func (q *Queries) UpdateBody(ctx context.Context, arg UpdateBodyParams) (Issue, error) {
+	row := q.db.QueryRow(ctx, updateBody,
 		arg.ProjectID,
-		arg.IssueID,
+		arg.ID,
+		arg.Body,
+		arg.Description,
 	)
-	var id string
-	err := row.Scan(&id)
-	return id, err
+	var i Issue
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.ProjectID,
+		&i.Number,
+		&i.Title,
+		&i.Description,
+		&i.Type,
+		&i.Priority,
+		&i.ColumnID,
+		&i.AssigneeID,
+		&i.ReporterID,
+		&i.Rank,
+		&i.PositionVersion,
+		&i.DoneAt,
+		&i.DeletedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ParentID,
+		&i.Body,
+		&i.BodyVersion,
+		&i.StartDate,
+		&i.DueDate,
+		&i.Points,
+		&i.ReleaseID,
+		&i.Flagged,
+		&i.DeletionBatchID,
+	)
+	return i, err
 }
