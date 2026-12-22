@@ -22,6 +22,14 @@
     disabled?: boolean;
     destructive?: boolean;
   } = $props();
+
+  let content = $state<HTMLElement | null>(null);
+  $effect(() => {
+    // Disabling the focused submit button can drop focus to the page. Keep
+    // keyboard navigation inside the dialog if saving fails and it stays open.
+    if (locked && content && document.activeElement === document.body)
+      content.focus({ preventScroll: true });
+  });
 </script>
 
 <Dialog.Root
@@ -31,6 +39,7 @@
   }}
 >
   <Dialog.Content
+    bind:ref={content}
     class="max-w-[min(430px,100%_-_24px)] overflow-y-auto"
     showCloseButton={!locked}
     escapeKeydownBehavior={locked ? 'ignore' : 'close'}

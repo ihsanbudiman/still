@@ -27,6 +27,7 @@
     expanded = $bindable(false),
     trigger = $bindable(null),
     restore,
+    editing = false,
     onClosed
   }: {
     label: string;
@@ -37,6 +38,7 @@
     expanded?: boolean;
     trigger?: HTMLButtonElement | null;
     restore?: () => void;
+    editing?: boolean;
     onClosed?: () => void;
   } = $props();
 
@@ -51,7 +53,13 @@
 </script>
 
 <DropdownMenu.Root bind:open={expanded}>
-  <DropdownMenu.Trigger bind:ref={trigger} aria-label={label} title={label} class={className}>
+  <DropdownMenu.Trigger
+    data-board-editing={editing || undefined}
+    bind:ref={trigger}
+    aria-label={label}
+    title={label}
+    class={className}
+  >
     {@render children()}
   </DropdownMenu.Trigger>
   <DropdownMenu.Portal>

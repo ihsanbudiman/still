@@ -12,6 +12,7 @@
   } from '@lucide/svelte';
   import type { Board, Column } from '$lib/api/client';
   import { Button, buttonVariants } from '$lib/components/ui/button';
+  import { destinationMenu, reveal } from './focus';
   import ActionMenu, { type MenuAction } from './ActionMenu.svelte';
   import ColumnSettings, { type ColumnAction } from './ColumnSettings.svelte';
 
@@ -48,16 +49,22 @@
       run: () => (action = 'delete')
     }
   ]);
-  async function close() {
+  async function close(destination?: string) {
     action = undefined;
     await tick();
-    trigger?.focus({ preventScroll: true });
+    if (
+      !trigger ||
+      (document.activeElement !== document.body && document.activeElement !== trigger)
+    )
+      return;
+    reveal((destination && destinationMenu(trigger, destination)) || trigger);
   }
 </script>
 
 {#if column}
   <ActionMenu
     bind:trigger
+    editing={!!action}
     label={'Options for the ' + column.name + ' column'}
     class={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
     {items}

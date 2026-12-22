@@ -15,6 +15,7 @@
   import { boardDisplay, chunk, dropAnchor, laneEnd, type ColumnStats, type Lane } from './lanes';
   import { label } from './options';
   import { type Move, placement, nextIssue, laneId } from './move';
+  import { preserveFocus, reveal } from './focus';
   import { ColumnMoves } from './move-columns.svelte';
 
   let {
@@ -93,37 +94,16 @@
     expanded = { ...windowSize, sizes: { ...sizes, [cell]: (sizes[cell] ?? chunk) + chunk } };
   }
   let viewport: HTMLDivElement;
-  async function focusCard(key: string, recovery = false) {
+  async function focusCard(key: string) {
     const origin = view;
     await tick();
-    if (!viewport?.isConnected || view !== origin) return;
-    // Never pull focus back from another dialog, editor or card while a
-    // previous placement settles. Re-keying across cells destroys the trigger.
-    if (
-      recovery &&
-      (document.activeElement !== document.body ||
-        document.querySelector('[role="dialog"],[role="menu"]'))
-    )
-      return;
-    const next =
-      viewport.querySelector<HTMLElement>('[data-issue-key="' + key + '"]') ??
-      viewport.querySelector<HTMLElement>(
-        '[data-issue-key], [data-more-cards], [data-more-lanes]'
-      ) ??
-      viewport.querySelector<HTMLElement>('.summary button');
-    next?.focus({ preventScroll: true });
-    next?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }
-  function actionMove(request: Move) {
-    move?.(request);
-    void focusCard(request.key, true);
+    if (viewport?.isConnected && view === origin)
+      reveal(viewport.querySelector<HTMLElement>('[data-issue-key="' + CSS.escape(key) + '"]'));
   }
   $effect.pre(() => {
-    // Also follow a focused optimistic card back to its original cell if
-    // the server rejects the move after the action dialog has closed.
-    if (!pending || !display.count || !viewport?.contains(document.activeElement)) return;
-    const key = (document.activeElement as HTMLElement).dataset.issueKey;
-    if (key) void focusCard(key, true);
+    // Watch the display itself, including refreshes that don't change the count.
+    void display;
+    if (viewport) void preserveFocus(viewport);
   });
   function moreRows() {
     const first = display.rows[rows.length];
@@ -339,7 +319,7 @@
                   {options}
                   {group}
                   {open}
-                  move={move ? actionMove : undefined}
+                  {move}
                   {createRelated}
                   {refresh}
                   {deleted}

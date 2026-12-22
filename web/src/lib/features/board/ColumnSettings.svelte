@@ -40,7 +40,7 @@
     column?: Column;
     action: ColumnAction;
     refresh: () => Promise<void>;
-    close: () => void;
+    close: (destination?: string) => void;
   } = $props();
 
   const titles = {
@@ -140,7 +140,7 @@
       return adding ? createColumn(key, data, token) : updateColumn(key, id, data, token);
     });
     if (result) {
-      if (active) close();
+      if (active) close(deleting ? destination : undefined);
       await origin.refresh();
     } else if (draft.conflict) {
       // Never resubmit a destructive operation on fresh counts automatically.

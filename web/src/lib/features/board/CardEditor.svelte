@@ -12,7 +12,8 @@
     type FieldChange,
     type Issue,
     type IssueOptions,
-    type IssueRef
+    type IssueRef,
+    type ScalarValue
   } from '$lib/api/client';
   import { useSession } from '$lib/state/session';
   import Conflict from '../issues/Conflict.svelte';
@@ -49,7 +50,8 @@
   const { id, key } = origin.issue;
   const notices = session.deletionsFor(origin.project.id);
   const remove = useDeleteIssues(notices, origin.deleted);
-  const { draft, save } = useWrite<never, Issue>(origin.project.id, id, 'card', origin.action);
+  type CardDraft = { expected: ScalarValue; value: ScalarValue; epic?: IssueRef | null };
+  const { draft, save } = useWrite<CardDraft, Issue>(origin.project.id, id, 'card', origin.action);
   const titles = {
     delete: 'Delete',
     duplicate: 'Duplicate',
@@ -57,49 +59,50 @@
     assigneeId: 'Assignee',
     parentId: 'Epic',
     dueDate: 'Due date',
-    flagged: origin.issue.flagged ? 'Remove flag' : 'Add flag',
+    flagged: 'Flag',
     me: 'Assign to me'
   };
   const personName = $derived(personNames(options.people));
-  let assignee = $state(origin.issue.assignee?.id ?? '');
-  let priority = $state(origin.issue.priority);
-  let epic = $state.raw<IssueRef | null>(origin.issue.parent);
-  let date = $state(origin.issue.dueDate ?? '');
   let active = true;
   onDestroy(() => (active = false));
 
-  // Pin only this field's expectation. A fresh read must not overwrite a
-  // proposed value or silently rebase it when someone else edits the card.
+  // A conflict refresh can move the card to another cell, unmounting its
+  // editor. Keep both halves of this single-field edit in the session draft.
   const field = origin.action === 'me' ? 'assigneeId' : origin.action;
   function current(item: Issue) {
-    return {
-      priority: item.priority,
-      assigneeId: item.assignee?.id ?? null,
-      parentId: item.parent?.id ?? null,
-      dueDate: item.dueDate,
-      flagged: item.flagged
-    };
+    switch (field) {
+      case 'assigneeId':
+        return item.assignee?.id ?? null;
+      case 'parentId':
+        return item.parent?.id ?? null;
+      case 'priority':
+      case 'dueDate':
+      case 'flagged':
+        return item[field];
+      default:
+        return null;
+    }
   }
-  let original = $state.raw(current(origin.issue));
+  const expected = current(origin.issue);
+  const initial: CardDraft = {
+    expected,
+    value: origin.action === 'me' ? session.me.user.id : field === 'flagged' ? !expected : expected,
+    epic: field === 'parentId' ? origin.issue.parent : undefined
+  };
+  const proposal = $derived(draft.value ?? initial);
+  const title = $derived(
+    action === 'flagged' ? (proposal.value ? 'Add flag' : 'Remove flag') : titles[action]
+  );
+  function propose(value: string | null, epic?: IssueRef | null) {
+    draft.value = { expected: proposal.expected, value, epic };
+  }
   const latest = $derived(current(issue));
   const change = $derived.by((): FieldChange | undefined => {
     if (field === 'delete' || field === 'duplicate') return;
-    const proposed = {
-      priority,
-      assigneeId: action === 'me' ? session.me.user.id : assignee || null,
-      parentId: epic?.id ?? null,
-      dueDate: date || null,
-      flagged: !origin.issue.flagged
-    };
-    return { field, expected: original[field], value: proposed[field] };
+    return { field, expected: proposal.expected, value: proposal.value };
   });
   const input = $derived(change ? { changes: [change] } : { action });
-  const changed = $derived(
-    field !== 'delete' &&
-      field !== 'duplicate' &&
-      latest[field] !== original[field] &&
-      !draft.retrying(input)
-  );
+  const changed = $derived(latest !== proposal.expected && !draft.retrying(input));
   const disabled = $derived(pending || changed || (!!change && change.expected === change.value));
   function cancel() {
     draft.reset();
@@ -124,12 +127,15 @@
     if (result || draft.conflict || unavailable(draft.error)) await origin.refresh();
   }
   onMount(() => {
-    if (action === 'me' || action === 'flagged') void submit();
+    if ((action === 'me' || action === 'flagged') && !draft.value) {
+      draft.value = initial;
+      void submit();
+    }
   });
 </script>
 
 <BoardDialog
-  title={titles[action] + ' · ' + key}
+  title={title + ' · ' + key}
   close={cancel}
   {submit}
   {disabled}
@@ -156,14 +162,17 @@
   {:else if action === 'priority'}
     <label class="field">
       Priority
-      <select bind:value={priority}>
+      <select value={proposal.value} onchange={(event) => propose(event.currentTarget.value)}>
         {#each priorities as value}<option {value}>{label(value)}</option>{/each}
       </select>
     </label>
   {:else if action === 'assigneeId'}
     <label class="field">
       Assignee
-      <select bind:value={assignee}>
+      <select
+        value={proposal.value ?? ''}
+        onchange={(event) => propose(event.currentTarget.value || null)}
+      >
         <option value="">Unassigned</option>
         {#each options.people as person (person.id)}<option value={person.id}>
             {personName(person)}
@@ -175,19 +184,25 @@
       project={origin.project}
       type={issue.type}
       current={id}
-      parent={epic}
-      choose={(value) => (epic = value)}
+      parent={proposal.epic ?? null}
+      choose={(epic) => propose(epic?.id ?? null, epic)}
     />
-    {#if !epic}<span class="text-muted-foreground">No epic</span>{/if}
+    {#if !proposal.epic}<span class="text-muted-foreground">No epic</span>{/if}
   {:else if action === 'dueDate'}
     <label class="field">
       Due date
-      <input type="date" min={issue.startDate ?? undefined} max="9999-12-31" bind:value={date} />
+      <input
+        type="date"
+        min={issue.startDate ?? undefined}
+        max="9999-12-31"
+        value={proposal.value ?? ''}
+        oninput={(event) => propose(event.currentTarget.value || null)}
+      />
     </label>
-    {#if date}<button
+    {#if proposal.value}<button
         type="button"
         class="underline justify-self-start"
-        onclick={() => (date = '')}
+        onclick={() => propose(null)}
       >
         Clear date
       </button>{/if}
@@ -198,15 +213,12 @@
     {refresh}
     error={draft.error}
     conflict={draft.conflict}
-    reapply={() => {
-      original = latest;
-      draft.reset();
-    }}
+    reapply={() => draft.reapply({ ...proposal, expected: latest })}
   >
     Current value:
     {#if field === 'assigneeId'}{issue.assignee?.name ?? 'Unassigned'}
     {:else if field === 'parentId'}{issue.parent?.key ?? 'No epic'}
     {:else if field === 'flagged'}{issue.flagged ? 'Flagged' : 'Not flagged'}
-    {:else if field === 'priority' || field === 'dueDate'}{latest[field] ?? 'None'}{/if}
+    {:else if field === 'priority' || field === 'dueDate'}{latest ?? 'None'}{/if}
   </Conflict>
 </BoardDialog>

@@ -25,6 +25,7 @@
   import { useSession } from '$lib/state/session';
   import { inScope, type BoardGroup } from './filters';
   import { laneId, placement, type Move } from './move';
+  import { reveal } from './focus';
   import ActionMenu, { type MenuAction } from './ActionMenu.svelte';
   import BoardDialog from './BoardDialog.svelte';
   import CardEditor, { type CardAction } from './CardEditor.svelte';
@@ -72,26 +73,22 @@
   });
 
   function focusCard() {
-    container?.querySelector<HTMLElement>('[data-issue-key]')?.focus({ preventScroll: true });
+    reveal(container?.querySelector<HTMLElement>('[data-issue-key]'));
   }
   async function close() {
     action = undefined;
     await tick();
-    focusCard();
+    if (
+      active &&
+      (document.activeElement === document.body || container.contains(document.activeElement))
+    )
+      focusCard();
   }
   async function place(request: Move) {
-    const region = container.closest('[role="region"]');
-    action = undefined;
-    move?.(request);
-    await tick();
-    // A cross-cell move remounts the card, or removes it from this scope.
-    if (!region?.isConnected) return;
-    const target =
-      region.querySelector<HTMLElement>('[data-issue-key="' + CSS.escape(request.key) + '"]') ??
-      region.querySelector<HTMLElement>('[data-issue-key]') ??
-      document.getElementById('tab-board');
-    target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    // Restore the card first so the board can follow it through both the
+    // optimistic placement and any subsequent rollback.
+    await close();
+    if (active) move?.(request);
   }
   async function copy(value: string, notice: string) {
     try {
@@ -238,6 +235,7 @@
   {@render children()}
   <ActionMenu
     bind:expanded
+    editing={!!action}
     restore={fromCard ? focusCard : undefined}
     onClosed={() => (fromCard = false)}
     label={'Actions for ' + issue.key}
