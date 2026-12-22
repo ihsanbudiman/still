@@ -199,3 +199,30 @@ test('Timeline restores the story after following a sub-task without a row and r
   await expect(original).toBeFocused();
   await expect(page).toHaveURL((u) => u.pathname === base + 'timeline' && !u.search);
 });
+
+for (const view of ['timeline', 'burndown'] as const) {
+  test(view + ' remembers its opener after Full view and browser Back', async ({ page }) => {
+    const { base, issue, sub } = await reportSample(page);
+    await page.goto(base + view);
+    const opener = card(page, issue.key).last();
+    await opener.press('Enter');
+    const panel = page.getByRole('dialog');
+    await expect(panel).toContainText(issue.title);
+    if (view === 'timeline') await panel.getByRole('button').filter({ hasText: sub.title }).click();
+    const current = view === 'timeline' ? sub : issue;
+    await expect(page).toHaveURL((u) => u.searchParams.get('issue') === current.key);
+    await panel.getByRole('link', { name: 'Full view' }).click();
+    await expect(page).toHaveURL((u) => u.pathname === '/issue/' + current.key);
+    await expect(panel).toHaveCount(0);
+    await page.goBack();
+    await expect(panel).toContainText(current.title);
+    await expect(opener).toBeAttached();
+    await button(panel, 'Close').click();
+    await expect(opener).toBeFocused();
+    await expect(page).toHaveURL((u) => u.pathname === base + view && !u.search);
+    await page.goForward();
+    await expect(panel).toContainText(current.title);
+    await page.keyboard.press('Escape');
+    await expect(opener).toBeFocused();
+  });
+}

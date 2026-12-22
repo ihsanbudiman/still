@@ -34,9 +34,7 @@
 
   let {
     issueKey,
-    opener,
-    eventSeq,
-    originIssue,
+    reportOrigin,
     group,
     board,
     direct,
@@ -53,9 +51,7 @@
     deleted
   }: {
     issueKey: string;
-    opener?: HTMLElement;
-    eventSeq?: string | null;
-    originIssue?: string | null;
+    reportOrigin?: App.PageState['reportOrigin'];
     group: BoardGroup;
     board: Board;
     direct: boolean;
@@ -131,22 +127,18 @@
     await updates.edited(result, preserveRank);
     await refresh();
   }
-  // On reload the URL survives but the original opener does not.
-  const originalSeq = untrack(() => eventSeq);
-  const originalKey = untrack(() => originIssue);
+  // A close may change history before the dialog runs its focus callback.
+  const origin = untrack(() => reportOrigin);
   function restoreCard(event: Event) {
     if (!parsed || direct) return;
     // The same issue can have several chart events. Prefer the exact
     // opening control, even if a refetch replaced its DOM element.
-    const seq = originalSeq ?? opener?.dataset.eventSeq;
-    const sourceKey = originalKey ?? opener?.dataset.issueKey ?? parsed.key;
+    const seq = origin?.eventSeq;
+    const sourceKey = origin?.key ?? parsed.key;
     const selector = '[data-issue-key="' + CSS.escape(sourceKey) + '"]';
     const sameEvent = seq ? '[data-event-seq="' + CSS.escape(seq) + '"]' : '';
     const button =
-      (opener?.isConnected &&
-      opener.matches(selector + sameEvent + ':not(:disabled,[aria-disabled="true"])')
-        ? opener
-        : document.querySelector<HTMLElement>(selector + sameEvent)) ??
+      document.querySelector<HTMLElement>(selector + sameEvent) ??
       document.querySelector<HTMLElement>(selector) ??
       document.querySelector<HTMLElement>('[data-issue-key="' + parsed.key + '"]') ??
       document.querySelector<HTMLElement>('[data-issue-key]') ??

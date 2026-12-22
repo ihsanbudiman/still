@@ -198,12 +198,18 @@
     void goto(url, { keepFocus: true, noScroll: true, replaceState: true });
   }
 
-  let reportOrigin = $state.raw<HTMLElement>();
+  const reportOrigin = $derived.by(() => {
+    if (view !== 'burndown' && view !== 'timeline') return;
+    // Back and Forward restore SvelteKit's shallow entry state. A full
+    // reload instead uses the explicit origin saved in the address.
+    if (page.state.reportOrigin) return page.state.reportOrigin;
+    const key = page.url.searchParams.get('originIssue');
+    if (key) return { key, eventSeq: page.url.searchParams.get('eventSeq') ?? undefined };
+  });
   function openReportIssue(key: string, opener: HTMLElement) {
     openIssue(key, opener);
   }
   function openIssue(key?: string, opener?: HTMLElement) {
-    if (key && !issueKey) reportOrigin = opener;
     // Shallow navigation changes the history entry before page.url. Keep
     // its original event identity when replacing one panel with another.
     const url = new URL(window.location.href);
@@ -224,14 +230,19 @@
         url.searchParams.set('originIssue', key);
         if (opener.dataset.eventSeq) url.searchParams.set('eventSeq', opener.dataset.eventSeq);
       }
-      // Child/parent navigation stays one panel above the filtered view.
-      if (issueKey)
-        replaceState(url, {
-          ...page.state,
-          issuePanelKey: key,
-          issuePanelBack: page.state.issuePanelBack ?? false
-        });
-      else pushState(url, { ...page.state, issuePanelKey: key, issuePanelBack: true });
+      // Child/parent navigation stays one panel above the same opening row.
+      const state: App.PageState = {
+        ...page.state,
+        issuePanelKey: key,
+        issuePanelBack: issueKey ? (page.state.issuePanelBack ?? false) : true,
+        reportOrigin: issueKey
+          ? reportOrigin
+          : opener
+            ? { key, eventSeq: opener.dataset.eventSeq }
+            : undefined
+      };
+      if (issueKey) replaceState(url, state);
+      else pushState(url, state);
       return;
     }
     if (directIssue) {
@@ -399,11 +410,7 @@
     {#key issueKey}
       <IssuePanel
         {issueKey}
-        opener={view === 'timeline' || view === 'burndown' ? reportOrigin : undefined}
-        eventSeq={view === 'burndown' ? page.url.searchParams.get('eventSeq') : null}
-        originIssue={view === 'timeline' || view === 'burndown'
-          ? page.url.searchParams.get('originIssue')
-          : null}
+        {reportOrigin}
         {group}
         {options}
         {refresh}
