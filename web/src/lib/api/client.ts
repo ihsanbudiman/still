@@ -569,3 +569,22 @@ export function planIssue(
     signal
   });
 }
+
+export type BurndownUnit = Schemas['BurndownUnit'];
+export type BurndownState = Schemas['BurndownState'];
+export type BurndownAction = Schemas['BurndownAction'];
+export type BurndownTotals = Schemas['BurndownTotals'];
+export type BurndownDay = Schemas['BurndownDay'];
+export type BurndownEvent = Schemas['BurndownEvent'];
+export type BurndownReport = Schemas['BurndownReport'];
+export type TimelineIssue = Schemas['TimelineIssue'];
+export type TimelineSprint = Schemas['TimelineSprint'];
+export type Timeline = Schemas['Timeline'];
+
+export function getBurndown(id: string, query: URLSearchParams, signal?: AbortSignal) {
+  return request<BurndownReport>('/api/v1/sprints/{id}/burndown', { path: { id }, query, signal });
+}
+
+export function getTimeline(key: string, signal?: AbortSignal) {
+  return request<Timeline>('/api/v1/projects/{key}/timeline', { path: { key }, signal });
+}

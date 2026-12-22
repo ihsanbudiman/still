@@ -761,6 +761,35 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Issue' }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/sprints/{id}/burndown:
+    get:
+      operationId: getBurndown
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - { name: unit, in: query, schema: { $ref: '#/components/schemas/BurndownUnit' } }
+        - { name: from, in: query, schema: { type: string } }
+        - { name: beforeSeq, in: query, schema: { type: integer, format: int64, minimum: 1 } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BurndownReport' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/timeline:
+    get:
+      operationId: getTimeline
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Timeline' }
+        default: { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     session:
@@ -1374,3 +1403,106 @@ components:
         sprintId: { type: string, nullable: true }
         beforeId: { type: string }
         beforePositionVersion: { type: integer, format: int64, minimum: 1 }
+    BurndownUnit: { type: string, enum: [points, issues], x-enum-varnames: [BurnPoints, BurnIssues] }
+    BurndownState: { type: string, enum: [planned, scheduled, empty, untracked, ready], x-enum-varnames: [BurnPlanned, BurnScheduled, BurnEmpty, BurnUntracked, BurnReady] }
+    BurndownAction: { type: string, enum: [add, remove, estimate, complete, reopen], x-enum-varnames: [BurnAdd, BurnRemove, BurnEstimate, BurnComplete, BurnReopen] }
+    BurndownTotals:
+      type: object
+      additionalProperties: false
+      required: [startingScope, scopeChange, initialRemaining, completed, remaining]
+      properties:
+        startingScope: { type: integer, format: int64 }
+        scopeChange: { type: integer, format: int64 }
+        initialRemaining: { type: integer, format: int64 }
+        completed: { type: integer, format: int64 }
+        remaining: { type: integer, format: int64 }
+    BurndownDay:
+      type: object
+      additionalProperties: false
+      required: [date, nonWorking, guideline, remaining]
+      properties:
+        date: { type: string }
+        nonWorking: { type: boolean }
+        guideline: { type: number, format: double }
+        remaining: { type: integer, format: int64, nullable: true }
+    BurndownEvent:
+      type: object
+      additionalProperties: false
+      required: [seq, occurredAt, date, action, source, issueId, key, type, title, available, scopeDelta, remainingDelta, remaining]
+      properties:
+        seq: { type: integer, format: int64 }
+        occurredAt: { type: string, format: date-time }
+        date: { type: string }
+        action: { $ref: '#/components/schemas/BurndownAction' }
+        source: { type: string }
+        issueId: { type: string }
+        key: { type: string }
+        type: { $ref: '#/components/schemas/IssueType' }
+        title: { type: string }
+        available: { type: boolean }
+        scopeDelta: { type: integer, format: int64 }
+        remainingDelta: { type: integer, format: int64 }
+        remaining: { type: integer, format: int64 }
+        beforePoints: { type: integer }
+        afterPoints: { type: integer }
+        beforeColumn: { type: string }
+        afterColumn: { type: string }
+    BurndownReport:
+      type: object
+      additionalProperties: false
+      required: [projectId, revision, sprint, unit, state, asOf, plannedIssues, plannedPoints, totals, days, events, eventCount]
+      properties:
+        projectId: { type: string }
+        revision: { type: integer, format: int64 }
+        sprint: { $ref: '#/components/schemas/Sprint' }
+        unit: { $ref: '#/components/schemas/BurndownUnit' }
+        state: { $ref: '#/components/schemas/BurndownState' }
+        asOf: { type: string }
+        plannedIssues: { type: integer, format: int64 }
+        plannedPoints: { type: integer, format: int64 }
+        totals: { $ref: '#/components/schemas/BurndownTotals' }
+        days: { type: array, items: { $ref: '#/components/schemas/BurndownDay' } }
+        events: { type: array, items: { $ref: '#/components/schemas/BurndownEvent' } }
+        eventCount: { type: integer, format: int64 }
+        firstDate: { type: string }
+        lastDate: { type: string }
+        previousFrom: { type: string }
+        nextFrom: { type: string }
+        nextBefore: { type: integer, format: int64 }
+    TimelineIssue:
+      type: object
+      additionalProperties: false
+      required: [id, key, title, type, parentId, columnId, category, startDate, dueDate, assignee, childCount, childDone]
+      properties:
+        id: { type: string }
+        key: { type: string }
+        title: { type: string }
+        type: { $ref: '#/components/schemas/IssueType' }
+        parentId: { type: string, nullable: true }
+        columnId: { type: string }
+        category: { $ref: '#/components/schemas/ColumnCategory' }
+        startDate: { type: string, nullable: true }
+        dueDate: { type: string, nullable: true }
+        assignee: { nullable: true, allOf: [{ $ref: '#/components/schemas/Person' }] }
+        childCount: { type: integer }
+        childDone: { type: integer }
+    TimelineSprint:
+      type: object
+      additionalProperties: false
+      required: [id, name, state, startDate, endDate, timezone]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        state: { $ref: '#/components/schemas/SprintState' }
+        startDate: { type: string, nullable: true }
+        endDate: { type: string, nullable: true }
+        timezone: { type: string }
+    Timeline:
+      type: object
+      additionalProperties: false
+      required: [projectId, revision, issues, sprints]
+      properties:
+        projectId: { type: string }
+        revision: { type: integer, format: int64 }
+        issues: { type: array, items: { $ref: '#/components/schemas/TimelineIssue' } }
+        sprints: { type: array, items: { $ref: '#/components/schemas/TimelineSprint' } }

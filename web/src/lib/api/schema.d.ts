@@ -615,6 +615,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sprints/{id}/burndown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getBurndown"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{key}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getTimeline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1079,6 +1111,109 @@ export interface components {
             beforeId?: string;
             /** Format: int64 */
             beforePositionVersion?: number;
+        };
+        /** @enum {string} */
+        BurndownUnit: "points" | "issues";
+        /** @enum {string} */
+        BurndownState: "planned" | "scheduled" | "empty" | "untracked" | "ready";
+        /** @enum {string} */
+        BurndownAction: "add" | "remove" | "estimate" | "complete" | "reopen";
+        BurndownTotals: {
+            /** Format: int64 */
+            startingScope: number;
+            /** Format: int64 */
+            scopeChange: number;
+            /** Format: int64 */
+            initialRemaining: number;
+            /** Format: int64 */
+            completed: number;
+            /** Format: int64 */
+            remaining: number;
+        };
+        BurndownDay: {
+            date: string;
+            nonWorking: boolean;
+            /** Format: double */
+            guideline: number;
+            /** Format: int64 */
+            remaining: number | null;
+        };
+        BurndownEvent: {
+            /** Format: int64 */
+            seq: number;
+            /** Format: date-time */
+            occurredAt: string;
+            date: string;
+            action: components["schemas"]["BurndownAction"];
+            source: string;
+            issueId: string;
+            key: string;
+            type: components["schemas"]["IssueType"];
+            title: string;
+            available: boolean;
+            /** Format: int64 */
+            scopeDelta: number;
+            /** Format: int64 */
+            remainingDelta: number;
+            /** Format: int64 */
+            remaining: number;
+            beforePoints?: number;
+            afterPoints?: number;
+            beforeColumn?: string;
+            afterColumn?: string;
+        };
+        BurndownReport: {
+            projectId: string;
+            /** Format: int64 */
+            revision: number;
+            sprint: components["schemas"]["Sprint"];
+            unit: components["schemas"]["BurndownUnit"];
+            state: components["schemas"]["BurndownState"];
+            asOf: string;
+            /** Format: int64 */
+            plannedIssues: number;
+            /** Format: int64 */
+            plannedPoints: number;
+            totals: components["schemas"]["BurndownTotals"];
+            days: components["schemas"]["BurndownDay"][];
+            events: components["schemas"]["BurndownEvent"][];
+            /** Format: int64 */
+            eventCount: number;
+            firstDate?: string;
+            lastDate?: string;
+            previousFrom?: string;
+            nextFrom?: string;
+            /** Format: int64 */
+            nextBefore?: number;
+        };
+        TimelineIssue: {
+            id: string;
+            key: string;
+            title: string;
+            type: components["schemas"]["IssueType"];
+            parentId: string | null;
+            columnId: string;
+            category: components["schemas"]["ColumnCategory"];
+            startDate: string | null;
+            dueDate: string | null;
+            assignee: components["schemas"]["Person"] | null;
+            childCount: number;
+            childDone: number;
+        };
+        TimelineSprint: {
+            id: string;
+            name: string;
+            state: components["schemas"]["SprintState"];
+            startDate: string | null;
+            endDate: string | null;
+            timezone: string;
+        };
+        Timeline: {
+            projectId: string;
+            /** Format: int64 */
+            revision: number;
+            issues: components["schemas"]["TimelineIssue"][];
+            sprints: components["schemas"]["TimelineSprint"][];
         };
     };
     responses: {
@@ -2335,6 +2470,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Issue"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getBurndown: {
+        parameters: {
+            query?: {
+                unit?: components["schemas"]["BurndownUnit"];
+                from?: string;
+                beforeSeq?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BurndownReport"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getTimeline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Timeline"];
                 };
             };
             default: components["responses"]["Error"];

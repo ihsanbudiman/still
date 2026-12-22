@@ -92,6 +92,78 @@ func (e BulkInputAction) Valid() bool {
 	}
 }
 
+// Defines values for BurndownAction.
+const (
+	BurnAdd      BurndownAction = "add"
+	BurnComplete BurndownAction = "complete"
+	BurnEstimate BurndownAction = "estimate"
+	BurnRemove   BurndownAction = "remove"
+	BurnReopen   BurndownAction = "reopen"
+)
+
+// Valid indicates whether the value is a known member of the BurndownAction enum.
+func (e BurndownAction) Valid() bool {
+	switch e {
+	case BurnAdd:
+		return true
+	case BurnComplete:
+		return true
+	case BurnEstimate:
+		return true
+	case BurnRemove:
+		return true
+	case BurnReopen:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BurndownState.
+const (
+	BurnEmpty     BurndownState = "empty"
+	BurnPlanned   BurndownState = "planned"
+	BurnReady     BurndownState = "ready"
+	BurnScheduled BurndownState = "scheduled"
+	BurnUntracked BurndownState = "untracked"
+)
+
+// Valid indicates whether the value is a known member of the BurndownState enum.
+func (e BurndownState) Valid() bool {
+	switch e {
+	case BurnEmpty:
+		return true
+	case BurnPlanned:
+		return true
+	case BurnReady:
+		return true
+	case BurnScheduled:
+		return true
+	case BurnUntracked:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BurndownUnit.
+const (
+	BurnIssues BurndownUnit = "issues"
+	BurnPoints BurndownUnit = "points"
+)
+
+// Valid indicates whether the value is a known member of the BurndownUnit enum.
+func (e BurndownUnit) Valid() bool {
+	switch e {
+	case BurnIssues:
+		return true
+	case BurnPoints:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ColumnCategory.
 const (
 	Active ColumnCategory = "active"
@@ -511,6 +583,74 @@ type BulkItem struct {
 	Edit *EditIssueInput `json:"edit,omitempty"`
 	Id   string          `json:"id"`
 }
+
+// BurndownAction defines model for BurndownAction.
+type BurndownAction string
+
+// BurndownDay defines model for BurndownDay.
+type BurndownDay struct {
+	Date       string  `json:"date"`
+	Guideline  float64 `json:"guideline"`
+	NonWorking bool    `json:"nonWorking"`
+	Remaining  *int64  `json:"remaining"`
+}
+
+// BurndownEvent defines model for BurndownEvent.
+type BurndownEvent struct {
+	Action         BurndownAction `json:"action"`
+	AfterColumn    *string        `json:"afterColumn,omitempty"`
+	AfterPoints    *int           `json:"afterPoints,omitempty"`
+	Available      bool           `json:"available"`
+	BeforeColumn   *string        `json:"beforeColumn,omitempty"`
+	BeforePoints   *int           `json:"beforePoints,omitempty"`
+	Date           string         `json:"date"`
+	IssueId        string         `json:"issueId"`
+	Key            string         `json:"key"`
+	OccurredAt     time.Time      `json:"occurredAt"`
+	Remaining      int64          `json:"remaining"`
+	RemainingDelta int64          `json:"remainingDelta"`
+	ScopeDelta     int64          `json:"scopeDelta"`
+	Seq            int64          `json:"seq"`
+	Source         string         `json:"source"`
+	Title          string         `json:"title"`
+	Type           IssueType      `json:"type"`
+}
+
+// BurndownReport defines model for BurndownReport.
+type BurndownReport struct {
+	AsOf          string          `json:"asOf"`
+	Days          []BurndownDay   `json:"days"`
+	EventCount    int64           `json:"eventCount"`
+	Events        []BurndownEvent `json:"events"`
+	FirstDate     *string         `json:"firstDate,omitempty"`
+	LastDate      *string         `json:"lastDate,omitempty"`
+	NextBefore    *int64          `json:"nextBefore,omitempty"`
+	NextFrom      *string         `json:"nextFrom,omitempty"`
+	PlannedIssues int64           `json:"plannedIssues"`
+	PlannedPoints int64           `json:"plannedPoints"`
+	PreviousFrom  *string         `json:"previousFrom,omitempty"`
+	ProjectId     string          `json:"projectId"`
+	Revision      int64           `json:"revision"`
+	Sprint        Sprint          `json:"sprint"`
+	State         BurndownState   `json:"state"`
+	Totals        BurndownTotals  `json:"totals"`
+	Unit          BurndownUnit    `json:"unit"`
+}
+
+// BurndownState defines model for BurndownState.
+type BurndownState string
+
+// BurndownTotals defines model for BurndownTotals.
+type BurndownTotals struct {
+	Completed        int64 `json:"completed"`
+	InitialRemaining int64 `json:"initialRemaining"`
+	Remaining        int64 `json:"remaining"`
+	ScopeChange      int64 `json:"scopeChange"`
+	StartingScope    int64 `json:"startingScope"`
+}
+
+// BurndownUnit defines model for BurndownUnit.
+type BurndownUnit string
 
 // Column defines model for Column.
 type Column struct {
@@ -952,6 +1092,40 @@ type SprintUpdate struct {
 	Timezone        string  `json:"timezone"`
 }
 
+// Timeline defines model for Timeline.
+type Timeline struct {
+	Issues    []TimelineIssue  `json:"issues"`
+	ProjectId string           `json:"projectId"`
+	Revision  int64            `json:"revision"`
+	Sprints   []TimelineSprint `json:"sprints"`
+}
+
+// TimelineIssue defines model for TimelineIssue.
+type TimelineIssue struct {
+	Assignee   *Person        `json:"assignee"`
+	Category   ColumnCategory `json:"category"`
+	ChildCount int            `json:"childCount"`
+	ChildDone  int            `json:"childDone"`
+	ColumnId   string         `json:"columnId"`
+	DueDate    *string        `json:"dueDate"`
+	Id         string         `json:"id"`
+	Key        string         `json:"key"`
+	ParentId   *string        `json:"parentId"`
+	StartDate  *string        `json:"startDate"`
+	Title      string         `json:"title"`
+	Type       IssueType      `json:"type"`
+}
+
+// TimelineSprint defines model for TimelineSprint.
+type TimelineSprint struct {
+	EndDate   *string     `json:"endDate"`
+	Id        string      `json:"id"`
+	Name      string      `json:"name"`
+	StartDate *string     `json:"startDate"`
+	State     SprintState `json:"state"`
+	Timezone  string      `json:"timezone"`
+}
+
 // UpdateBoardInput defines model for UpdateBoardInput.
 type UpdateBoardInput struct {
 	ExpectedVersion int64      `json:"expectedVersion"`
@@ -1208,6 +1382,13 @@ type SearchIssuesParams struct {
 	Project *string      `form:"project,omitempty" json:"project,omitempty"`
 	Type    *[]IssueType `form:"type,omitempty" json:"type,omitempty"`
 	Limit   *int         `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// GetBurndownParams defines parameters for GetBurndown.
+type GetBurndownParams struct {
+	Unit      *BurndownUnit `form:"unit,omitempty" json:"unit,omitempty"`
+	From      *string       `form:"from,omitempty" json:"from,omitempty"`
+	BeforeSeq *int64        `form:"beforeSeq,omitempty" json:"beforeSeq,omitempty"`
 }
 
 // CompleteSprintParams defines parameters for CompleteSprint.
