@@ -80,8 +80,18 @@ test('CSV mapping, hierarchical preview, lost receipt, historical report and saf
   expect((await p.board()).cards).toHaveLength(0);
   await auditReport(page, info, 'csv-preview', page.viewportSize()!.width);
   const lost = await loseFirstReceipt(page, p.route + '/csv/apply', 200);
+  const directory = '**/api/v1/projects';
+  await page.route(directory, (route) =>
+    route.fulfill({
+      status: 503,
+      json: { code: 'unavailable', message: 'Directory unavailable' }
+    })
+  );
   await button(page, 'Import 3 issues').click();
   await lost.committed();
+  await expect(page.getByText(/Couldn’t refresh project access/)).toBeVisible();
+  await expect(button(page, 'Retry import')).toBeEnabled();
+  await page.unroute(directory);
   await button(page, 'Retry import').click();
   await expect(page.getByText('Imported 3 issues into ' + p.key + '.')).toBeVisible();
   lost.check();

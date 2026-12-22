@@ -7,7 +7,8 @@
   import Notice from '$lib/components/Notice.svelte';
   import { useSession } from '$lib/state/session';
   import { useProjectRechecks } from '$lib/state/project-denial';
-  import { failure } from '$lib/state/requests';
+  import { failure, retryable } from '$lib/state/requests';
+  import RefreshWarning from '$lib/components/RefreshWarning.svelte';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
@@ -26,12 +27,20 @@
 <svelte:head><title>Project settings · Still</title></svelte:head>
 {#if projects.isPending || (project && rechecking.has(project.id))}
   <Notice message="Checking project access…" />
-{:else if projects.isError}
+{:else if projects.isError && (data.section !== 'data' || !project || !retryable(projects.error))}
   <Notice message={failure(projects.error)} retry={() => projects.refetch()} home />
 {:else if !project || !allowed}
   <Notice message="Project settings are unavailable or you don’t have access." home />
 {:else}
   <Settings {project}>
+    {#if projects.isError}
+      <RefreshWarning
+        resource="project access"
+        retry={() => projects.refetch()}
+        busy={projects.isFetching}
+        inline
+      />
+    {/if}
     {#key project.id + '/' + data.section}
       {#if data.section === 'data'}
         <Transfer {project} />
