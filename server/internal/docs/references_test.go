@@ -74,7 +74,7 @@ func TestVersionImagesAndLiveIssueLinks(t *testing.T) {
 	}
 	expect(t, duplicate(), 404)
 	// A duplicate keeps its own file binding after the source is deleted;
-	// retained invisible chips are inert and do not become live links again.
+	// retained chips stay invisible while the issue is deleted.
 	expect(t, save(copyPage.Id, "retained", 1, body), 200)
 	if len(get(copyPage.Id).Issues) != 0 {
 		t.Fatal("save resurrected a hidden issue")

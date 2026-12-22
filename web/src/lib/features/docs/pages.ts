@@ -90,8 +90,8 @@ export function threadHighlights(
 ): Highlight[] {
   const chars = Array.from(text);
   const highlights: Highlight[] = [];
-  for (const { id, anchor, deleted } of threads) {
-    if (!anchor || deleted || (anchor.resolved && id !== active)) continue;
+  for (const { id, anchor } of threads) {
+    if (!anchor || (anchor.resolved && id !== active)) continue;
     const { currentStart: start, currentEnd: end, quote } = anchor;
     if (
       start !== undefined &&

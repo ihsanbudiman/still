@@ -9,6 +9,7 @@ import (
 
 	"still/internal/api"
 	"still/internal/change"
+	"still/internal/collab"
 )
 
 // CreateAnchor runs after the collaboration handler inserts the root, in the
@@ -138,7 +139,7 @@ func resolutionAccess(ctx context.Context, tx *change.Tx, id string) (string, bo
 	err := tx.DB().QueryRow(ctx, `SELECT a.project_id,c.author_id,a.resolved_at IS NOT NULL
 		FROM comment_anchors a JOIN comments c ON c.project_id=a.project_id AND c.id=a.comment_id
 		JOIN docs d ON d.project_id=a.project_id AND d.id=a.doc_id
-		WHERE a.workspace_id=$1 AND a.comment_id=$2 AND d.deleted_at IS NULL AND c.deleted_at IS NULL`,
+		WHERE a.workspace_id=$1 AND a.comment_id=$2 AND d.deleted_at IS NULL AND `+collab.VisibleThreadRoot,
 		tx.Actor.WorkspaceID, id).Scan(&project, &author, &resolved)
 	if err == nil && tx.ProjectID != "" && tx.ProjectID != project {
 		err = change.NotFound

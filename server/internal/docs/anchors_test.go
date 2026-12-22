@@ -103,6 +103,38 @@ func TestViewerSelectorsAndDirtyEditorInBothOrders(t *testing.T) {
 	expect(t, s.get(path+"/comments"), 404)
 }
 
+func TestResolutionSurvivesDeletedRootUntilLastReplyIsRemoved(t *testing.T) {
+	s := setup(t)
+	d := s.create(t, "Selection", nil, richtext.Plain("cat"))
+	path := "/docs/" + d.Id
+	in := api.InlineCommentInput{SourceVersion: d.Version, End: 3, Quote: "cat", Body: richtext.Plain("Question")}
+	root := decode[api.IssueComment](t, s.send(s.viewer, "POST", path+"/inline-comments", "root", in), 201)
+	answer := api.CreateCommentInput{ParentId: &root.Id, Body: richtext.Plain("Answer")}
+	reply := decode[api.IssueComment](t, s.send(s.other, "POST", path+"/comments", "reply", answer), 201)
+	remove := func(actor string, c api.IssueComment) response {
+		return s.send(actor, "DELETE", "/comments/"+c.Id, "remove-"+c.Id, api.DeleteCommentInput{ExpectedVersion: c.Version})
+	}
+	resolve := func(actor, key string, state bool) response {
+		return s.send(actor, "PUT", "/comments/"+root.Id+"/resolution", key, api.ResolutionInput{Expected: !state, Resolved: state})
+	}
+	expect(t, remove(s.viewer, root), 200)
+	expect(t, resolve(s.other, "reply-author", true), 403)
+	expect(t, resolve(s.viewer, "resolve", true), 200)
+	if a := s.anchors(t, path)[root.Id]; !a.Resolved || a.ResolvedBy == nil || a.ResolvedBy.Id != s.viewer {
+		t.Fatal("root author could not resolve the surviving thread")
+	}
+	expect(t, resolve(s.editor, "reopen", false), 200)
+	if a, ok := s.anchors(t, path)[root.Id]; !ok || a.Resolved || a.ResolvedBy != nil {
+		t.Fatal("editor did not reopen the surviving thread")
+	}
+	s.exec(t, `DELETE FROM project_access WHERE project_id=$1 AND user_id=$2`, s.project, s.viewer)
+	expect(t, resolve(s.viewer, "resolve", true), 404)
+	expect(t, remove(s.other, reply), 200)
+	expect(t, resolve(s.editor, "empty", true), 404)
+	expect(t, resolve(s.editor, "reopen", false), 404)
+	expect(t, s.send(s.editor, "GET", path+"/comments?kind=inline&around="+root.Id, "", nil), 404)
+}
+
 func TestAmbiguousAndMissingAnchorsResolveIndependently(t *testing.T) {
 	s := setup(t)
 	d := s.create(t, "Selection", nil, richtext.Plain("aa"))

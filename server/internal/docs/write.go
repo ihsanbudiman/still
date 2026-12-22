@@ -164,10 +164,11 @@ func publish(ctx context.Context, tx *change.Tx, d api.DocSummary, body api.Rich
 		return d, err
 	}
 	if len(content.Issues) > 0 {
-		// Deleted chips retained by a historical body are only placeholders.
+		// Validate rejects new hidden chips. Keep retained bindings so both live
+		// projections can show them again if the issue is restored.
 		_, err = tx.DB().Exec(ctx, `INSERT INTO doc_issue_refs(project_id,doc_id,issue_id,origin)
 			SELECT i.project_id,$2,i.id,'embedded' FROM issues i
-			WHERE i.project_id=$1 AND i.id=ANY($3::text[]::uuid[]) AND i.deleted_at IS NULL`, tx.ProjectID, d.Id, content.Issues)
+			WHERE i.project_id=$1 AND i.id=ANY($3::text[]::uuid[])`, tx.ProjectID, d.Id, content.Issues)
 		if err != nil {
 			return d, err
 		}

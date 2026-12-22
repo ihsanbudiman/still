@@ -82,6 +82,36 @@ func TestIssueLinkDirectionPagingReplayAndVisibility(t *testing.T) {
 	expect(t, s.send(member, "DELETE", "/issue-links/"+newLink.Id, "remove-hidden", fields{}), 404)
 }
 
+func TestRetainedChipReappearsInBothProjectionsAfterIssueRestore(t *testing.T) {
+	s := setup(t)
+	docs.Register(s.mux, s.db)
+	a := s.admin
+	b := s.project(t, "RC", a, api.Workspace)
+	i := s.card(t, b, "Referenced", 0)
+	chip := collabAtom("issueChip", i.Id)
+	input := api.CreateDocInput{Title: "Notes", Body: collaborationBody("See", chip)}
+	d := decode[api.DocSummary](t, s.request(a, "/projects/RC/docs", "create", input), 201)
+	path, links := "/docs/"+d.Id, issuePath(i)+"/links"
+	deleted := decode[api.BatchResult](t, s.send(a, "DELETE", issuePath(i), "delete", fields{}), 200)
+	save := api.SaveDocInput{ExpectedVersion: d.Version, Title: d.Title, Body: collaborationBody("Updated text", chip)}
+	expect(t, s.send(a, "PUT", path, "save", save), 200)
+	expect(t, s.request(a, "/projects/RC/docs", "new-hidden-chip", input), 404)
+	if page := decode[api.DocDetail](t, s.request(a, path, "", nil), 200); len(page.Issues) != 0 {
+		t.Fatal("retained chip exposed a deleted issue")
+	}
+	expect(t, s.request(a, links, "", nil), 404)
+
+	expect(t, s.request(a, "/delete-batches/"+*deleted.BatchId+"/restore", "restore", fields{}), 200)
+	page := decode[api.DocDetail](t, s.request(a, path, "", nil), 200)
+	if len(page.Issues) != 1 || page.Issues[0].Issue.Id != i.Id || !page.Issues[0].Embedded || page.Issues[0].Manual {
+		t.Fatal("restored issue missing from the saved page")
+	}
+	back := decode[api.IssueLinks](t, s.request(a, links, "", nil), 200)
+	if back.DocCount != 1 || len(back.Docs) != 1 || back.Docs[0] != (api.DocLink{Id: d.Id, Title: d.Title, Embedded: true}) {
+		t.Fatal("restored issue missing its embedded page backlink")
+	}
+}
+
 func TestPageDiscussionsAndIndependentDocumentLinks(t *testing.T) {
 	s := setup(t)
 	docs.Register(s.mux, s.db)

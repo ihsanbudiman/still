@@ -11,6 +11,7 @@ import (
 
 type Target struct {
 	IssueID, DocID string
+	CommentID      string // Only the authorized comment being edited can retain its own bindings.
 	Document       bool
 	Previous       api.RichText
 }
@@ -99,8 +100,8 @@ func Validate(ctx context.Context, tx *change.Tx, body api.RichText, limit int, 
 		err = tx.DB().QueryRow(ctx, `SELECT count(*) FROM attachments a WHERE a.project_id=$1
     AND a.id=ANY($2::uuid[]) AND a.image AND a.state='ready'
     AND (a.issue_id=$3 OR a.doc_id=$4 OR EXISTS (
-       SELECT FROM attachment_refs r WHERE r.project_id=a.project_id AND r.attachment_id=a.id AND (r.issue_id=$3 OR r.doc_id=$4)
-    ))`, tx.ProjectID, c.Images, optional(target.IssueID), optional(target.DocID)).Scan(&count)
+       SELECT FROM attachment_refs r WHERE r.project_id=a.project_id AND r.attachment_id=a.id AND (r.issue_id=$3 OR r.doc_id=$4 OR r.comment_id=$5)
+    ))`, tx.ProjectID, c.Images, optional(target.IssueID), optional(target.DocID), optional(target.CommentID)).Scan(&count)
 		if err != nil {
 			return Content{}, err
 		}

@@ -8,6 +8,7 @@ import (
 
 	"still/internal/api"
 	"still/internal/change"
+	"still/internal/collab"
 	"still/internal/docs"
 )
 
@@ -100,8 +101,7 @@ func (h handler) readCommentPage(w http.ResponseWriter, r *http.Request, d discu
 			args["parent"] = parent
 			where += `AND c.parent_id=@parent AND c.deleted_at IS NULL`
 		} else {
-			where += `AND c.parent_id IS NULL AND (c.deleted_at IS NULL OR EXISTS (
-				SELECT FROM comments r WHERE r.project_id=c.project_id AND r.parent_id=c.id AND r.deleted_at IS NULL))`
+			where += `AND ` + collab.VisibleThreadRoot
 			if d.doc == "" {
 				args["issue"] = d.issue
 				where += ` AND c.issue_id=@issue`

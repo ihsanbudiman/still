@@ -134,11 +134,17 @@ describe('inline discussions', () => {
       anchor: { ...anchor, currentStart: 0, currentEnd: 3 }
     };
     const resolved = { ...placed, id: 'resolved', anchor: { ...placed.anchor, resolved: true } };
-    const threads = [comment, placed, resolved, { ...placed, id: 'removed', deleted: true }];
+    const threads = [
+      comment,
+      placed,
+      resolved,
+      { ...placed, id: 'retained', deleted: true, replyCount: 1 }
+    ];
     expect(threadHighlights(text, threads)).toEqual([]);
     expect(threadHighlights(passage.quote.repeat(2), threads)).toEqual([
-      { id: 'placed', start: 0, end: 3 }
+      { id: 'placed', start: 0, end: 3 },
+      { id: 'retained', start: 0, end: 3 }
     ]);
-    expect(threadHighlights(passage.quote, threads, 'resolved')).toHaveLength(2);
+    expect(threadHighlights(passage.quote, threads, 'resolved')).toHaveLength(3);
   });
 });

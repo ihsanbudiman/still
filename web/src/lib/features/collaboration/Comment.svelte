@@ -47,7 +47,7 @@
   const busy = $derived(draft.pending || refreshing);
 
   async function change(emoji?: string) {
-    if (busy || comment.deleted) return;
+    if (busy || (comment.deleted && emoji)) return;
     const { id } = comment;
     let result;
     if (emoji && writable) {
@@ -103,32 +103,34 @@
           {dated(comment.createdAt)}{comment.editedAt ? ' · Edited' : ''}
         </time>
       </div>
-      {#if anchor}
-        <div class="border-s-2 border-input ps-2 mb-2">
-          <blockquote class="whitespace-pre-wrap line-clamp-3" title={anchor.quote}>
-            {anchor.quote}
-          </blockquote>
-          <div class="flex flex-wrap items-center gap-1 text-xs">
-            {#if placed && selectComment}
-              <Button variant="ghost" size="sm" onclick={() => selectComment?.(comment.id)}>
-                Show passage
-              </Button>
-            {:else if !placed}
-              <span class="text-muted-foreground">Unplaced ·</span>
-            {/if}
-            <span class="text-muted-foreground">
-              {anchor.resolved ? 'Resolved' : 'Open'}{anchor.resolvedBy
-                ? ' by ' + anchor.resolvedBy.name
-                : ''}
-            </span>
-            {#if canResolve}
-              <Button variant="outline" size="sm" disabled={busy} onclick={() => change()}>
-                {anchor.resolved ? 'Reopen thread' : 'Resolve thread'}
-              </Button>
-            {/if}
-          </div>
+    {/if}
+    {#if anchor}
+      <div class="border-s-2 border-input ps-2 mb-2">
+        <blockquote class="whitespace-pre-wrap line-clamp-3" title={anchor.quote}>
+          {anchor.quote}
+        </blockquote>
+        <div class="flex flex-wrap items-center gap-1 text-xs">
+          {#if placed && selectComment}
+            <Button variant="ghost" size="sm" onclick={() => selectComment?.(comment.id)}>
+              Show passage
+            </Button>
+          {:else if !placed}
+            <span class="text-muted-foreground">Unplaced ·</span>
+          {/if}
+          <span class="text-muted-foreground">
+            {anchor.resolved ? 'Resolved' : 'Open'}{anchor.resolvedBy
+              ? ' by ' + anchor.resolvedBy.name
+              : ''}
+          </span>
+          {#if canResolve}
+            <Button variant="outline" size="sm" disabled={busy} onclick={() => change()}>
+              {anchor.resolved ? 'Reopen thread' : 'Resolve thread'}
+            </Button>
+          {/if}
         </div>
-      {/if}
+      </div>
+    {/if}
+    {#if !comment.deleted}
       <RichDraft {options} {target} {refresh} {comment}>
         {#snippet actions()}
           {#each comment.reactions ?? [] as reaction (reaction.emoji)}
@@ -193,12 +195,12 @@
         {/snippet}
       </RichDraft>
       {#if copyStatus}<p class="text-muted-foreground" role="status">{copyStatus}</p>{/if}
-      {#if draft.error}
-        <p role="alert">
-          {failure(draft.error)}
-          <Button size="sm" variant="ghost" onclick={() => draft.reset()}>Dismiss</Button>
-        </p>
-      {/if}
+    {/if}
+    {#if draft.error}
+      <p role="alert">
+        {failure(draft.error)}
+        <Button size="sm" variant="ghost" onclick={() => draft.reset()}>Dismiss</Button>
+      </p>
     {/if}
   </div>
 </div>

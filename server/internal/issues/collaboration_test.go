@@ -101,6 +101,51 @@ func TestThreadPagingReactionsAndModeratedTombstone(t *testing.T) {
 	}
 }
 
+func (s *site) issueImage(t *testing.T, project, issue string) string {
+	t.Helper()
+	a := s.admin
+	var image string
+	err := s.db.QueryRow(t.Context(), `INSERT INTO attachments(workspace_id,project_id,issue_id,author_id,name,media_type,size,image,digest,object_key,state,cleanup_at)
+		VALUES ($1,$2,$3,$4,'one.png','image/png',1,true,decode(repeat('00',32),'hex'),'one','ready',NULL) RETURNING id`, a.workspace, project, issue, a.id).Scan(&image)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return image
+}
+
+func TestDuplicateCommentRetainsOnlyItsOwnImageBinding(t *testing.T) {
+	s := setup(t)
+	a := s.admin
+	b := s.project(t, "IM", a, api.Workspace)
+	source := s.card(t, b, "Source", 0)
+	image := s.issueImage(t, b.Project.Id, source.Id)
+	picture := collabAtom("privateImage", image)
+	body := collaborationBody("Original", picture)
+	save := func(i api.Issue, key string, body api.RichText) response {
+		return s.send(a, "PUT", issuePath(i)+"/body", key, api.SaveBodyInput{ExpectedBodyVersion: i.BodyVersion, Body: body})
+	}
+	expect(t, save(source, "embed", body), 200)
+	dup := decode[api.Issue](t, s.request(a, issuePath(source)+"/duplicate", "duplicate", fields{}), 201)
+	comments := issuePath(dup) + "/comments"
+	post := func(key string, body api.RichText) response {
+		return s.request(a, comments, key, api.CreateCommentInput{Body: body})
+	}
+	c := decode[api.IssueComment](t, post("with-image", body), 201)
+	expect(t, save(dup, "clear-description", richtext.Plain("Removed")), 200)
+	edit := func(c api.IssueComment, key string, body api.RichText) response {
+		return s.send(a, "PATCH", "/comments/"+c.Id, key, api.EditCommentInput{ExpectedVersion: c.Version, Body: body})
+	}
+	c = decode[api.IssueComment](t, edit(c, "retain", collaborationBody("Edited", picture)), 200)
+	s.assertWorkflow(t, `SELECT count(*)=1 FROM attachment_refs WHERE comment_id=$1 AND attachment_id=$2`, c.Id, image)
+
+	// The surviving binding is not permission for another comment to use it.
+	expect(t, post("borrow", body), 404)
+	sibling := decode[api.IssueComment](t, post("sibling", richtext.Plain("Other")), 201)
+	expect(t, edit(sibling, "borrow-on-edit", body), 404)
+	c = decode[api.IssueComment](t, edit(c, "remove-image", richtext.Plain("No image")), 200)
+	expect(t, edit(c, "reintroduce", body), 404)
+}
+
 func TestWatcherEligibilityMentionsAndBindings(t *testing.T) {
 	s := setup(t)
 	a := s.admin
@@ -131,12 +176,7 @@ func TestWatcherEligibilityMentionsAndBindings(t *testing.T) {
 	}
 	expect(t, watch(viewer, "again", true), 200)
 	expect(t, watch(a, "directory", true), 200)
-	var image string
-	err := s.db.QueryRow(t.Context(), `INSERT INTO attachments(workspace_id,project_id,issue_id,author_id,name,media_type,size,image,digest,object_key,state,cleanup_at)
-		VALUES ($1,$2,$3,$4,'one.png','image/png',1,true,decode(repeat('00',32),'hex'),'one','ready',NULL) RETURNING id`, a.workspace, b.Project.Id, i.Id, a.id).Scan(&image)
-	if err != nil {
-		t.Fatal(err)
-	}
+	image := s.issueImage(t, b.Project.Id, i.Id)
 	mention := collabAtom("mention", viewer.id)
 	picture := collabAtom("privateImage", image)
 	body := collaborationBody("Look here", mention, mention, picture)

@@ -48,8 +48,8 @@ func (d discussion) activity(ctx context.Context, tx *change.Tx, action string) 
 	return recordActivity(ctx, tx, d.issue, action)
 }
 
-func (d discussion) validate(ctx context.Context, tx *change.Tx, body, previous api.RichText) (collab.Content, error) {
-	content, err := collab.Validate(ctx, tx, body, 10000, collab.Target{IssueID: d.issue, DocID: d.doc, Previous: previous})
+func (d discussion) validate(ctx context.Context, tx *change.Tx, commentID string, body, previous api.RichText) (collab.Content, error) {
+	content, err := collab.Validate(ctx, tx, body, 10000, collab.Target{IssueID: d.issue, DocID: d.doc, CommentID: commentID, Previous: previous})
 	if err == nil && strings.TrimSpace(content.Text) == "" {
 		err = change.Invalid("Write a comment before saving.")
 	}
@@ -145,7 +145,7 @@ func (h handler) createComment(w http.ResponseWriter, r *http.Request, d discuss
 				}
 				event.Kind, event.ReplyTo = "reply", parent.author
 			}
-			content, err := d.validate(ctx, tx, in.Body, nil)
+			content, err := d.validate(ctx, tx, "", in.Body, nil)
 			if err != nil {
 				return nil, err
 			}
@@ -224,7 +224,7 @@ func (h handler) changeComment(w http.ResponseWriter, r *http.Request, input any
 			if err := tx.DB().QueryRow(ctx, `SELECT body FROM comments WHERE project_id=$1 AND id=$2`, tx.ProjectID, id).Scan(&previous); err != nil {
 				return nil, err
 			}
-			content, err := c.validate(ctx, tx, *body, previous)
+			content, err := c.validate(ctx, tx, id, *body, previous)
 			if err != nil {
 				return nil, err
 			}
