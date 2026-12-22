@@ -49,6 +49,12 @@ export function pasted(node: JSONContent): JSONContent {
       const href = mark.attrs?.href;
       return typeof href === 'string' && safeLink(href) ? [{ type: 'link', attrs: { href } }] : [];
     });
+  if (node.type === 'tableCell' || node.type === 'tableHeader') {
+    // Widths from spreadsheet/HTML copies are presentation only. Preserve
+    // spans for validation: silently flattening a merge can shift cell data.
+    const { colspan = 1, rowspan = 1, align = null } = node.attrs ?? {};
+    clean.attrs = { colspan, rowspan, align, colwidth: null };
+  }
   if (node.type === 'orderedList') {
     const start = node.attrs?.start;
     clean.attrs = { start: Number.isInteger(start) && start > 0 && start <= 1_000_000 ? start : 1 };

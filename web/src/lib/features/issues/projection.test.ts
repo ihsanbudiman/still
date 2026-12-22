@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { getSchema } from '@tiptap/core';
 import { extensions } from './extensions';
-import { highlightsFor, passage, projection } from './projection';
+import type { EditorSource } from './editor';
+import { highlightsFor, nextThread, passage, projection } from './projection';
 import { cleanDocument, plain, textOf } from './document';
 
 const schema = getSchema(extensions(true, () => undefined));
@@ -94,6 +95,61 @@ describe('discussion anchors', () => {
     expect(marks).toHaveLength(1);
     expect(marks[0]).toMatchObject({ from: 133, to: 135 });
     expect(doc.toJSON()).toEqual(before);
+  });
+  it('keeps exact selectors for identical and overlapping passages and cycles in discussion order', () => {
+    const doc = schema.nodeFromJSON(plain('abcdef'));
+    const before = doc.toJSON();
+    const anchors = [
+      { id: 'first', start: 0, end: 4 },
+      { id: 'second', start: 0, end: 4 },
+      { id: 'third', start: 2, end: 6 }
+    ];
+    const decorations = highlightsFor(doc, anchors, 'second').find();
+    for (const { id } of anchors) {
+      expect(decorations).toContainEqual(
+        expect.objectContaining({
+          type: expect.objectContaining({
+            attrs: {
+              nodeName: 'span',
+              'data-thread': id,
+              class: id === 'second' ? 'passage selected' : 'passage'
+            }
+          })
+        })
+      );
+    }
+    const hits = new Set(['third', 'second', 'first']);
+    expect(nextThread(anchors, hits)).toBe('first');
+    expect(nextThread(anchors, hits, 'first')).toBe('second');
+    expect(nextThread(anchors, hits, 'second')).toBe('third');
+    expect(nextThread(anchors, hits, 'third')).toBe('first');
+    expect(nextThread(anchors, new Set(['second']))).toBe('second');
+    expect(doc.toJSON()).toEqual(before);
+  });
+  it('resolves labels from current authorized data without changing stored atoms', () => {
+    let source: EditorSource | undefined;
+    const live = getSchema(extensions(true, () => source));
+    const mention = live.node('mention', { id });
+    const chip = live.node('issueChip', { id });
+    const render = (node: typeof chip) => node.type.spec.toDOM!(node);
+    const grant = (name: string, title: string) =>
+      ({
+        options: { project: { key: 'PROJ' }, people: [{ id, name }] },
+        issues: [{ id, key: 'PROJ-1', title }]
+      }) as unknown as EditorSource;
+    expect(render(mention)).toContain('@Unavailable member');
+    expect(render(chip)).toContain('Unavailable issue');
+    source = grant('Alex', 'Initial');
+    expect(render(mention)).toContain('@Alex');
+    expect(render(chip)).toContain('PROJ-1 · Initial');
+    source = grant('Alexandra', 'Renamed');
+    expect(render(mention)).toContain('@Alexandra');
+    expect(render(chip)).toContain('PROJ-1 · Renamed');
+    source = undefined;
+    expect(render(mention)).toContain('@Unavailable member');
+    expect(render(chip)).toContain('Unavailable issue');
+    expect(mention.toJSON()).toEqual({ type: 'mention', attrs: { id } });
+    expect(chip.toJSON()).toEqual({ type: 'issueChip', attrs: { id } });
   });
   it('stores only authorized references on inline atoms', () => {
     for (const type of ['mention', 'issueChip', 'privateImage']) {

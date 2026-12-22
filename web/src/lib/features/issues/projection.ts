@@ -61,10 +61,22 @@ export function highlightsFor(doc: PMNode, highlights: Highlight[], active?: str
       return [];
     return [
       Decoration.inline(positions[start], positions[end], {
+        // A wrapper per annotation prevents ProseMirror from combining
+        // overlapping data-thread attributes on the same DOM element.
+        nodeName: 'span',
         class: id === active ? 'passage selected' : 'passage',
         'data-thread': id
       })
     ];
   });
   return DecorationSet.create(doc, annotations);
+}
+
+// A click on nested wrappers targets the innermost one. Follow the same
+// order as keyboard navigation, independent of ProseMirror's nesting order.
+export function nextThread(highlights: Highlight[], hits: Set<string>, previous?: string) {
+  const ids = highlights.filter(({ id }) => hits.has(id)).map(({ id }) => id);
+  if (!ids.length) return;
+  const index = previous ? ids.indexOf(previous) : -1;
+  return ids[(index + 1) % ids.length];
 }

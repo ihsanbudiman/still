@@ -1,4 +1,4 @@
-import { Node, type Extensions } from '@tiptap/core';
+import { Node, type Extensions, type NodeViewRenderer } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { TableKit } from '@tiptap/extension-table';
 import { TaskList, TaskItem } from '@tiptap/extension-list';
@@ -6,7 +6,11 @@ import { safeLink } from './document';
 import { fileUrl } from '../files/transport';
 import type { EditorSource } from './editor';
 
-export function extensions(page: boolean, context: () => EditorSource | undefined): Extensions {
+export function extensions(
+  page: boolean,
+  context: () => EditorSource | undefined,
+  referenceView?: NodeViewRenderer
+): Extensions {
   const kit = StarterKit.configure({
     heading: { levels: page ? [1, 2, 3] : [2, 3] },
     trailingNode: false,
@@ -25,6 +29,7 @@ export function extensions(page: boolean, context: () => EditorSource | undefine
       addAttributes() {
         return { id: { default: null, rendered: false } };
       },
+      addNodeView: name !== 'privateImage' && referenceView ? () => referenceView : null,
       renderHTML({ node }) {
         const id = String(node.attrs.id);
         const source = context();

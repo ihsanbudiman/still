@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import { Editor, getSchema } from '@tiptap/core';
+  import { Editor, getSchema, type NodeViewRenderer } from '@tiptap/core';
   import { extensions } from './extensions';
   import Placeholder from '@tiptap/extension-placeholder';
   import { DOMSerializer, Slice } from '@tiptap/pm/model';
@@ -10,7 +10,8 @@
 </script>
 
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
+  import { SvelteMap } from 'svelte/reactivity';
   import {
     Bold,
     Italic,
@@ -27,13 +28,16 @@
     SquareCode
   } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
-  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { AtSign, ImagePlus, ListChecks, SquareCheck, Table2, Heading1 } from '@lucide/svelte';
   import { searchIssues, type RichText, type IssueRef } from '$lib/api/client';
   import { failure, newRetryKey, retryable } from '$lib/state/requests';
   import { useSession } from '$lib/state/session';
-  import { uploadAttachment } from '../files/transport';
-  import { passage, highlightsFor } from './projection';
+  import { useProjectDenial } from '$lib/state/project-denial';
+  import { uploadAttachment, type AttachmentTarget } from '../files/transport';
+  import { passage, highlightsFor, nextThread } from './projection';
+  import { editorClipboard } from './editor-clipboard';
+  import { canInsertTable, contentGuard, contentProblem } from './editor-rules';
   import type { DocumentProps } from './editor';
 
   let {
@@ -55,15 +59,72 @@
   }: DocumentProps = $props();
   const session = useSession();
   const client = useQueryClient();
-  const picked = new Map<string, IssueRef>();
-  const context = () =>
-    source ? { ...source, issues: [...picked.values(), ...(source.issues ?? [])] } : undefined;
+  const denied = untrack(() => useProjectDenial(source?.options.project.id ?? ''));
+  const picked = new SvelteMap<string, IssueRef>();
+  const lookup = $derived(
+    source ? { ...source, issues: [...(source.issues ?? []), ...picked.values()] } : undefined
+  );
+  const context = () => lookup;
+  // Picker results are only a fallback for newly inserted, unsaved links.
+  // Once the server supplies a link, a later deletion must not resurrect it.
+  $effect(() => {
+    for (const issue of source?.issues ?? []) picked.delete(issue.id);
+  });
+
+  // Update only the contents of the leaf view, never the document, history
+  // or selection. Use the same authorized renderer as static comments.
+  const referenceView: NodeViewRenderer = ({ node }) => {
+    const dom = document.createElement('span');
+    const destroy = $effect.root(() => {
+      $effect(() => {
+        const rendered = DOMSerializer.renderSpec(document, node.type.spec.toDOM!(node)).dom;
+        if (!dom.firstChild?.isEqualNode(rendered)) dom.replaceChildren(rendered);
+      });
+    });
+    return { dom, destroy };
+  };
+
+  let editError = $state('');
+  const report = (message: string) => (editError = message);
+  const clipboard = editorClipboard(report);
+  const owner = $derived(
+    JSON.stringify([
+      session.scope,
+      source?.options.project.id,
+      source?.target?.kind,
+      source?.target?.id
+    ])
+  );
+  type Upload = { target: AttachmentTarget; file: File; key: string; signal: AbortSignal };
+  const upload = createMutation(() => ({
+    gcTime: 0,
+    mutationFn: ({ target, file, key, signal }: Upload) =>
+      uploadAttachment(target, file, key, signal),
+    onError: denied
+  }));
   const imageAllowed = $derived(!!source?.target && session.me.permissions.includes('file.write'));
   let fileInput = $state<HTMLInputElement>();
   let uploading = $state(false);
   let uploadError = $state('');
   let retry = $state.raw<{ file: File; key: string }>();
   let pendingFile: AbortController | undefined;
+  // The session layout keys the editor by QueryClient. Also revoke local
+  // capabilities if this same component is reused for another target.
+  $effect(() => {
+    owner;
+    return () => {
+      clipboard.clear();
+      picked.clear();
+      pendingFile?.abort();
+      pendingFile = undefined;
+      retry = undefined;
+      uploadError = '';
+      editError = '';
+      if (uploading) busy?.(false);
+      uploading = false;
+    };
+  });
+
   async function insertImage(file: File, key = newRetryKey()) {
     const e = editor,
       target = source?.target;
@@ -81,12 +142,13 @@
     const task = new AbortController();
     pendingFile = task;
     const before = e.state.doc;
+    const uploadOwner = owner;
     const at = { from: e.state.selection.from, to: e.state.selection.to };
     uploading = true;
     busy?.(true);
     try {
-      const fileInfo = await uploadAttachment(target, file, key, task.signal);
-      if (e.isDestroyed || task.signal.aborted || target.id !== source?.target?.id) return;
+      const fileInfo = await upload.mutateAsync({ target, file, key, signal: task.signal });
+      if (e.isDestroyed || task.signal.aborted || uploadOwner !== owner || !source) return;
       if (!e.state.doc.eq(before)) {
         uploadError = 'The content changed. The uploaded image is available in Attachments.';
       } else {
@@ -106,11 +168,13 @@
         ]
       });
     } catch (error) {
-      if (task.signal.aborted) return;
+      if (task.signal.aborted || uploadOwner !== owner) return;
       uploadError = failure(error);
       if (retryable(error)) retry = { file, key };
     } finally {
       if (!task.signal.aborted) {
+        upload.reset();
+        pendingFile = undefined;
         uploading = false;
         busy?.(false);
       }
@@ -125,6 +189,7 @@
   let list = $state<HTMLDivElement>();
   const listId = $props.id();
   let inTable = $state(false);
+  let allowTable = $state(false);
   $effect(() => {
     const requested = suggest?.mode === 'issues' ? suggest.query : '';
     const timer = setTimeout(() => (search = requested), 150);
@@ -178,7 +243,7 @@
         .map((issue) => ({
           name: issue.key + ' · ' + issue.title,
           select: (e) => {
-            picked.set(issue.id, issue);
+            if (!source?.issues?.some((ref) => ref.id === issue.id)) picked.set(issue.id, issue);
             e.chain()
               .focus()
               .insertContent([
@@ -197,14 +262,13 @@
         name: 'Heading 1',
         select: (e) => e.chain().focus().toggleHeading({ level: 1 }).run()
       });
-      commands.push(
-        { name: 'Checklist', select: (e) => e.chain().focus().toggleTaskList().run() },
-        {
+      commands.push({ name: 'Checklist', select: (e) => e.chain().focus().toggleTaskList().run() });
+      if (allowTable)
+        commands.push({
           name: 'Table',
           select: (e) =>
             e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
-        }
-      );
+        });
       if (source) commands.push({ name: 'Issue', select: () => insertTrigger('#') });
     }
     if (source) commands.push({ name: 'Mention', select: () => insertTrigger('@') });
@@ -340,6 +404,33 @@
     link = undefined;
   }
 
+  const pageText = $derived(highlights.length ? Array.from(textOf(body)) : []);
+  let lastThread: string | undefined;
+  function clickPassage(event: MouseEvent) {
+    if (
+      update ||
+      !thread ||
+      !window.getSelection()?.isCollapsed ||
+      !(event.target instanceof Element)
+    )
+      return false;
+    const hits = new Set<string>();
+    let element = event.target.closest<HTMLElement>('[data-thread]');
+    while (element?.dataset.thread) {
+      hits.add(element.dataset.thread);
+      element = element.parentElement?.closest<HTMLElement>('[data-thread]') ?? null;
+    }
+    const id =
+      activeHighlight && hits.has(activeHighlight)
+        ? activeHighlight
+        : nextThread(highlights, hits, lastThread);
+    if (!id) return false;
+    event.preventDefault();
+    lastThread = id;
+    thread(id);
+    return true;
+  }
+
   let lastBody: RichText;
   onMount(() => {
     if (!update && !pageMode) return;
@@ -349,28 +440,31 @@
       content: body,
       editable: !!update && !disabled,
       autofocus: focus ? 'end' : false,
-      extensions: [...extensions(pageMode, context), Placeholder.configure({ placeholder })],
+      extensions: [
+        ...extensions(pageMode, context, referenceView),
+        Placeholder.configure({ placeholder })
+      ],
       editorProps: {
         attributes: update
           ? { role: 'textbox', 'aria-label': label ?? 'Editor', 'aria-multiline': 'true' }
           : { role: 'article', 'aria-label': label ?? 'Page content', tabindex: '0' },
-        handleClick: (_, __, event) => {
-          const element =
-            event.target instanceof Element
-              ? event.target.closest<HTMLElement>('[data-thread]')
-              : null;
-          if (!update && element?.dataset.thread && window.getSelection()?.isCollapsed) {
-            thread?.(element.dataset.thread);
-            return true;
-          }
-          return false;
-        },
+        handleDOMEvents: update
+          ? { copy: clipboard.copy, cut: clipboard.copy }
+          : { click: (_, event) => clickPassage(event) },
         // ProseMirror matches node and mark types by identity, not by name.
-        transformPasted: (slice, view) =>
-          slice.size ? Slice.fromJSON(view.state.schema, pasted(slice.toJSON())) : slice,
+        transformPasted: (slice, view) => {
+          if (!slice.size) return slice;
+          const normalized = Slice.fromJSON(view.state.schema, pasted(slice.toJSON()));
+          const problem = contentProblem(normalized.content);
+          if (!problem) return normalized;
+          report(problem);
+          return Slice.empty;
+        },
+        handleDrop: (_, __, slice) => !slice.size,
         // A clipboard image or other unsupported node may parse to an
         // empty slice. Replacing a selection with that slice deletes text.
-        handlePaste: (_, event, slice) => {
+        handlePaste: (view, event, slice, plain) => {
+          if (clipboard.paste(view, event, plain)) return true;
           const files = event.clipboardData?.files;
           if (files?.length) {
             if (!imageAllowed)
@@ -414,6 +508,7 @@
         queueMicrotask(() => {
           if (editor.isDestroyed || !update) return;
           inTable = editor.isActive('table');
+          allowTable = canInsertTable(editor.state.selection);
           if (transaction.docChanged || transaction.selectionSet) suggestAt(editor);
           active = actions
             .filter(([name]) =>
@@ -429,6 +524,8 @@
         update?.(lastBody);
       }
     });
+    if (update) instance.registerPlugin(contentGuard(report));
+    allowTable = canInsertTable(instance.state.selection);
     editor = instance;
     const selectedText = () => copySelection(instance);
     const keyboard = (event: KeyboardEvent) => {
@@ -456,8 +553,6 @@
     return () => {
       document.removeEventListener('selectionchange', selectedText);
       window.removeEventListener('keydown', keyboard);
-      pendingFile?.abort();
-      if (uploading) busy?.(false);
       instance.destroy();
     };
   });
@@ -469,7 +564,8 @@
   $effect(() => {
     if (editor && body !== lastBody) {
       lastBody = body;
-      editor.commands.setContent(body, { emitUpdate: false });
+      if (!editor.state.doc.eq(editor.schema.nodeFromJSON(body)))
+        editor.commands.setContent(body, { emitUpdate: false });
     }
   });
   $effect(() => {
@@ -545,7 +641,7 @@
           variant="ghost"
           aria-label="Insert table"
           title="Insert table"
-          disabled={disabled || !editor || inTable}
+          disabled={disabled || !editor || !allowTable}
           onmousedown={(e) => e.preventDefault()}
           onclick={() =>
             editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
@@ -647,6 +743,12 @@
         >
           Delete table
         </Button>
+      </div>
+    {/if}
+    {#if editError}
+      <div role="alert" class="p-2 flex items-center gap-1 text-destructive">
+        {editError}
+        <Button size="sm" variant="ghost" onclick={() => (editError = '')}>Dismiss</Button>
       </div>
     {/if}
     {#if uploading}<p class="px-3 py-1 text-muted-foreground" role="status">
@@ -761,6 +863,21 @@
     {/if}
   </div>
 {:else if pageMode}
+  {#if thread && highlights.length}
+    <nav class="sr-only focus-within:not-sr-only" aria-label="Passage discussions">
+      {#each highlights as item, i (item.id)}
+        <button
+          type="button"
+          class="block max-w-full truncate underline"
+          onclick={() => thread?.(item.id)}
+        >
+          Open discussion {i + 1} of {highlights.length}: {pageText
+            .slice(item.start, Math.min(item.end, item.start + 60))
+            .join('')}
+        </button>
+      {/each}
+    </nav>
+  {/if}
   <div class="rich page reader" bind:this={root}></div>
 {:else}
   <div class="rich text-secondary-foreground" {@attach render}></div>
@@ -882,7 +999,8 @@
     box-shadow: inset 0 -1px #b5832c;
     cursor: pointer;
   }
-  .rich :global(.passage.selected) {
+  .rich :global(.passage.selected),
+  .rich :global(.passage.selected .passage) {
     background: light-dark(#ffe297, #765123);
     box-shadow: inset 0 -2px #ac6e1c;
   }
