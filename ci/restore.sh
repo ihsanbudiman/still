@@ -139,6 +139,12 @@ expect 'SELECT NOT EXISTS(SELECT FROM sessions) AND NOT EXISTS(SELECT FROM login
     AND NOT EXISTS(SELECT FROM account_handoffs WHERE used_at IS NULL AND revoked_at IS NULL)' t
 expect 'SELECT count(*) FROM attachments' 1
 [ "$(manifest)" = "$snapshot" ] || fail 'Recovered attachment manifest differs.'
+expect "SELECT count(*)=2 AND max(d.body_version)=2 FROM issue_documents d
+    JOIN projects p ON p.id=d.project_id WHERE p.key='FS'" t
+expect "SELECT count(*)=1 FROM issue_history_full
+    WHERE issue_key='FS-1' AND action='body' AND before_state->>'description'=''
+    AND after_state->>'description'='Stored by WAL'
+    AND after_state#>>'{body,content,0,content,0,text}'='Stored by WAL'" t
 private_bucket
 s3 '
     test "$(aws s3api list-objects-v2 --bucket still-files --no-paginate --query KeyCount --output text)" = 0

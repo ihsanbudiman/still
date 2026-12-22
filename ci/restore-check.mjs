@@ -50,6 +50,13 @@ async function edit(expected, value) {
 }
 
 const historyPath = `/issues/${issue}/history`;
+const savedBody = {
+  type: 'doc',
+  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Stored by WAL' }] }]
+};
+async function saveDescription(expectedBodyVersion, body) {
+  await api(`/issues/${issue}/body`, 200, { expectedBodyVersion, body }, 'PUT');
+}
 if (phase === 'freeze') {
   await api('/auth/login', 200, member);
   const { secret } = await api('/me/security/setup', 200, { password });
@@ -63,6 +70,7 @@ if (phase === 'freeze') {
     kind: 'invite', role: 'viewer', email: 'invite@still.test',
     tokenDigest: createHash('sha256').update(randomBytes(32)).digest('hex')
   });
+  await saveDescription(1, savedBody);
   await edit('Original issue', frozen);
   const history = await api(historyPath);
   assert.ok(history.items.some(row => row.changes.some(c => c.field === 'Title' && c.after === frozen)));
@@ -73,6 +81,7 @@ if (phase === 'freeze') {
   cookie = proof.cookie;
   if (phase === 'later') {
     await edit(frozen, 'Committed AFTER the restore point');
+    await saveDescription(2, { type: 'doc', content: [{ type: 'paragraph' }] });
   } else {
     await api('/me', 401);
     cookie = undefined;
@@ -81,11 +90,16 @@ if (phase === 'freeze') {
     const { sessionTag: originalTag, ...originalIdentity } = proof.me;
     assert.ok(sessionTag && originalTag && sessionTag !== originalTag);
     assert.deepEqual(restoredIdentity, originalIdentity);
-    assert.equal((await api('/projects/FS/issues/1')).title, frozen);
+    const restored = await api('/projects/FS/issues/1');
+    assert.equal(restored.title, frozen);
+    assert.equal(restored.bodyVersion, 2);
+    assert.equal(restored.description, 'Stored by WAL');
+    assert.deepEqual(restored.body, savedBody);
     assert.deepEqual(await api(historyPath), proof.history);
     assert.deepEqual((await api(path)).items, [original]);
     assert.deepEqual(await api(content), await readFile(`${scratch}/blob`));
     await edit(frozen, 'Written on the recovered timeline');
+    await saveDescription(2, { type: 'doc', content: [{ type: 'paragraph' }] });
     const data = new FormData();
     const bytes = Buffer.from('New private file after recovery.');
     data.append('file', new Blob([bytes], { type: 'text/plain' }), 'after.txt');
