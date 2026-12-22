@@ -49,6 +49,7 @@
     "bits-ui": "^2.24.3",
     "clsx": "^2.1.1",
     "tailwind-merge": "^3.4.0",
-    "tailwind-variants": "^3.3.0"
+    "tailwind-variants": "^3.3.0",
+    "uqr": "0.1.2"
   }
 }

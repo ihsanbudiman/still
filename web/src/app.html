@@ -5,6 +5,14 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <link rel="icon" href="/still.svg" />
     <script>
+      if (/^\/(invite|reset)\/?$/.test(location.pathname) && location.hash) {
+        const token = location.hash.slice(1);
+        history.replaceState(history.state, '', location.pathname);
+        if (/^[A-Za-z0-9_-]{43}$/.test(token)) {
+          window.stillHandoff = { path: location.pathname, token };
+          addEventListener('pagehide', () => delete window.stillHandoff, { once: true });
+        }
+      }
       try {
         const preference = localStorage.getItem('stillTheme');
         if (preference === 'light' || preference === 'dark')
