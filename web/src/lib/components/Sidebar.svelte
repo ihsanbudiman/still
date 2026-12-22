@@ -2,6 +2,7 @@
   import {
     ChevronsUpDown,
     CircleUserRound,
+    Files,
     Keyboard,
     LockKeyhole,
     LogOut,
@@ -10,11 +11,12 @@
     Search,
     SunMoon
   } from '@lucide/svelte';
-  import { myWork, viewPath } from '$lib/state/navigation';
+  import { myWork, viewPath, type View } from '$lib/state/navigation';
   import { toggleTheme, applyTheme } from '$lib/state/theme';
   import { useSession } from '$lib/state/session';
   import type { Project } from '$lib/api/client';
   import Avatar from './Avatar.svelte';
+  import InboxLink from '$lib/features/inbox/InboxLink.svelte';
   import Menu from './Menu.svelte';
 
   let {
@@ -22,6 +24,7 @@
     shortcuts,
     navigate,
     isMine,
+    view,
     count,
     projects,
     projectKey,
@@ -31,6 +34,7 @@
     shortcuts: () => void;
     navigate: () => void;
     isMine: boolean;
+    view: View;
     count: number;
     projects: Project[];
     projectKey: string;
@@ -49,6 +53,7 @@
   <button class="entry search" aria-keyshortcuts="Meta+K Control+K" onclick={search}>
     <Search />Search<kbd aria-hidden="true" class="ml-auto">⌘K</kbd>
   </button>
+  <InboxLink {navigate} active={view === 'inbox'} />
   <a
     class="entry"
     href={myWork(projectKey)}
@@ -58,6 +63,14 @@
     <CircleUserRound />My work<span class="ml-auto text-[11.5px] text-muted-foreground">
       {count}
     </span>
+  </a>
+  <a
+    class="entry"
+    href={viewPath(projectKey, 'docs')}
+    onclick={navigate}
+    aria-current={view === 'docs' ? 'page' : undefined}
+  >
+    <Files />Docs
   </a>
   <div class="flex items-center justify-between pt-4 pb-1 pl-2 pr-1 text-muted-foreground">
     <h2 class="text-[11.5px] font-medium">Projects</h2>
@@ -81,7 +94,9 @@
         class="entry mb-0.5"
         href={viewPath(project.key, 'board')}
         onclick={navigate}
-        aria-current={!isMine && project.key === projectKey ? 'page' : undefined}
+        aria-current={!isMine && view !== 'docs' && view !== 'inbox' && project.key === projectKey
+          ? 'page'
+          : undefined}
         title={project.name}
       >
         <span class="project-mark" style:--project={project.color} aria-hidden="true">

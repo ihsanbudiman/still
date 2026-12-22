@@ -10,6 +10,8 @@
   import ProjectTabs from './ProjectTabs.svelte';
   import CommandPalette from './CommandPalette.svelte';
   import Shortcuts from './Shortcuts.svelte';
+  import Inbox from '$lib/features/inbox/Inbox.svelte';
+  import Docs from '$lib/features/docs/Docs.svelte';
   import Burndown from '$lib/features/burndown/Burndown.svelte';
   import Timeline from '$lib/features/timeline/Timeline.svelte';
   import Backlog from '$lib/features/sprints/Backlog.svelte';
@@ -83,7 +85,8 @@
   const projectKey = $derived(board.project.key);
   const canWrite = $derived(session.me.permissions.includes('issue.write'));
   const canManage = $derived(session.me.permissions.includes('board.manage'));
-  const current = $derived(views.find((tab) => tab.id === view)!);
+  const projectTab = $derived(views.find((tab) => tab.id === view));
+  const current = $derived(projectTab ?? { name: view === 'docs' ? 'Docs' : 'Inbox' });
   const mobile = new MediaQuery('(max-width: 860px)');
   let collapsed = $state(false);
   let drawer = $state(false);
@@ -319,6 +322,7 @@
       document.querySelector('[role="menu"]')
     )
       return;
+    if (event.target instanceof HTMLElement && event.target.isContentEditable) return;
     const key = event.key.toLowerCase();
     if ((event.metaKey || event.ctrlKey) && key === 'k') {
       event.preventDefault();
@@ -329,8 +333,7 @@
     if (event.altKey || event.ctrlKey || event.metaKey || (drawer && mobile.current)) return;
     if (
       event.target instanceof HTMLElement &&
-      (event.target.isContentEditable ||
-        event.target.closest('input,textarea,select,[role="combobox"]'))
+      event.target.closest('input,textarea,select,[role="combobox"]')
     )
       return;
 
@@ -381,6 +384,7 @@
 
 {#snippet sidebar()}
   <Sidebar
+    {view}
     {isMine}
     {projects}
     {projectKey}
@@ -461,28 +465,31 @@
         }}
         create={canWrite ? () => create() : undefined}
       />
-      <div class="toolbar">
-        <ProjectTabs {view} {projectKey} />
-        {#if view === 'board'}
-          <BoardFilters
-            {group}
-            {setGroup}
-            people={board.people}
-            {userId}
-            {filters}
-            {update}
-            bind:showAssignee
-            bind:input
-          />
-        {/if}
-      </div>
+      {#if projectTab}
+        <div class="toolbar">
+          <ProjectTabs {view} {projectKey} />
+          {#if view === 'board'}
+            <BoardFilters
+              {group}
+              {setGroup}
+              people={board.people}
+              {userId}
+              {filters}
+              {update}
+              bind:showAssignee
+              bind:input
+            />
+          {/if}
+        </div>
+      {/if}
       {#if !issueKey}
         {@render refreshWarning?.()}
         {#if canWrite}<UndoDeletion notices={deletions} {refresh} {deleted} />{/if}
       {/if}
       <div
-        role="tabpanel"
-        aria-labelledby={'tab-' + view}
+        role={projectTab ? 'tabpanel' : 'region'}
+        aria-labelledby={projectTab ? 'tab-' + view : undefined}
+        aria-label={projectTab ? undefined : current.name}
         id="project-view"
         class="flex flex-1 min-h-0 flex-col overflow-hidden"
       >
@@ -549,6 +556,10 @@
           <Burndown {options} open={openReportIssue} {refresh} />
         {:else if view === 'timeline'}
           <Timeline {options} open={openReportIssue} {refresh} />
+        {:else if view === 'docs'}
+          <Docs {options} {refresh} />
+        {:else if view === 'inbox'}
+          <Inbox />
         {/if}
       </div>
     {/if}

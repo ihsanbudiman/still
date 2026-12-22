@@ -4,7 +4,16 @@
   import { useSession } from '$lib/state/session';
   import { failure } from '$lib/state/requests';
   import { goto } from '$app/navigation';
-  import { CircleUserRound, Keyboard, Monitor, Plus, Search, SunMoon } from '@lucide/svelte';
+  import {
+    CircleUserRound,
+    Files,
+    Inbox,
+    Keyboard,
+    Monitor,
+    Plus,
+    Search,
+    SunMoon
+  } from '@lucide/svelte';
   import * as Dialog from './ui/dialog';
   import { myWork, views, viewPath } from '$lib/state/navigation';
   import { applyTheme, toggleTheme } from '$lib/state/theme';
@@ -36,6 +45,8 @@
       icon: view.icon,
       run: () => goto(viewPath(projectKey, view.id))
     })),
+    { name: 'Go to docs', icon: Files, run: () => goto(viewPath(projectKey, 'docs')) },
+    { name: 'Go to inbox', icon: Inbox, run: () => goto('/inbox') },
     { name: 'My work', icon: CircleUserRound, run: () => goto(myWork(projectKey)) },
     { name: 'Switch light or dark', icon: SunMoon, run: toggleTheme },
     { name: 'Use system theme', icon: Monitor, run: () => applyTheme('system') },

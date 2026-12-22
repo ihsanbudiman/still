@@ -197,11 +197,23 @@
       boardPrefix,
       issuePrefix,
       optionsKey,
-      ...['issueView', 'comments', 'history', 'burndown', 'timeline'].map((kind) => [
-        ...scope,
-        kind,
-        projectId
-      ]),
+      ...[
+        'issueView',
+        'comments',
+        'history',
+        'burndown',
+        'timeline',
+        'docTree',
+        'doc',
+        'docVersions',
+        'docComments',
+        'replies',
+        'worklogs',
+        'watchers',
+        'issueLinks',
+        'attachments'
+      ].map((kind) => [...scope, kind, projectId]),
+      [...scope, 'inbox'],
       [...scope, 'search'],
       [...scope, 'projects']
     ];

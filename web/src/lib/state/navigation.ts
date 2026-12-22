@@ -7,8 +7,9 @@ export const views = [
   { id: 'timeline', name: 'Timeline', icon: ChartGantt },
   { id: 'burndown', name: 'Burndown', icon: ChartLine }
 ] as const;
-export type View = (typeof views)[number]['id'];
-export const viewPath = (key: string, view: View) => '/p/' + key + '/' + view;
+export type View = (typeof views)[number]['id'] | 'docs' | 'inbox';
+export const viewPath = (key: string, view: View) =>
+  view === 'inbox' ? '/inbox' : '/p/' + key + '/' + view;
 export const validBoardId = (id: string) =>
   /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id);
 export function boardPath(key: string, defaultId: string, id: string) {
@@ -33,7 +34,9 @@ export function returnPath(value: string | null) {
   if (
     (named && validBoardId(named[1])) ||
     path === '/' ||
-    /^\/p\/[a-z][a-z0-9]{1,9}(?:\/(?:board|backlog|issues|timeline|burndown))?$/i.test(path) ||
+    path === '/inbox' ||
+    (path.startsWith('/docs/') && validBoardId(path.slice(6))) ||
+    /^\/p\/[a-z][a-z0-9]{1,9}(?:\/(?:board|backlog|issues|timeline|burndown|docs))?$/i.test(path) ||
     /^\/issue\/[a-z][a-z0-9]{1,9}-[1-9]\d*$/i.test(path)
   )
     return value;
