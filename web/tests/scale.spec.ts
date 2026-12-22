@@ -1,4 +1,6 @@
 import { test, expect } from './fixtures';
+import { rows } from './board-fixtures';
+
 test('10k board and list remain searchable and navigable', async ({ page }) => {
   test.setTimeout(90000);
   const started = Date.now();
@@ -26,6 +28,23 @@ test('10k board and list remain searchable and navigable', async ({ page }) => {
   await expect(card).toHaveAttribute('data-issue-key', 'LOAD-10000');
   await paint();
   const search = Date.now() - startedSearch;
+  await rows(page, 'Epic');
+  const headings = page.locator('[data-lane-heading]');
+  await expect(headings).toHaveCount(1);
+  await expect(headings).toContainText('LOAD-10500');
+  await page.getByLabel('Filter by text or name', { exact: true }).fill('');
+  await expect(headings).toHaveCount(20);
+  await expect(card).toHaveCount(20);
+  const groupedNodes = await page.locator('*').count();
+  expect(groupedNodes).toBeLessThan(15000);
+  const more = page.locator('[data-more-lanes]');
+  await expect(more).toContainText('481 left');
+  await more.focus();
+  await page.keyboard.press('Enter');
+  await expect(headings).toHaveCount(40);
+  await expect(card.nth(20)).toBeFocused();
+  await expect(card.nth(20)).toHaveAttribute('data-issue-key', 'LOAD-9521');
+  await expect(card.nth(20)).toBeInViewport({ ratio: 0.9 });
   const listStart = Date.now();
   await page.getByRole('tab', { name: 'All issues' }).click();
   await page.getByRole('table', { name: 'All issues' }).waitFor({ timeout: 30000 });
@@ -37,6 +56,7 @@ test('10k board and list remain searchable and navigable', async ({ page }) => {
       firstPaint,
       renderedCards: count,
       nodes,
+      groupedNodes,
       filterLast: search,
       list: Date.now() - listStart
     })

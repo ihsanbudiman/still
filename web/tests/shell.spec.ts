@@ -422,9 +422,13 @@ test('Shift+Tab reveals the previous column after crossing a mobile column bound
   await page.setViewportSize({ width: 390, height: 844 });
   await openBoard(page);
   for (let i = 0; i < 5; i++) await page.keyboard.press('j');
-  await page.keyboard.press('Shift+Tab');
-  await page.keyboard.press('Shift+Tab');
+  await expect(page.locator('[data-issue-key="WR-6"]')).toBeFocused();
   const card = page.locator('[data-issue-key="WR-25"]');
+  // Header controls and the separate card action button are tab stops too.
+  for (let step = 0; step < 5; step++) {
+    await page.keyboard.press('Shift+Tab');
+    if (await card.evaluate((element) => document.activeElement === element)) break;
+  }
   await expect(card).toBeFocused();
   await expect(card).toBeInViewport({ ratio: 0.99 });
   expect((await card.boundingBox())!.x).toBeGreaterThanOrEqual(3);
