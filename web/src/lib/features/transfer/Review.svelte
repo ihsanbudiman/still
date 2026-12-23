@@ -3,7 +3,7 @@
   import type { CsvPreview } from '$lib/api/client';
   import { focusWhenScrollable } from '$lib/scrollable';
   import Sample from './Sample.svelte';
-  let { preview }: { preview: CsvPreview } = $props();
+  let { preview, diagnosticsId }: { preview: CsvPreview; diagnosticsId: string } = $props();
   const counts = $derived(preview.counts);
 </script>
 
@@ -29,6 +29,7 @@
   {/if}
   {#if preview.diagnostics.length}
     <div
+      id={diagnosticsId}
       class="max-h-56 overflow-auto rounded-lg border"
       role="region"
       aria-label="CSV diagnostics"

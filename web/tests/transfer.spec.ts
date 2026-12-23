@@ -370,3 +370,27 @@ test('a CSV preview stays private until the same account is verified after a tab
     await guest.context().close();
   }
 });
+
+test('CSV error details retain keyboard focus after the same account is verified', async ({
+  page
+}) => {
+  const p = await newProject(page.request);
+  await page.goto('/p/' + p.key + '/settings/data');
+  const rows = Array.from({ length: 12 }, (_, index) => p.key + '-' + (index + 1) + ',');
+  await choose(page, ['Issue key,Summary', ...rows].join('\n'));
+  await button(page, 'Preview import').click();
+  const diagnostics = page.getByRole('region', { name: 'CSV diagnostics' });
+  await expect(diagnostics).toHaveAttribute('tabindex', '0');
+  await diagnostics.focus();
+  await expect(diagnostics).toBeFocused();
+  const verified = page.waitForResponse(
+    (r) => r.url().endsWith('/api/v1/me') && r.status() === 200
+  );
+  await refocus(page);
+  await verified;
+  await expect(diagnostics).toBeFocused();
+  await page.keyboard.press('End');
+  await expect.poll(() => diagnostics.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await expect(page.getByRole('button', { name: /^Import [0-9]+ issues?$/ })).toBeDisabled();
+  expect((await p.board()).cards).toHaveLength(0);
+});

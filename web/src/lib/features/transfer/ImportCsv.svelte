@@ -298,7 +298,7 @@
           />
         </fieldset>
       {:else if step === 'Preview' && preview && !stale}
-        <Review {preview} />
+        <Review {preview} diagnosticsId={mappingId + '-diagnostics'} />
       {/if}
       {#if pending}
         <p role="status" class="text-muted-foreground">{pending}</p>
