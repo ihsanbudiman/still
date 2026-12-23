@@ -2,6 +2,8 @@
 
 Each phase starts with a plan and scoped implementation. Two independent reviews examine the candidate, covering correctness and security plus product behavior and maintainability. A separate QA run exercises observable outcomes. A failing gate reopens the work. Record fixes, rechecks and material test gaps before closing the phase. All fixture data and services are local. Third-party integrations are deferred.
 
+See [Release 1 verification](#release-1-verification) for the latest browser, recovery, load and review evidence.
+
 ## M0
 
 The foundation must start from one documented command, serve the SvelteKit shell from Go and keep dependencies private. The design contract is in the [tracker](../../IMPLEMENTATION_PLAN.md#design-gates). Check both themes at 1440, 1024, 760 and 390 pixels, keyboard use, generated types, static serving, migrations and dependency health.
@@ -344,3 +346,57 @@ The [populated schema-8 upgrade](../../server/db/issue_documents_load_test.go) t
 - Both reviews of `e0d6cf9` found the same problem with unacknowledged recovery codes. A delayed response could dismiss the list or prevent a subsequent invitation from displaying its link. They also found that a pending CSV retry could be lost if the old response arrived during verification, that doubled spaces in a project name could prevent tab-title cleanup, and that an earlier Activity log response could display a project after access had been withdrawn. Chromium reproduced all five cases.
 - `4ce1af3` verifies the new session before showing recovery codes, waits for the latest identity read before classifying a delayed 401 and compares the browser’s normalized title during cleanup. A project denial now clears and refreshes multi-project data, including Activity log, Inbox and global search. The [client tests](../../web/src/lib/api/client.test.ts) cover overlapping checks, outages and expiry. The [cache tests](../../web/src/lib/state/session-cache.test.ts) cover current grants, unrelated data and older responses.
 - The first rerun found both the hidden and the visible status text. Selecting the visible status by role corrected the assertion. The next Chromium run passed all 38 cases, including all 11 session scenarios. All 221 frontend unit tests passed with zero Svelte diagnostics.
+
+### Session checks and Inbox retries
+
+- Chromium reproduced two races on `4ce1af3`. A late denial discarded a CSV receipt before the tab regained focus. A settings response could dismiss the account page before recovery codes arrived. `6c5cde6` waits for pending changes and checks identity once for concurrent denials. All 28 focused Chromium tests, 224 unit tests and 242 Firefox cases passed.
+- `b3dbf58` refreshes the active Inbox, Activity log and global search after access changes. The [cache tests](../../web/src/lib/state/session-cache.test.ts) cover direct denials and changes reported in a directory. `7b874aa` clears the old project name from the navigation announcement and checks that the next page is announced.
+- The next reviews found earlier responses, overlapping account changes and a stalled submission. `aac4b52` uses Web Locks to wait for response headers across tabs on the same origin. Only the lock name is shared. Without Web Locks, coordination covers the current tab. The [session tests](../../web/tests/session-continuity.spec.ts) verify one imported issue after retry, focus on new recovery codes, cleared fields after a competing change and completion after the 15-second verification deadline. All 33 focused Chromium and 229 unit tests passed.
+- Both reviewers identified two further cases. A check started before a password change in another tab could receive a denial. `737873d` rechecks a previously signed-in identity once within the same deadline. `9b06a4c` requires a new session marker. The Inbox could also fail before its notification list mounted. `1088293` uses the route to decide when to refresh the project list. The [Inbox tests](../../web/tests/inbox.spec.ts) cover first visit, loading and an already visible list.
+- Two of six checks still failed on `9b06a4c`. A retained **Link page** draft could repeatedly reload the project list, and **Retry import** lost keyboard focus during verification. `1b19012` permits one automatic directory refresh until the original query succeeds. The test counts two failed page requests and one refresh, then retries manually and verifies that page search returns. `cf07c62` gives [import controls](../../web/src/lib/features/transfer/ImportCsv.svelte) stable form-specific IDs. All six Chromium checks and 238 unit tests passed.
+
+### Scrollable regions and CSV diagnostics
+
+- Both independent reviews passed `cf07c62`. All 252 cases passed in Chromium and Firefox. Both runs exercised the same test names. Two minor review observations and one visual check prompted a further update.
+- Full-page screenshots showed a long blank area on pages with many projects. In a 720 px viewport with 60 additional private projects, revealing the last accessibility label moved the document by 1,446 px without scrolling the project list. Seven [scrolling regressions](../../web/tests/scroll-regions.spec.ts) failed on `cf07c62`. `bad4f95` positions the labels inside their own scrollable regions. The project list, All issues, Inbox, Roles, issue details, narrow Docs outline and short Burndown view all revealed the intended content while the browser window stayed in place. These are programmatic scroll checks.
+- The server returns arrays for empty directories. `68a45a2` also checks for missing project lists and invalid identifiers before the client cache accepts a directory update. The [client tests](../../web/src/lib/api/client.test.ts) distinguish valid empty results from malformed ones.
+- The [CSV diagnostics test](../../web/tests/transfer.spec.ts) reproduced lost keyboard focus on `bad4f95`. After `41165d5`, a successful same-account check returns focus to the error list. Pressing **End** scrolls it and the invalid import remains disabled. The 19 focused Chromium scenarios and 239 frontend unit tests passed with zero Svelte diagnostics.
+
+### Release 1 verification
+
+**Code reviews** · Both independent Pi Astra 6.3 reviewers passed `41165d5` at xhigh. The approvals cover the latest UI changes after the earlier server and product reviews. The reviewers read source independently of the test runs.
+
+**Server and restore** · The full [CI script](../../ci/check.sh) passed on a clean archive of `aac4b52`. Seventeen Go packages passed ordinary tests and another run with the race detector and disposable PostgreSQL. The run included the 114-operation permission matrix, Go module verification, Staticcheck, environment upgrades, cache and private file outages, a matched PostgreSQL and object restore and 248 Chromium cases. The only subsequent changes through `41165d5` were in the frontend and browser tests. The server, OpenAPI, CI and deployment files and dependency lockfile match the passing archive.
+
+**P1-4** · Evidence includes the [scoped issue and replay tests](../../server/internal/issues/access_test.go), [completion transitions](../../server/internal/issues/issue_test.go), [cross-project database constraints](../../server/db/migrations_scope_test.go), [cache isolation and fallback checks](../../server/internal/issues/cache_test.go) and [private file tests](../../server/internal/files/files_test.go). The Docker runs additionally check real storage policy and dependency interruptions.
+
+**Clean rebuild** · A clean archive of `41165d5` passed generated code comparison, formatting, vet, Go build and tests, Svelte and TypeScript checks, production build and 239 frontend tests. The build still prints deprecations in SvelteKit’s generated root and a Vite warning for one 522 kB client chunk (155 kB gzipped).
+
+**Browser runs** · The clean Chromium run and the Firefox run in the pinned container passed all 260 cases each. The first WebKit run passed 258 of 259 regular and session cases. Playwright exceeded its 30-second browser context cleanup deadline after the document clipboard test. The final view showed the correct updated title in version history. Four isolated repetitions passed and a fresh full WebKit run passed all 259 cases without changing the timeouts. Mandatory enrollment uses its own disposable workspace.
+
+Independent QA passed 20 focused WebKit cases and mandatory enrollment on `41165d5`. It checked CSV retries and keyboard focus, privacy during account changes, Inbox recovery, all seven scroll regions and the updated document title. QA also inspected six synthetic screenshots of Operations, People and CSV across desktop light and narrow dark layouts. Combining the separate enrollment case with the successful full suite gives 260 distinct passes per browser. All three lists of names matched across 35 files.
+
+**Scale tests** · On `41165d5`, `make test-scale` passed the four Go workloads and the [Chromium navigation test](../../web/tests/scale.spec.ts). The 10,000-issue upgrade took 831 ms. Reconstructing 600 history entries preserved the text, documents and priorities. Three priority changes on 200 large issues took 216–238 ms each. The browser painted 200 cards in 1,120 ms, found the final card in 173 ms and opened All issues in 297 ms. These browser timings are single observations.
+
+Three operations missed their proposed latency targets in the initial run. The one-minute load average reached 20.77 on the shared host with eight logical CPUs. Uncached burndown stayed under 300 ms at p95 for both points (151 ms) and issues (108 ms). With the cache unavailable the two p95 values were 134 ms and 188 ms, with byte-identical responses.
+
+The table shows p95 in milliseconds, with misses in **bold**. Each measurement used 30 samples after two warmups, one reader and a local Go handler with Docker PostgreSQL. Run 1 was part of `make test-scale`. Run 2 repeated `TestLargeIssueView` on a fresh database at a starting load average of 5.55. Runs 3–5 used the same test with `-count=3` on another disposable stack. All runs used `GOMAXPROCS=1`, `GOFLAGS=-p=1` and `nice -n 15`. Application code and thresholds were unchanged.
+
+| API operation | Target | Run 1 | Run 2 | Run 3 | Run 4 | Run 5 |
+|---|---:|---:|---:|---:|---:|---:|
+| Issue tree, page 2 | < 200 | 162.3 | 178.3 | 103.2 | 38.4 | 27.7 |
+| Large epic | < 200 | 137.0 | 92.1 | 130.3 | 62.4 | 30.4 |
+| Filter and group | < 200 | **316.2** | 164.5 | 159.6 | **522.4** | 99.5 |
+| Issue detail | < 200 | 16.9 | 3.7 | 7.9 | 5.4 | 3.3 |
+| Workspace search | < 200 | 93.3 | 17.5 | 76.5 | 22.9 | 17.4 |
+| Full Board (about 6.35 MB) | < 200 | **426.0** | **231.7** | 186.2 | **380.3** | 70.5 |
+| Create an issue | < 300 | 53.1 | 120.1 | 13.6 | 14.4 | 5.6 |
+| Edit 200 issues | < 300 | **780.7** | 122.4 | 146.6 | 61.3 | 45.6 |
+
+The performance targets **were not consistently met**. The full Board exceeded 200 ms in three runs and filtering in two. Bulk edits exceeded 300 ms in the initial run. The results do not isolate the cause of this variation. Measure concurrent usage with representative descriptions and labels on dedicated deployment hardware before promising a latency target.
+
+**Verification limits** · These checks ran on synthetic local data, one heavy job at a time. The browser suites used one worker with no automatic retries. They cover keyboard and touch alternatives, light and dark layouts and selected axe scans. They do not include a manual screen-reader assessment or physical devices. The local recovery drill does not provide continuous backups or a production recovery objective. See [recovery and upgrade limits](../operations/restore.md) before deploying with real data.
+
+Two review notes concern test and validation boundaries. The CSV diagnostics test verifies a disabled import and an unchanged board. It does not count network requests. The directory check validates the list and its project IDs. Other fields rely on the typed server contract.
+
+**Local result** · M7 passed both code reviews and independent QA on 23 December 2026. `make up` rebuilt the local app and ran migrations against the existing volumes. The app, PostgreSQL, Valkey and RustFS were healthy. Only the app published a port, on loopback. Login, liveness and readiness returned HTTP 200. All disposable test containers had been removed.

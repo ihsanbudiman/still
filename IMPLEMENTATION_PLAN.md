@@ -1,6 +1,6 @@
 # Still — implementation plan and tracker
 
-**Status** · Release 1 in progress. See the [quality record](docs/quality/README.md).
+**Status** · Release 1 passed local review and QA on 23 December 2026. See the [verification results and performance limits](docs/quality/README.md#release-1-verification).
 
 **Release scope** · M0–M7, offline CSV included. External integrations are deferred.
 
@@ -26,7 +26,7 @@ Use the milestone table for status and the checkboxes for work. Assign an owner 
 | M4 | Backlog, sprints and history capture | M3 | Done | [Gates and evidence](docs/quality/README.md#m4) |
 | M5 | Burndown and Timeline | M4 | Done | [Gates and evidence](docs/quality/README.md#m5) |
 | M6 | Collaboration, Docs and Inbox | M2; can run alongside M3–M5 | Done | [Gates and evidence](docs/quality/README.md#m6) |
-| M7 | Administration, CSV and release readiness | M5, M6 | In review | [Gates and evidence](docs/quality/README.md#m7) |
+| M7 | Administration, CSV and release readiness | M5, M6 | Done | [Gates and evidence](docs/quality/README.md#m7) |
 | M8 | GitHub integration | M7 | Deferred | D7 |
 | M9 | Jira Cloud and Confluence transfers | M7; independent of M8 | Deferred | D7 |
 
@@ -130,7 +130,7 @@ Workspace administration is workspace-scoped. Project moderation and configurati
 - [x] Implement workspace settings, people, invitations, roles, project details/access, audit log, reset and sign-in policies. Support TOTP and administrator-reviewed company-domain requests. Google sign-in is deferred with the external providers. Protect the last admin and last usable sign-in method.
 - [x] Implement Jira CSV preview, validation, collision policy (D8), transactional application and export. Parse before taking write locks. Preserve parent relationships, keys, sprints and points; escape spreadsheet formulas on export.
 - [x] **Accept:** Test every endpoint against the permission matrix. Failed imports roll back, new issue numbers exceed imported ones, and historical sprints without events show **No burndown history**.
-- [ ] **Release gate:** Run accessibility, visual, concurrency and load tests; verify migrations, monitoring and a restore of both PostgreSQL and blobs. Record results before launch.
+- [x] **Release gate:** Run accessibility, visual, concurrency and load tests; verify migrations, monitoring and a restore of both PostgreSQL and blobs. Record results before launch.
 
 ### M8 — GitHub integration
 
@@ -281,7 +281,7 @@ Close these findings with implementation and test evidence, not just a design de
 - [x] **P1-1 · M2–M4:** Delete, column reassignment, sprint close and restore preserve references and frozen reports.
 - [x] **P1-2 · M4–M7:** Compound events, scheduled-date changes and untracked imports have explicit tests.
 - [x] **P1-3 · M6:** Viewer comments cannot change document content or other anchors. Concurrent editor saves remain valid.
-- [ ] **P1-4 · M1–M7:** Scoped issue lookup, completion timestamps, constraints, cache isolation, outage fallback and private media handling verified.
+- [x] **P1-4 · M1–M7:** Scoped issue lookup, completion timestamps, constraints, cache isolation, outage fallback and private media handling verified.
 - [x] **P2-1 · M2/M4:** My work and its badge follow D1 across scoped boards, backlog items, epics, sub-tasks and multiple projects.
 - [x] **P2-2 · M2–M7:** Tree pagination, unfiltered WIP counts, preset filters, last project, document-link authorization and CSV collisions tested.
 
