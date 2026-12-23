@@ -12,6 +12,8 @@ import {
   createIssue,
   getIssue,
   getMe,
+  listProjects,
+  getAdminProjects,
   logout,
   moveIssue
 } from './client';
@@ -43,6 +45,25 @@ it('preserves structured API errors without displaying non-JSON gateway errors',
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+it('distinguishes empty project directories from unreadable responses before caching access', async () => {
+  const fetcher = vi.fn<typeof fetch>();
+  vi.stubGlobal('fetch', fetcher);
+  fetcher
+    .mockResolvedValueOnce(Response.json([]))
+    .mockResolvedValueOnce(Response.json({ items: [] }));
+  await expect(listProjects()).resolves.toEqual([]);
+  await expect(getAdminProjects()).resolves.toEqual({ items: [] });
+
+  for (const body of [null, {}, [null], [{ id: '' }]]) {
+    fetcher.mockResolvedValueOnce(Response.json(body));
+    await expect(listProjects()).rejects.toThrow('Invalid project directory');
+  }
+  for (const body of [null, { items: null }, { items: [null] }, { items: [{ project: {} }] }]) {
+    fetcher.mockResolvedValueOnce(Response.json(body));
+    await expect(getAdminProjects()).rejects.toThrow('Invalid project directory');
+  }
 });
 
 it('sends explicit retry keys without redirecting or caching authenticated operations', async () => {

@@ -196,8 +196,16 @@ export function listMembers(signal?: AbortSignal) {
   return request<Person[]>('/api/v1/members', { signal });
 }
 
-export function listProjects(signal?: AbortSignal) {
-  return request<Project[]>('/api/v1/projects', { signal });
+// A directory refresh determines which project snapshots the session can keep.
+function hasProjectId(project: Project | null | undefined) {
+  return typeof project?.id === 'string' && project.id.length > 0;
+}
+
+export async function listProjects(signal?: AbortSignal) {
+  const projects = await request<Project[]>('/api/v1/projects', { signal });
+  if (!Array.isArray(projects) || !projects.every(hasProjectId))
+    throw new TypeError('Invalid project directory');
+  return projects;
 }
 
 export function createProject(input: CreateProjectInput, retryKey: string, signal?: AbortSignal) {
@@ -1176,8 +1184,11 @@ export function getRoleMatrix(signal?: AbortSignal) {
   return request<RoleMatrix>('/api/v1/admin/roles', { signal });
 }
 
-export function getAdminProjects(signal?: AbortSignal) {
-  return request<AdminProjects>('/api/v1/admin/projects', { signal });
+export async function getAdminProjects(signal?: AbortSignal) {
+  const result = await request<AdminProjects>('/api/v1/admin/projects', { signal });
+  if (!Array.isArray(result?.items) || !result.items.every((item) => hasProjectId(item?.project)))
+    throw new TypeError('Invalid project directory');
+  return result;
 }
 
 export function getProjectSettings(key: string, signal?: AbortSignal) {
