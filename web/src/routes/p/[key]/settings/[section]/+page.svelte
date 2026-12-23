@@ -3,6 +3,7 @@
   import { listProjects } from '$lib/api/client';
   import Settings from '$lib/components/Settings.svelte';
   import ProjectSettings from '$lib/features/admin/ProjectSettings.svelte';
+  import BoardColumns from '$lib/features/admin/BoardColumns.svelte';
   import Transfer from '$lib/features/transfer/Transfer.svelte';
   import Notice from '$lib/components/Notice.svelte';
   import { useSession } from '$lib/state/session';
@@ -20,14 +21,20 @@
   }));
   const project = $derived(projects.data?.find((p) => p.key === data.projectKey));
   const allowed = $derived(
-    session.me.permissions.includes(data.section === 'data' ? 'csv.export' : 'project.manage')
+    session.me.permissions.includes(
+      data.section === 'data'
+        ? 'csv.export'
+        : data.section === 'board'
+          ? 'board.manage'
+          : 'project.manage'
+    )
   );
 </script>
 
 <svelte:head><title>Project settings · Still</title></svelte:head>
 {#if projects.isPending || (project && rechecking.has(project.id))}
   <Notice message="Checking project access…" />
-{:else if projects.isError && (data.section !== 'data' || !project || !retryable(projects.error))}
+{:else if projects.isError && (!project || !retryable(projects.error))}
   <Notice message={failure(projects.error)} retry={() => projects.refetch()} home />
 {:else if !project || !allowed}
   <Notice message="Project settings are unavailable or you don’t have access." home />
@@ -44,6 +51,8 @@
     {#key project.id + '/' + data.section}
       {#if data.section === 'data'}
         <Transfer {project} />
+      {:else if data.section === 'board'}
+        <BoardColumns {project} />
       {:else}
         <ProjectSettings
           projectId={project.id}

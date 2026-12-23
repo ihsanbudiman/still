@@ -5,26 +5,31 @@
   import { failure, retryable } from '$lib/state/requests';
   import { Button } from '$lib/components/ui/button';
   import RefreshWarning from '$lib/components/RefreshWarning.svelte';
+  import Frame from './Frame.svelte';
   import { Changes } from './changes.svelte';
 
   let {
     title,
     description,
+    summary,
     resource,
     load,
     projectId,
+    projectResource = 'projectSettings',
     permission = 'workspace.admin',
     actions,
     children
   }: {
     title: string;
     description: string;
+    summary?: Snippet<[T]>;
     resource: string[];
     load: (signal: AbortSignal) => Promise<T>;
     permission?: string;
     projectId?: string;
-    actions?: Snippet;
-    children: Snippet<[T, Changes]>;
+    projectResource?: 'projectSettings' | 'issueOptions';
+    actions?: Snippet<[T | undefined]>;
+    children: Snippet<[T, Changes, boolean]>;
   } = $props();
   const session = useSession();
   const changes = new Changes(untrack(() => projectId));
@@ -32,23 +37,25 @@
   const query = createQuery(() => ({
     enabled: allowed,
     queryKey: projectId
-      ? [...session.scope, 'projectSettings', projectId]
+      ? [...session.scope, projectResource, projectId]
       : [...session.scope, 'admin', ...resource],
     queryFn: ({ signal }) => load(signal),
     gcTime: 0
   }));
 </script>
 
-<div class="admin-page grid gap-5 wrap-anywhere">
-  <header class="flex flex-wrap items-center justify-between gap-3">
-    <div>
-      <h1 class="text-xl font-semibold tracking-tight">{title}</h1>
-      <p class="mt-1 text-muted-foreground">{description}</p>
-    </div>
-    {#if allowed && actions && !(query.isError && !retryable(query.error))}
-      <div class="flex flex-wrap items-center gap-2">{@render actions()}</div>
-    {/if}
-  </header>
+{#snippet loadedSummary()}
+  {#if summary && query.data}{@render summary(query.data)}{/if}
+{/snippet}
+{#snippet tools()}
+  {@render actions?.(query.data)}
+{/snippet}
+<Frame
+  {title}
+  {description}
+  summary={summary && allowed && query.data && !query.isError ? loadedSummary : undefined}
+  actions={allowed && actions && !(query.isError && !retryable(query.error)) ? tools : undefined}
+>
   {#if !allowed}
     <p class="panel empty" role="alert">You don’t have permission to manage these settings.</p>
   {:else if changes.resetting || query.isPending}
@@ -72,90 +79,7 @@
     {#if changes.conflict}<p class="text-destructive" role="alert">{changes.conflict}</p>{/if}
     {#if changes.notice}<p class="text-secondary-foreground" role="status">{changes.notice}</p>{/if}
     {#key changes.generation}
-      {@render children(query.data, changes)}
+      {@render children(query.data, changes, query.isSuccess && query.fetchStatus === 'idle')}
     {/key}
   {/if}
-</div>
-
-<style>
-  .admin-page {
-    container-type: inline-size;
-  }
-  .admin-page :global(.panel) {
-    background: var(--card);
-    box-shadow: var(--raised);
-    border-radius: 12px;
-  }
-  .admin-page :global(p.empty),
-  .admin-page :global(.panel.empty) {
-    padding: 40px 16px;
-    text-align: center;
-    color: var(--muted-foreground);
-  }
-  .admin-page :global(.settings-fields) {
-    display: grid;
-    gap: 18px;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding: 20px;
-  }
-  .admin-page :global(.dialog-footer) {
-    border-radius: 0 0 12px 12px;
-  }
-  .admin-page :global(.settings-table) {
-    width: 100%;
-    text-align: left;
-  }
-  .admin-page :global(.settings-table th) {
-    color: var(--muted-foreground);
-    font-size: 12px;
-    font-weight: 500;
-  }
-  .admin-page :global(.settings-table :is(td, th)) {
-    padding: 12px 14px;
-  }
-  .admin-page :global(.settings-table tbody tr) {
-    border-top: 1px solid var(--border);
-  }
-  .admin-page :global(.settings-table tbody tr:hover) {
-    background: var(--hover);
-  }
-  @container (width < 620px) {
-    .admin-page :global(.settings-fields) {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .admin-page :global(.responsive thead) {
-      position: absolute;
-      clip-path: inset(50%);
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-    }
-    .admin-page :global(.responsive tbody tr) {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px 14px;
-      padding: 14px;
-    }
-    .admin-page :global(.responsive tbody tr:first-child) {
-      border-top: none;
-    }
-    .admin-page :global(.responsive tbody td) {
-      padding: 0;
-    }
-    .admin-page :global(.responsive tbody td:first-child) {
-      width: 100%;
-    }
-    .admin-page :global(.responsive tbody td:last-child) {
-      margin-inline-start: auto;
-    }
-    .admin-page :global(.responsive .narrow) {
-      display: inline;
-    }
-  }
-  @media (pointer: coarse) {
-    .admin-page :global([data-slot='button']) {
-      min-height: 38px;
-    }
-  }
-</style>
+</Frame>

@@ -68,6 +68,7 @@ test('lost invitation receipt, one-time redemption, role change and revoked memb
     await signIn(guest, { ...user, email: typed }, '/');
     await expect(link(guest, 'Account security')).toBeVisible();
     await expect(link(guest, 'Workspace settings')).toHaveCount(0);
+    await expect(link(guest, 'Admin')).toHaveCount(0);
     expect((await read<Me>(guest.request, '/me')).role).toBe('member');
     await page.reload();
     const row = page.locator('[data-entry=member]').filter({ hasText: user.email });
@@ -75,7 +76,7 @@ test('lost invitation receipt, one-time redemption, role change and revoked memb
     await dialog.getByRole('combobox', { name: 'Role' }).selectOption('viewer');
     await button(dialog, 'Save changes').click();
     await expect(dialog).toBeHidden();
-    await expect(row).toContainText(/viewer/i);
+    await expect(row.getByRole('combobox')).toHaveValue('viewer');
     expect((await guest.request.get('/api/v1/me')).status()).toBe(401);
     await signIn(guest, user);
     await expect(heading(guest, 'Account security')).toBeVisible();
@@ -336,7 +337,7 @@ test('administration project list retires a revoked private Board even if the ne
     const board = '/p/' + p.key + '/board';
     await guest.goto(board);
     await expect(guest.getByText(secret, { exact: true })).toBeVisible();
-    await link(guest, 'Workspace settings').click();
+    await link(guest, 'Admin').click();
     await expect(heading(guest, 'General')).toBeVisible();
     await grant(false);
     expect((await guest.request.get('/api/v1' + p.route)).status()).toBe(404);
@@ -562,6 +563,7 @@ for (const source of ['security', 'invitation']) {
       await page.goto('/p/' + p.key + '/settings/data');
       await expect(field(page, 'Jira CSV file')).toBeVisible();
       if (source === 'invitation') {
+        await link(page, 'Admin').click();
         await link(page, 'People').click();
         await button(page, 'Invite').click();
         await field(page.getByRole('dialog'), 'Email').fill(account().email);
@@ -582,6 +584,7 @@ for (const source of ['security', 'invitation']) {
           denied = true;
           return route.fulfill({ status: 401, json: { code: 'unauthorized', message: 'Expired' } });
         });
+        await link(page, 'Admin').click();
         await link(page, 'Account security').click();
       } else {
         await button(page.getByRole('dialog'), 'Create link').click();

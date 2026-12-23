@@ -7,15 +7,15 @@
   const counts = $derived(preview.counts);
 </script>
 
-<dl class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+<dl class="grid grid-cols-2 sm:grid-cols-4 rounded-[10px] shadow-raised">
   {#each [['Issues', counts.issues], ['Epics', counts.epics], ['Sprints', counts.sprints], ['People', counts.people]] as [label, amount]}
-    <div class="flex flex-col-reverse rounded-lg bg-muted px-3 py-2">
+    <div class="flex flex-col-reverse px-3.5 py-3 even:border-l sm:not-first:border-l">
       <dt class="text-xs text-muted-foreground">{label}</dt>
-      <dd class="text-lg font-semibold tabular-nums">{amount}</dd>
+      <dd class="text-[22px] leading-tight tracking-tight font-semibold tabular-nums">{amount}</dd>
     </div>
   {/each}
 </dl>
-<div class="mt-4 grid gap-3">
+<div class="grid gap-3">
   <p class="font-medium" role="status">
     {preview.errors}
     {preview.errors === 1 ? 'error' : 'errors'} · {preview.warnings}
@@ -51,7 +51,7 @@
     <h3 class="font-medium">First {preview.sample.length} of {counts.issues} · Parents first</h3>
     <Sample rows={preview.sample} />
   {/if}
-  <div class="flex gap-2 text-secondary-foreground">
+  <div class="flex gap-2.5 rounded-[10px] bg-muted/55 px-3.5 py-3 text-secondary-foreground">
     <Info aria-hidden="true" class="mt-0.5 text-muted-foreground" />
     <p>
       Only mapped fields are imported. Omitting parent links can break the hierarchy. Descriptions

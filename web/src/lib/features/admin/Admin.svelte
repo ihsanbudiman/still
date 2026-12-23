@@ -3,8 +3,11 @@
   import People from './People.svelte';
   import Roles from './Roles.svelte';
   import Projects from './Projects.svelte';
+  import Fields from './Fields.svelte';
   import Audit from './Audit.svelte';
-  let { section }: { section: 'general' | 'people' | 'roles' | 'projects' | 'security' | 'audit' } =
+  let {
+    section
+  }: { section: 'general' | 'people' | 'roles' | 'projects' | 'fields' | 'security' | 'audit' } =
     $props();
 </script>
 
@@ -16,6 +19,8 @@
   <Roles />
 {:else if section === 'projects'}
   <Projects />
+{:else if section === 'fields'}
+  <Fields />
 {:else}
   <Audit />
 {/if}

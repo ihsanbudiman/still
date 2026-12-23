@@ -179,7 +179,7 @@
         <p role="status">Verifying your session…</p>
       {/if}
     {:else}
-      <form class="grid gap-4" method="post" onsubmit={submit} {@attach privateForm}>
+      <form class="grid gap-3.5" method="post" onsubmit={submit} {@attach privateForm}>
         {#if challenge}
           <h1
             class="text-xl font-semibold tracking-tight"
@@ -195,8 +195,8 @@
             </p>
           {:else}
             <p class="text-secondary-foreground">
-              Verify within 5 minutes. If you lost your app and recovery codes, contact an
-              administrator. Resetting your password won’t remove this step.
+              Verify within 5 minutes. Lost your app and recovery codes? Contact an administrator.
+              Resetting your password won’t remove this step.
             </p>
           {/if}
           <fieldset disabled={pending} class="grid gap-4">
@@ -227,7 +227,7 @@
           </label>
         {/if}
         {#if error}<p role="alert" class="text-destructive">{error}</p>{/if}
-        <Button class="h-9" type="submit" disabled={pending}>
+        <Button class="h-[34px]" type="submit" disabled={pending}>
           {#if challenge}
             {pending ? 'Verifying…' : 'Verify'}
           {:else}
@@ -236,7 +236,7 @@
         </Button>
       </form>
       {#if !challenge}
-        <div class="flex flex-wrap justify-between gap-2 text-accent-foreground" inert={pending}>
+        <div class="flex flex-wrap justify-between gap-2 text-secondary-foreground" inert={pending}>
           <a class="hover:underline" href="/reset">Forgot password?</a>
           <a class="hover:underline" href="/join">Join a workspace</a>
         </div>

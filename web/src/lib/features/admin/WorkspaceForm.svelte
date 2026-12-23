@@ -64,30 +64,27 @@
       <div class="policy">
         <div>
           <label for="password">Email and password</label>
-          <p>Password sign-in must stay enabled. It’s the only primary sign-in method.</p>
+          <p>Required for everyone in this workspace.</p>
         </div>
-        <input id="password" type="checkbox" checked disabled />
+        <input id="password" class="switch" type="checkbox" checked disabled />
       </div>
       <div class="policy">
         <div>
           <label for="require-totp">Require two-step sign-in</label>
           <p>
-            Everyone must use an authenticator app. Turning this on ends sessions that haven’t
-            completed a second step.
-          </p>
-          <p>
-            Set up your authenticator and save recovery codes in <a
+            Set up an authenticator and save recovery codes in <a
               class="underline underline-offset-2"
               href="/account"
             >
               your account
             </a> first.
           </p>
+          <p>Turning this on ends sessions that haven’t completed a second step.</p>
         </div>
-        <input id="require-totp" type="checkbox" bind:checked={requireTotp} />
+        <input id="require-totp" class="switch" type="checkbox" bind:checked={requireTotp} />
       </div>
-      <div class="grid gap-2 border-t p-5">
-        <label class="field max-w-sm">
+      <div class="domain policy">
+        <label class="field">
           Company domain
           <input
             placeholder="example.org"
@@ -100,24 +97,33 @@
           />
         </label>
         <p id="domain-help" class="text-muted-foreground">
-          Only addresses at this exact domain can request access. Leave blank to turn requests off.
-          An admin must verify each person and approve a Viewer invitation in <a
-            class="underline underline-offset-2"
-            href="/admin/people"
-          >
-            People
-          </a>.
+          Only this exact domain can request access. Verify each person before approving a Viewer
+          invitation in <a class="underline underline-offset-2" href="/admin/people">People</a>.
+          Leave blank to turn requests off.
         </p>
       </div>
     {:else}
+      <div class="flex items-center gap-3.5 px-[18px] pt-[18px]">
+        <span class="logo" aria-hidden="true"></span>
+        <div>
+          <h2 class="font-medium">Workspace logo</h2>
+          <p class="text-muted-foreground">Shown in the sidebar.</p>
+        </div>
+      </div>
       <div class="settings-fields">
         <label class="field">
-          Workspace name<input required maxlength="100" autocomplete="off" bind:value={name} />
+          Name<input
+            aria-label="Workspace name"
+            required
+            maxlength="100"
+            autocomplete="off"
+            bind:value={name}
+          />
         </label>
         <label class="field">
           Web address<input
             readonly
-            class="text-muted-foreground"
+            title="The deployment sets the web address."
             value={initial.origin}
             aria-describedby="origin-help"
           />
@@ -127,6 +133,7 @@
             required
             maxlength="80"
             list="time-zones"
+            aria-describedby="calendar-help"
             placeholder="Asia/Jakarta"
             autocomplete="off"
             bind:value={timezone}
@@ -136,13 +143,15 @@
           {#each zones as zone}<option value={zone}></option>{/each}
         </datalist>
         <label class="field">
-          Week starts on<select bind:value={weekStart}>
+          Week starts on<select aria-describedby="calendar-help" bind:value={weekStart}>
             <option value="monday">Monday</option><option value="sunday">Sunday</option>
           </select>
         </label>
       </div>
-      <p class="px-5 pb-5 text-muted-foreground">
-        New calendars use these defaults. Saved sprints keep their time zones.
+      <p class="sr-only">
+        <span id="calendar-help">
+          New calendars use these defaults. Saved sprints keep their time zones.
+        </span>
         <span id="origin-help">The deployment sets the web address.</span>
       </p>
     {/if}
@@ -161,27 +170,44 @@
 </form>
 
 <style>
+  .logo {
+    width: 48px;
+    height: 48px;
+    border-radius: 13px;
+  }
+  .logo::before {
+    width: 20px;
+    height: 20px;
+    box-shadow: inset 0 0 0 4.5px var(--primary-foreground);
+  }
   .policy {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 20px;
-    padding: 20px;
+    gap: 12px;
+    padding: 13px 18px;
   }
   .policy + .policy {
-    border-top: 1px solid var(--border);
+    border-top: 1px solid color-mix(in oklab, var(--border) 68%, transparent);
   }
   .policy label {
     font-weight: 500;
   }
   .policy p {
     color: var(--muted-foreground);
-    margin-top: 3px;
   }
-  .policy input {
-    accent-color: var(--primary);
-    width: 17px;
-    height: 17px;
-    flex-shrink: 0;
+  .domain {
+    flex-wrap: wrap;
+    gap: 6px 18px;
+  }
+  .domain label {
+    flex: 1 1 190px;
+  }
+  .domain p {
+    flex: 2 1 280px;
+  }
+  input:disabled {
+    cursor: default;
+    opacity: 0.65;
   }
 </style>

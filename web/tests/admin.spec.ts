@@ -2,7 +2,67 @@ import { test, expect, loginAPI } from './fixtures';
 import { button, field, heading, link, visitor } from './account-fixtures';
 import { read, write, newProject } from './issue-fixtures';
 import { auditReport } from './reports-fixtures';
-import type { WorkspaceSettings, OperationsSnapshot } from '../src/lib/api/client';
+import type { WorkspaceSettings, OperationsSnapshot, CsvPreview } from '../src/lib/api/client';
+
+test('Fields shows the built-in CSV headings in the workspace settings', async ({ page }, info) => {
+  const preview = await write<CsvPreview>(page.request, 'POST', '/projects/WR/csv/preview', {
+    csv: 'Summary\nShip sandwiches\n',
+    fields: [],
+    statuses: []
+  });
+  await page.goto('/admin/roles');
+  await link(page.getByRole('navigation', { name: 'Settings' }), 'Fields').click();
+  const table = page.getByRole('table', { name: 'Issue fields' });
+  await expect(table.getByRole('row', { name: 'Points Number Story Points' })).toBeVisible();
+  const expected = preview.fields
+    .filter((item) => !['epic', 'estimateMinutes'].includes(item.field))
+    .map((item) => item.label);
+  expect((await table.locator('tbody tr td:last-child').allTextContents()).sort()).toEqual(
+    expected.sort()
+  );
+  await auditReport(page, info, 'admin-fields', 1280);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.getByRole('link', { name: 'Fields', exact: true })).toBeInViewport({
+    ratio: 0.95
+  });
+  await auditReport(page, info, 'admin-fields-mobile', 390);
+});
+
+test('Project access waits for a current settings snapshot after issue creation', async ({
+  page
+}) => {
+  const project = await newProject(page.request);
+  await page.goto('/p/' + project.key + '/settings/access');
+  const search = page.getByRole('searchbox', { name: 'Find a person' });
+  await search.fill('Maya Hartono');
+  const member = page.getByRole('row').filter({ hasText: 'Maya Hartono' });
+  const grant = button(member, 'Grant access');
+  await expect(grant).toBeEnabled();
+  await button(page, 'Create').click();
+  const dialog = page.getByRole('dialog', { name: 'New issue' });
+  await dialog.getByLabel('Issue title').fill('Confirm delivery');
+  await page.route(
+    '**/api/v1' + project.route + '/settings',
+    (route) =>
+      route.fulfill({
+        status: 503,
+        json: { code: 'unavailable', message: 'Settings unavailable' }
+      }),
+    { times: 1 }
+  );
+  await button(dialog, 'Create issue').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(grant).toBeDisabled();
+  await button(
+    page.getByRole('alert').filter({ hasText: 'Couldn’t refresh access' }),
+    'Refresh'
+  ).click();
+  await expect(grant).toBeEnabled();
+  await expect(search).toHaveValue('Maya Hartono');
+  await grant.click();
+  await expect(button(member, 'Remove access')).toBeEnabled();
+});
 
 test('workspace settings apply to future sprints and reject outdated form submissions', async ({
   page
@@ -23,7 +83,7 @@ test('workspace settings apply to future sprints and reject outdated form submis
     });
   try {
     await page.goto('/p/' + p.key + '/board');
-    await link(page, 'Workspace settings').focus();
+    await link(page, 'Admin').focus();
     await page.keyboard.press('Enter');
     await expect(heading(page, 'General')).toBeVisible();
     await expect(field(page, 'Workspace name')).toHaveValue(original.name);
@@ -81,7 +141,7 @@ test('project settings preserve the key, apply access immediately and hide the a
     await peer.goto('/p/' + p.key + '/board');
     await expect(link(peer, 'Export CSV')).toBeVisible();
     await expect(link(peer, 'Project settings')).toHaveCount(0);
-    await expect(link(peer, 'Workspace settings')).toHaveCount(0);
+    await expect(link(peer, 'Admin')).toHaveCount(0);
     await link(peer, 'Export CSV').click();
     await expect(heading(peer, 'Export')).toBeVisible();
     await expect(field(peer, 'Jira CSV file')).toHaveCount(0);
@@ -95,6 +155,7 @@ test('project settings preserve the key, apply access immediately and hide the a
     await link(page, 'Project settings').click();
     await expect(field(page, 'Project name')).toHaveValue(name);
     await expect(field(page, 'Color')).toHaveValue('#427175');
+    await link(page, 'Admin').click();
     await link(page, 'Activity log').click();
     await field(page, 'Filter activity').selectOption('project');
     await expect(page.getByRole('row').filter({ hasText: p.key }).first()).toBeVisible();
@@ -135,13 +196,13 @@ test('roles, activity, people and server metrics stay accessible in both themes 
   await auditReport(page, info, 'operations', 1200);
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.setViewportSize({ width: 360, height: 730 });
-  const picker = field(page, 'Settings section');
-  await expect(picker).toHaveValue('/admin/operations');
+  const picker = page.getByRole('navigation', { name: 'Settings', exact: true });
+  await expect(link(picker, 'Operations')).toHaveAttribute('aria-current', 'page');
   await auditReport(page, info, 'operations-narrow', 360);
-  await picker.selectOption('/admin/people');
+  await link(picker, 'People').click();
   await expect(page.locator('[data-entry=member]').first()).toBeVisible();
   await auditReport(page, info, 'admin-people-narrow', 360);
-  await picker.selectOption('/account');
+  await link(picker, 'Account security').click();
   await expect(button(page, 'Set up two-step sign-in')).toBeVisible();
   await auditReport(page, info, 'personal-security-narrow', 360);
 });

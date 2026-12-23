@@ -12,7 +12,7 @@
     type CsvPreview,
     type Project
   } from '$lib/api/client';
-  import { Button } from '$lib/components/ui/button';
+  import { Button, buttonVariants } from '$lib/components/ui/button';
   import { viewPath } from '$lib/state/navigation';
   import { failure, newRetryKey, retryable } from '$lib/state/requests';
   import { useSession } from '$lib/state/session';
@@ -31,7 +31,9 @@
   const { signal } = lifetime;
   const steps = ['File', 'Mapping', 'Preview'] as const;
   let step = $state<(typeof steps)[number]>('File');
+  const labels = { File: 'Source', Mapping: 'Match fields', Preview: 'Review' };
   let heading = $state<HTMLHeadingElement>();
+  let guide = $state(false);
   let name = $state('');
   let file = $state.raw<CsvImportInput>();
   let preview = $state.raw<CsvPreview>();
@@ -41,6 +43,8 @@
   let stale = $state(false);
   let retryKey = $state('');
   let receipt = $state.raw<CsvApplied>();
+
+  const expanded = $derived(guide || !!file || !!pending || !!problem || !!receipt);
 
   function clearFile() {
     file = preview = undefined;
@@ -65,6 +69,7 @@
   function startOver() {
     clearFile();
     receipt = undefined;
+    guide = true;
     void show('File');
   }
 
@@ -170,145 +175,184 @@
   }
 </script>
 
-<section class="import rounded-xl bg-card shadow-raised">
-  <div class="grid gap-4 p-4 sm:p-5">
-    <header class="flex flex-wrap items-center justify-between gap-3">
-      <h2 bind:this={heading} tabindex="-1" class="flex items-center gap-2 text-sm font-semibold">
-        <FileSpreadsheet aria-hidden="true" />Import from Jira
+<section class="import">
+  <header class="transfer-row">
+    <span class="transfer-icon"><FileSpreadsheet aria-hidden="true" /></span>
+    <div class="grow basis-[210px]">
+      <h2
+        bind:this={heading}
+        tabindex="-1"
+        class="w-fit rounded-sm font-medium focus-visible:outline-1 focus-visible:outline-offset-2"
+      >
+        Import from Jira
       </h2>
+      {#if step === 'File' && !receipt}
+        <p class="text-muted-foreground">
+          Upload a Jira CSV to Still for review.
+          <button
+            class="underline underline-offset-2"
+            aria-expanded={guide}
+            onclick={() => (guide = !guide)}
+          >
+            File requirements
+          </button>
+        </p>
+      {:else if !receipt}
+        <p class="text-muted-foreground">
+          {step === 'Mapping'
+            ? 'Check how each field comes across.'
+            : 'Nothing changes in the original.'}
+        </p>
+      {/if}
+    </div>
+    {#if step === 'File' && !receipt}
+      <label class={buttonVariants({ variant: 'outline', class: 'picker relative' })}>
+        Import
+        <input
+          type="file"
+          aria-label="Jira CSV file"
+          accept=".csv,text/csv"
+          disabled={!!pending}
+          onchange={(event) => {
+            const source = event.currentTarget.files?.[0];
+            event.currentTarget.value = '';
+            if (source) void check('Mapping', source);
+          }}
+        />
+      </label>
+    {/if}
+  </header>
+  {#if expanded}
+    <div class="grid gap-4 px-[18px] pb-[18px]">
       {#if !receipt}
-        <ol aria-label="Import steps" class="flex flex-wrap gap-2 text-xs text-muted-foreground">
+        <ol
+          aria-label="Import steps"
+          class="flex flex-wrap items-center gap-2 text-muted-foreground"
+        >
           {#each steps as label, i}
-            <li aria-current={step === label ? 'step' : undefined}>
+            <li
+              aria-current={step === label ? 'step' : undefined}
+              class={{ complete: i < steps.indexOf(step) }}
+            >
               <span>
                 {#if i < steps.indexOf(step)}<Check aria-hidden="true" />{:else}{i + 1}{/if}
-              </span>{label}
+              </span>{labels[label]}
             </li>
           {/each}
         </ol>
       {/if}
-    </header>
-    {#if !session.verified && (file || receipt)}
-      <p role="status">Checking your session…</p>
-    {:else if receipt}
-      <p role="status" class="flex items-center gap-2 font-medium">
-        <Check class="text-[var(--green)]" aria-hidden="true" />Imported {issueCount(
-          receipt.counts.issues
-        )} into {project.key}.
-      </p>
-      <div class="flex flex-wrap gap-2">
-        <Button id={mappingId + '-view-issues'} href={viewPath(project.key, 'issues')}>
-          View all issues
-        </Button>
-        <Button id={mappingId + '-another-file'} variant="outline" onclick={startOver}>
-          Import another file
-        </Button>
-      </div>
-    {:else}
-      {#if step === 'File'}
-        <div class="grid gap-3 rounded-lg border border-dashed border-input p-4">
-          <label class="grid gap-2 font-medium">
-            Jira CSV file
-            <input
-              type="file"
-              accept=".csv,text/csv"
-              disabled={!!pending}
-              onchange={(e) => {
-                const source = e.currentTarget.files?.[0];
-                e.currentTarget.value = '';
-                if (source) void check('Mapping', source);
-              }}
-            />
-          </label>
-          <p class="text-muted-foreground">
-            Choose a comma-separated UTF-8 file with a header. Up to 5 MiB, 5,000 issues, 128
-            columns, 128 statuses, 128 sprints and 96 KiB per cell.
-          </p>
-        </div>
-        <p>
-          Include <strong>Issue key</strong> (e.g. {project.key}-123) and <strong>Summary</strong>.
-          Use numbers from 1 to 2,147,483,647. Keys must be new in {project.key}, including among
-          deleted issues. Still never overwrites or renumbers issues. Your file is checked on this
-          Still server. Nothing is imported until you confirm.
+      {#if !session.verified && (file || receipt)}
+        <p role="status">Checking your session…</p>
+      {:else if receipt}
+        <p role="status" class="flex items-center gap-2 font-medium">
+          <Check class="text-[var(--green)]" aria-hidden="true" />Imported {issueCount(
+            receipt.counts.issues
+          )} into {project.key}.
         </p>
-      {/if}
-      {#if name}
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="grow basis-36 font-medium">{name}</span>
-          {#if !retryKey}
-            <Button
-              id={mappingId + '-change-file'}
-              size="sm"
-              variant="outline"
-              disabled={!!pending}
-              onclick={startOver}
-            >
-              Change file
-            </Button>
-          {/if}
+        <div class="flex flex-wrap gap-2">
+          <Button id={mappingId + '-view-issues'} href={viewPath(project.key, 'issues')}>
+            View all issues
+          </Button>
+          <Button id={mappingId + '-another-file'} variant="outline" onclick={startOver}>
+            Import another file
+          </Button>
         </div>
+      {:else}
+        {#if step === 'File' && guide}
+          <div class="grid gap-2 text-secondary-foreground">
+            <p>
+              Choose a comma-separated UTF-8 file with a header. Up to 5 MiB, 5,000 issues, 128
+              columns, 128 statuses, 128 sprints and 96 KiB per cell.
+            </p>
+            <p>
+              Include <strong>Issue key</strong> (e.g. {project.key}-123) and
+              <strong>Summary</strong>. Use numbers from 1 to 2,147,483,647. Keys must be new in {project.key},
+              including among deleted issues. Still never overwrites or renumbers issues.
+            </p>
+            <p>
+              Still checks the file on this server and never connects to Jira. Nothing is imported
+              until you confirm.
+            </p>
+          </div>
+        {/if}
+        {#if name}
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="grow basis-36 font-medium">{name}</span>
+            {#if !retryKey}
+              <Button
+                id={mappingId + '-change-file'}
+                size="sm"
+                variant="outline"
+                disabled={!!pending}
+                onclick={startOver}
+              >
+                Change file
+              </Button>
+            {/if}
+          </div>
+        {/if}
+        {#if step === 'Mapping' || (step === 'File' && guide)}
+          <details class="text-secondary-foreground">
+            <summary id={mappingId + '-mapping-guide'} class="cursor-pointer font-medium">
+              CSV mapping guide
+            </summary>
+            <ul class="mt-2 list-disc space-y-1 pl-5">
+              <li>
+                Use Epic, Story, Task, Bug or Sub-task. Map Parent key or Epic Link for hierarchy,
+                or pair Issue id with Parent id. Include missing parents first.
+              </li>
+              <li>
+                Match people by unique name, email or workspace ID. They must be active with project
+                access. A blank reporter defaults to you.
+              </li>
+              <li>
+                Use whole story points. Original estimate is in seconds (multiples of 60); use
+                Estimate minutes for minutes instead. Blank means unknown, not zero.
+              </li>
+              <li>
+                Use YYYY-MM-DD dates. Include start and end dates for new active or completed
+                sprints. Only Done issues can enter a completed sprint. Completed sprints without
+                events have no burndown history.
+              </li>
+              <li>
+                A blank status uses the first column outside Done. If all columns are Done, specify
+                a status.
+              </li>
+              <li>
+                Separate labels with semicolons. Descriptions are plain text. Unmapped columns are
+                ignored.
+              </li>
+            </ul>
+          </details>
+        {/if}
+        {#if step === 'Mapping' && file && preview}
+          <fieldset disabled={!!pending}>
+            <legend class="sr-only">Mapping</legend>
+            <Mapping
+              {mappingId}
+              {file}
+              {preview}
+              {columns}
+              change={(next) => {
+                file = next;
+                problem = '';
+              }}
+              refresh={() => check('Mapping')}
+            />
+          </fieldset>
+        {:else if step === 'Preview' && preview && !stale}
+          <Review {preview} diagnosticsId={mappingId + '-diagnostics'} />
+        {/if}
+        {#if pending}
+          <p role="status" class="text-muted-foreground">{pending}</p>
+        {:else if problem}
+          <p role="alert" class="text-destructive">{problem}</p>
+        {/if}
       {/if}
-      {#if step !== 'Preview'}
-        <details class="text-secondary-foreground">
-          <summary id={mappingId + '-mapping-guide'} class="cursor-pointer font-medium">
-            CSV mapping guide
-          </summary>
-          <ul class="mt-2 list-disc space-y-1 pl-5">
-            <li>
-              Use Epic, Story, Task, Bug or Sub-task. Map Parent key or Epic Link for hierarchy, or
-              pair Issue id with Parent id. Include missing parents first.
-            </li>
-            <li>
-              Match people by unique name, email or workspace ID. They must be active with project
-              access. A blank reporter defaults to you.
-            </li>
-            <li>
-              Use whole story points. Original estimate is in seconds (multiples of 60); use
-              Estimate minutes for minutes instead. Blank means unknown, not zero.
-            </li>
-            <li>
-              Use YYYY-MM-DD dates. Include start and end dates for new active or completed sprints.
-              Only Done issues can enter a completed sprint. Completed sprints without events have
-              no burndown history.
-            </li>
-            <li>
-              A blank status uses the first column outside Done. If all columns are Done, specify a
-              status.
-            </li>
-            <li>
-              Separate labels with semicolons. Descriptions are plain text. Unmapped columns are
-              ignored.
-            </li>
-          </ul>
-        </details>
-      {/if}
-      {#if step === 'Mapping' && file && preview}
-        <fieldset disabled={!!pending}>
-          <legend class="sr-only">Mapping</legend>
-          <Mapping
-            {mappingId}
-            {file}
-            {preview}
-            {columns}
-            change={(next) => {
-              file = next;
-              problem = '';
-            }}
-            refresh={() => check('Mapping')}
-          />
-        </fieldset>
-      {:else if step === 'Preview' && preview && !stale}
-        <Review {preview} diagnosticsId={mappingId + '-diagnostics'} />
-      {/if}
-      {#if pending}
-        <p role="status" class="text-muted-foreground">{pending}</p>
-      {:else if problem}
-        <p role="alert" class="text-destructive">{problem}</p>
-      {/if}
-    {/if}
-  </div>
+    </div>
+  {/if}
   {#if session.verified && file && !receipt && (step !== 'File' || problem)}
-    <footer class="dialog-footer flex-wrap rounded-b-xl">
+    <footer class="dialog-footer flex-wrap">
       {#if step === 'File'}
         <Button
           id={mappingId + '-retry-preview'}
@@ -373,7 +417,8 @@
   ol li {
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: 7px;
+    white-space: nowrap;
   }
   ol span {
     display: grid;
@@ -381,28 +426,60 @@
     width: 20px;
     height: 20px;
     border-radius: 50%;
-    background: var(--muted);
+    box-shadow: inset 0 0 0 1px var(--input);
+    font-size: 11px;
+    font-weight: 600;
+  }
+  ol span :global(svg) {
+    width: 11px;
+    height: 11px;
+    stroke-width: 3;
+  }
+  @container (min-width: 510px) {
+    ol li:not(:last-child)::after {
+      content: '';
+      width: 60px;
+      height: 1px;
+      background: var(--border);
+    }
   }
   [aria-current] {
-    font-weight: 600;
+    font-weight: 500;
     color: var(--foreground);
   }
   [aria-current] span {
     color: var(--primary-foreground);
     background: var(--primary);
   }
-  input {
-    width: 100%;
-    font-weight: 400;
-    color: var(--muted-foreground);
+  .complete span {
+    background: var(--green);
+    color: var(--card);
   }
-  input::file-selector-button {
-    margin: 1px 10px 1px 1px;
-    padding: 7px 12px;
-    border-radius: 7px;
-    font-weight: 500;
-    background: var(--primary);
-    color: var(--primary-foreground);
+  .complete span,
+  [aria-current] span {
+    box-shadow: none;
+  }
+  .picker input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
     cursor: pointer;
+  }
+  .picker:has(:focus-visible) {
+    outline: 2px solid var(--focus-outline);
+    outline-offset: 2px;
+  }
+  .picker:has(:disabled) {
+    opacity: 0.5;
+  }
+  @container (width < 420px) {
+    ol {
+      font-size: 12px;
+    }
+    ol li {
+      gap: 4px;
+    }
   }
 </style>

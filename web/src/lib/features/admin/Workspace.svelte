@@ -8,7 +8,7 @@
 <Page
   title={security ? 'Sign-in' : 'General'}
   description={security
-    ? 'How people sign in and request access.'
+    ? 'How people get into the workspace.'
     : 'The basics for everyone in this workspace.'}
   resource={['workspace']}
   load={getWorkspaceSettings}

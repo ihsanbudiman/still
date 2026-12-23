@@ -39,8 +39,11 @@
   Match each CSV column to a Still field. Map <strong>Issue key</strong> and
   <strong>Summary</strong> once each. Only Labels can repeat.
 </p>
-<div class="mt-3 divide-y rounded-lg border">
-  <div class="mapping rounded-t-lg bg-muted text-xs text-muted-foreground" aria-hidden="true">
+<div class="mt-3 divide-y divide-border/70 rounded-[10px] border">
+  <div
+    class="mapping rounded-t-lg bg-muted/55 text-xs font-medium text-muted-foreground"
+    aria-hidden="true"
+  >
     <span>CSV column</span><span>Still field</span><span>Example</span>
   </div>
   {#each preview.columns as col, i}
@@ -121,7 +124,15 @@
     grid-template-columns: 1fr 1.1fr 1.5fr;
     align-items: center;
     gap: 6px 16px;
-    padding: 8px 12px;
+    padding: 6px 18px;
+    min-height: 48px;
+  }
+  .mapping[aria-hidden] {
+    min-height: 34px;
+  }
+  .mapping select,
+  .status select {
+    height: 30px;
   }
   .status {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);

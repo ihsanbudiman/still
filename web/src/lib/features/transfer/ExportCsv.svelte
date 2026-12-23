@@ -113,7 +113,11 @@
     title="Export CSV"
     class={buttonVariants({ variant: ids ? 'ghost' : 'outline', class: ids ? 'px-2' : '' })}
   >
-    <Download aria-hidden="true" /><span class={{ toolbar: ids !== undefined }}>Export CSV</span>
+    {#if ids}
+      <Download aria-hidden="true" /><span class="toolbar">Export CSV</span>
+    {:else}
+      Export
+    {/if}
   </Dialog.Trigger>
   <Dialog.Content class="max-w-[min(700px,100%_-_24px)] wrap-anywhere">
     <div
@@ -125,7 +129,8 @@
       <Dialog.Header class="pr-7">
         <Dialog.Title>Export CSV</Dialog.Title>
         <Dialog.Description class="text-[13px]">
-          {project.name} ({project.key}) · Nothing changes in the original project.
+          {project.name} ({project.key}) · Up to 5,000 issues and 5 MiB per file. Nothing changes in
+          the original project.
         </Dialog.Description>
       </Dialog.Header>
       <label class="field">

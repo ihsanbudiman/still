@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TableScroll from './TableScroll.svelte';
   import { getAuditLog } from '$lib/api/client';
   import { Button } from '$lib/components/ui/button';
   import Avatar from '$lib/components/Avatar.svelte';
@@ -7,6 +8,12 @@
   let pages = $state<string[]>(['']);
   const before = $derived(pages[pages.length - 1]);
   const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
+  const compact = new Intl.DateTimeFormat(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit'
+  });
   function load(signal: AbortSignal) {
     const query = new URLSearchParams({ category });
     if (before) query.set('before', before);
@@ -16,7 +23,7 @@
 
 <Page
   title="Activity log"
-  description="Workspace changes and activity in projects you can access."
+  description="Who changed what in the workspace."
   resource={['audit', category, before]}
   {load}
 >
@@ -35,44 +42,49 @@
   {#snippet children(page)}
     <div class="panel">
       {#if page.items.length}
-        <table class="settings-table responsive">
-          <thead>
-            <tr>
-              <th scope="col">Person</th><th scope="col">Change</th><th scope="col">Scope</th><th
-                scope="col"
-              >
-                When
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each page.items as entry (entry.id)}
+        <TableScroll label="Workspace activity">
+          <table class="settings-table">
+            <thead>
               <tr>
-                <td>
-                  <div class="flex items-center gap-2 font-medium">
-                    <Avatar person={entry.actor} size={26} />{entry.actor.name}
-                  </div>
-                </td>
-                <td>
-                  <p class="font-medium first-letter:uppercase">
-                    {entry.action.replaceAll(/[._]/g, ' ')}
-                  </p>
-                  {#if entry.subject}<p>{entry.subject}</p>{/if}
-                  {#if entry.detail}<p class="text-xs text-muted-foreground">{entry.detail}</p>{/if}
-                </td>
-                <td>
-                  <p>{entry.projectKey ?? 'Workspace'}</p>
-                  <p class="text-xs text-muted-foreground capitalize">
-                    {entry.category} · {entry.source}
-                  </p>
-                </td>
-                <td class="text-xs text-muted-foreground tabular-nums">
-                  <time datetime={entry.createdAt}>{time.format(new Date(entry.createdAt))}</time>
-                </td>
+                <th scope="col">Person</th><th scope="col">Change</th><th
+                  class="text-right"
+                  scope="col"
+                >
+                  When
+                </th>
               </tr>
-            {/each}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {#each page.items as entry (entry.id)}
+                <tr>
+                  <td>
+                    <div class="flex items-center gap-2 font-medium">
+                      <Avatar person={entry.actor} size={20} />{entry.actor.name}
+                    </div>
+                  </td>
+                  <td>
+                    <details>
+                      <summary class="cursor-pointer first-letter:uppercase hover:underline">
+                        {entry.action.replaceAll(/[._]/g, ' ')}{#if entry.projectKey}
+                          · {entry.projectKey}{/if}
+                      </summary>
+                      {#if entry.subject}<p>{entry.subject}</p>{/if}
+                      {#if entry.detail}<p class="text-muted-foreground">{entry.detail}</p>{/if}
+                      <p class="text-xs text-muted-foreground capitalize">
+                        {entry.projectKey ?? 'Workspace'} · {entry.category} · {entry.source}
+                      </p>
+                    </details>
+                  </td>
+                  <td class="text-right text-muted-foreground tabular-nums">
+                    <time datetime={entry.createdAt} title={time.format(new Date(entry.createdAt))}>
+                      {compact.format(new Date(entry.createdAt))}
+                    </time>
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </TableScroll>
       {:else}
         <p class="empty">No activity to show for this filter.</p>
       {/if}

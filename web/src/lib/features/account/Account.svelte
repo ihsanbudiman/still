@@ -292,9 +292,9 @@
   }}
 />
 <svelte:head><title>Account security · Still</title></svelte:head>
-<div class="grid max-w-2xl gap-5 wrap-anywhere">
-  <div class="grid gap-1">
-    <h1 class="text-xl font-semibold tracking-tight">Account security</h1>
+<div class="grid gap-5 wrap-anywhere">
+  <div class="grid gap-[3px]">
+    <h1 class="text-xl leading-[1.45] font-semibold tracking-[-0.02em]">Account security</h1>
     {#if active && security && !loading && !checkError}<p class="text-muted-foreground">
         {security.email}
       </p>{/if}
@@ -321,7 +321,7 @@
       )}
       {#key step}
         <form
-          class="grid max-w-md gap-4 rounded-xl bg-card p-4 shadow-raised"
+          class="grid max-w-md gap-3.5 rounded-xl bg-card p-[18px] shadow-raised"
           method="post"
           onsubmit={submit}
           {@attach privateForm}
@@ -402,82 +402,114 @@
         </form>
       {/key}
     {:else}
-      <section class="grid gap-3 border-t pt-5">
-        <h2 class="text-base font-semibold">Password</h2>
-        <Button
-          variant="outline"
-          class="h-auto min-h-9 justify-self-start whitespace-normal"
-          disabled={pending || (security.enabled && !security.available)}
-          onclick={() => select('password')}
-        >
-          {titles.password}
-        </Button>
-      </section>
-      <section class="grid gap-3 border-t pt-5">
-        <div class="grid gap-1">
-          <h2 class="text-base font-semibold">Two-step sign-in</h2>
-          <p class="text-secondary-foreground">
-            {security.enabled
-              ? 'Enabled. Sign in with a password and a code.'
-              : 'Not enabled. Protect your account with an authenticator app.'}
-            {#if security.required}Your workspace requires two-step sign-in.{/if}
-          </p>
-        </div>
-        {#if !security.available}
-          <p role="alert" class="text-destructive">
-            Two-step sign-in is unavailable. Contact your administrator.
-          </p>
-        {:else if !security.enabled}
-          <Button
-            class="h-auto min-h-9 justify-self-start whitespace-normal"
-            disabled={pending}
-            onclick={() => select('setup')}
-          >
-            {titles.setup}
-          </Button>
-        {:else}
-          <Button
-            variant="outline"
-            class="h-auto min-h-9 justify-self-start whitespace-normal"
-            disabled={pending}
-            onclick={() => select('replace')}
-          >
-            {titles.replace}
-          </Button>
-          {#if !security.required}
-            <Button
-              variant="outline"
-              class="h-auto min-h-9 justify-self-start whitespace-normal text-destructive"
-              disabled={pending}
-              onclick={() => select('disable')}
-            >
-              {titles.disable}
-            </Button>
-          {/if}
-        {/if}
-      </section>
-      {#if security.enabled}
-        <section class="grid gap-3 border-t pt-5">
-          <div class="grid gap-1">
-            <h2 class="text-base font-semibold">Recovery codes</h2>
-            <p class="text-secondary-foreground">
-              {security.recoveryCount} unused {security.recoveryCount === 1 ? 'code' : 'codes'} remaining.
-              You can use each one instead of an app code once.
-            </p>
-            {#if !security.recoveryCount}<p class="text-destructive">
-                Replace your codes now so you can still sign in if you lose your app.
-              </p>{/if}
+      <div class="rounded-xl bg-card shadow-raised">
+        <section>
+          <div>
+            <h2>Password</h2>
+            <p>Sign in with your email and password.</p>
           </div>
           <Button
             variant="outline"
             class="h-auto min-h-9 justify-self-start whitespace-normal"
-            disabled={pending || !security.available}
-            onclick={() => select('rotate')}
+            disabled={pending || (security.enabled && !security.available)}
+            onclick={() => select('password')}
           >
-            {titles.rotate}
+            {titles.password}
           </Button>
         </section>
-      {/if}
+        <section>
+          <div>
+            <h2>Two-step sign-in</h2>
+            <p>
+              {security.enabled
+                ? 'Enabled. Sign in with a password and a code.'
+                : 'Not enabled. Protect your account with an authenticator app.'}
+              {#if security.required}Your workspace requires two-step sign-in.{/if}
+            </p>
+          </div>
+          {#if !security.available}
+            <p role="alert" class="text-destructive">
+              Two-step sign-in is unavailable. Contact your administrator.
+            </p>
+          {:else if !security.enabled}
+            <Button
+              class="h-auto min-h-9 justify-self-start whitespace-normal"
+              disabled={pending}
+              onclick={() => select('setup')}
+            >
+              {titles.setup}
+            </Button>
+          {:else}
+            <Button
+              variant="outline"
+              class="h-auto min-h-9 justify-self-start whitespace-normal"
+              disabled={pending}
+              onclick={() => select('replace')}
+            >
+              {titles.replace}
+            </Button>
+            {#if !security.required}
+              <Button
+                variant="outline"
+                class="h-auto min-h-9 justify-self-start whitespace-normal text-destructive"
+                disabled={pending}
+                onclick={() => select('disable')}
+              >
+                {titles.disable}
+              </Button>
+            {/if}
+          {/if}
+        </section>
+        {#if security.enabled}
+          <section>
+            <div>
+              <h2>Recovery codes</h2>
+              <p>
+                {security.recoveryCount} unused {security.recoveryCount === 1 ? 'code' : 'codes'} remaining.
+                You can use each one instead of an app code once.
+              </p>
+              {#if !security.recoveryCount}<p class="text-destructive">
+                  Replace your codes now so you can still sign in if you lose your app.
+                </p>{/if}
+            </div>
+            <Button
+              variant="outline"
+              class="h-auto min-h-9 justify-self-start whitespace-normal"
+              disabled={pending || !security.available}
+              onclick={() => select('rotate')}
+            >
+              {titles.rotate}
+            </Button>
+          </section>
+        {/if}
+      </div>
     {/if}
   {/if}
 </div>
+
+<style>
+  section {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 13px 18px;
+  }
+  section + section {
+    border-top: 1px solid color-mix(in oklab, var(--border) 68%, transparent);
+  }
+  section > div {
+    flex: 1 1 210px;
+  }
+  section h2 {
+    font-weight: 500;
+  }
+  section p:not(.text-destructive) {
+    color: var(--muted-foreground);
+  }
+  section :global(button) {
+    min-height: 30px;
+    padding-block: 5px;
+    max-width: 100%;
+  }
+</style>

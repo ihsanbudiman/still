@@ -17,6 +17,70 @@ import {
 } from './board-fixtures';
 import type { BatchResult } from '../src/lib/api/client';
 import AxeBuilder from '@axe-core/playwright';
+import { auditReport } from './reports-fixtures';
+
+test('Settings shows the shared workflow and uses the board confirmations for column changes', async ({
+  page
+}, info) => {
+  const p = await newProject(page.request);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(boardURL(p));
+  await page.getByRole('link', { name: 'Project settings' }).click();
+  await page
+    .getByRole('navigation', { name: 'Settings' })
+    .getByRole('link', { name: 'Board', exact: true })
+    .click();
+  await expect(page).toHaveURL('/p/' + p.key + '/settings/board');
+  const table = page.getByRole('table');
+  const modal = page.getByRole('dialog');
+  await expect(table.getByRole('row')).toHaveCount(p.options.columns.length + 1);
+  await auditReport(page, info, 'board-columns', 1440);
+  await button(page, 'Add column').click();
+  await modal.getByLabel('Column name').fill('Testing');
+  await modal.getByLabel('WIP limit').fill('2');
+  await submitDialog(page, 'Add column');
+  const row = table.getByRole('row').filter({ hasText: 'Testing' });
+  await expect(row.getByRole('button', { name: /Limit for Testing/ })).toHaveText(/2$/);
+  const previousIndex = await row.evaluate(
+    (element) => (element as HTMLTableRowElement).sectionRowIndex
+  );
+  expect(previousIndex).toBeGreaterThan(0);
+  await button(row, 'Move Testing up').press('Enter');
+  await expect(table.locator('tbody tr').nth(previousIndex - 1)).toContainText('Testing');
+  await expect(button(row, 'Move Testing up')).toBeFocused();
+  await row.getByRole('button', { name: /Category for Testing/ }).click();
+  await expect(modal).toContainText('0 live · 0 deleted');
+  await combo(modal, 'Category').selectOption('todo');
+  await submitDialog(page, 'Change category');
+  await expect(row).toContainText('Not started');
+  await page.reload();
+  await expect(row).toContainText('Not started');
+  await page.setViewportSize({ width: 390, height: 740 });
+  await auditReport(page, info, 'board-columns-phone', 390);
+  await button(row, 'Delete Testing').click();
+  await expect(modal).toContainText('0 live · 0 deleted');
+  await button(modal, 'Cancel').click();
+  await expect(button(row, 'Delete Testing')).toBeFocused();
+  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link').click();
+  await expect(page).toHaveURL(boardURL(p));
+  await expect(button(page, 'Options for the Testing column')).toBeVisible();
+  expect((await p.board()).columns[previousIndex - 1]).toMatchObject({
+    name: 'Testing',
+    wipLimit: 2,
+    category: 'todo'
+  });
+  await page.goto('/p/' + p.key + '/settings/board');
+  await button(row, 'Delete Testing').click();
+  await expect(modal).toContainText('0 live · 0 deleted');
+  await submitDialog(page, 'Delete column');
+  await expect(row).toHaveCount(0);
+  await expect(
+    table
+      .locator('tbody tr')
+      .nth(previousIndex - 1)
+      .getByRole('button', { name: /^Rename / })
+  ).toBeFocused();
+});
 
 test('named board lifecycle preserves issues and My work always returns to the default board', async ({
   page
@@ -37,7 +101,7 @@ test('named board lifecycle preserves issues and My work always returns to the d
   await item(page, 'Add board').click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Board name').fill('Bug triage');
-  await combo(dialog, 'Board kind').selectOption('sprint');
+  await dialog.getByRole('radio', { name: 'In sprints' }).check();
   await combo(dialog, 'Scope').selectOption('type');
   await combo(dialog, 'Issue type').selectOption('bug');
   await submitDialog(page, 'Add board');
@@ -54,7 +118,7 @@ test('named board lifecycle preserves issues and My work always returns to the d
   await expect(card(page, done.key)).toBeVisible();
   await expect(card(page, task.key)).toHaveCount(0);
   await button(page, 'Add issue to To do').click();
-  await expect(combo(dialog, 'Type')).toHaveValue('bug');
+  await expect(button(dialog, 'Type: Bug')).toBeVisible();
   await button(dialog, 'Cancel').click();
   await rows(page, 'Assignee');
   await page.getByLabel('Filter by text or name', { exact: true }).fill('no hits');
@@ -71,7 +135,7 @@ test('named board lifecycle preserves issues and My work always returns to the d
   await submitDialog(page, 'Add board');
   await chooseBoardAction(page, 'Another queue', 'Board settings');
   await dialog.getByLabel('Board name').fill('Updated board');
-  await combo(dialog, 'Board kind').selectOption('flow');
+  await dialog.getByRole('radio', { name: 'Continuous (Kanban)' }).check();
   await combo(dialog, 'Scope').selectOption('all');
   await submitDialog(page, 'Save');
   await expect(switcher(page, 'Updated board')).toBeVisible();
@@ -148,6 +212,7 @@ test('WIP counts use the saved scope even with no matches and never block a move
   await button(page, 'Clear filters').click();
   await expect(page).toHaveURL((url) => url.searchParams.get('group') === 'epic');
   await card(page, extra.key).click();
+  await page.getByRole('button', { name: 'More fields', exact: true }).click();
   await combo(dialog, 'Move to').selectOption(todo.id);
   await button(dialog, 'Move issue').click();
   await expect.poll(async () => (await p.get(extra.number)).columnId).toBe(todo.id);
@@ -240,6 +305,8 @@ test('a column drag is shared across boards and the keyboard menu can reverse it
     await item(page, 'Move left').focus();
     await page.keyboard.press('Enter');
     await expect(headers.nth(index)).toHaveAttribute('data-column-header', ids[0]);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(button(page, 'Options for the To do column')).toBeFocused();
   }
   expect((await p.board()).columns.map((c) => c.id)).toEqual(ids);
 });

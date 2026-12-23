@@ -76,7 +76,7 @@
     </Button>
   {/snippet}
   {#snippet children(data)}
-    <p class="text-xs text-muted-foreground" role="status">
+    <p class="-mt-2 text-xs text-muted-foreground" role="status">
       Started {when.format(new Date(data.startedAt))} · Updated {when.format(
         new Date(data.sampledAt)
       )}
@@ -146,16 +146,16 @@
     gap: 14px;
   }
   h2 {
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 600;
-    padding: 16px 16px 12px;
+    padding: 13px 18px;
   }
   .summaries section {
     padding-bottom: 16px;
   }
   section p {
     color: var(--muted-foreground);
-    padding: 6px 16px 0;
+    padding: 6px 18px 0;
     font-size: 12px;
   }
   section p[role='alert'] {
@@ -165,7 +165,7 @@
   dl {
     display: grid;
     gap: 6px;
-    padding-inline: 16px;
+    padding-inline: 18px;
   }
   dl div {
     display: flex;
@@ -179,6 +179,9 @@
     font-weight: 500;
     text-align: right;
     font-variant-numeric: tabular-nums;
+  }
+  .settings-table {
+    --cell-pad: 12px;
   }
   th:not(:first-child),
   td {

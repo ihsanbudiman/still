@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Check, Minus } from '@lucide/svelte';
+  import TableScroll from './TableScroll.svelte';
+  import { Check } from '@lucide/svelte';
   import { getRoleMatrix } from '$lib/api/client';
   import Page from './Page.svelte';
 
@@ -23,7 +24,7 @@
 
 <Page
   title="Roles"
-  description="Permissions enforced by Still. Project leads have no extra permissions."
+  description="What each role can do, in every project."
   resource={['roles']}
   load={getRoleMatrix}
 >
@@ -31,48 +32,40 @@
     {const permissions = $derived([...new Set(matrix.roles.flatMap((r) => r.permissions))].sort())}
     {#if permissions.length}
       <div class="panel">
-        <table class="settings-table matrix">
-          <thead>
-            <tr>
-              <th scope="col">Permission</th>
-              {#each matrix.roles as role (role.role)}
-                <th class="text-center capitalize" scope="col">{role.role}</th>
-              {/each}
-            </tr>
-          </thead>
-          <tbody>
-            {#each permissions as permission (permission)}
+        <TableScroll label="Role permissions">
+          <table class="settings-table matrix">
+            <thead>
               <tr>
-                <th scope="row">
-                  <span class="text-[13px] text-foreground">
-                    {labels[permission] ?? permission}
-                  </span>
-                  {#if labels[permission]}<span class="block font-mono text-[11px] font-normal">
-                      {permission}
-                    </span>{/if}
-                </th>
+                <th scope="col">Permission</th>
                 {#each matrix.roles as role (role.role)}
-                  <td>
-                    {#if role.permissions.includes(permission)}
-                      <Check aria-hidden="true" class="mx-auto text-accent-foreground" /><span
-                        class="sr-only"
-                      >
-                        Allowed
-                      </span>
-                    {:else}
-                      <Minus aria-hidden="true" class="mx-auto text-muted-foreground" /><span
-                        class="sr-only"
-                      >
-                        Not allowed
-                      </span>
-                    {/if}
-                  </td>
+                  <th class="text-center capitalize" scope="col">{role.role}</th>
                 {/each}
               </tr>
-            {/each}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {#each permissions as permission (permission)}
+                <tr>
+                  <th scope="row">
+                    <span class="font-medium" title={permission}>
+                      {labels[permission] ?? permission}
+                    </span>
+                  </th>
+                  {#each matrix.roles as role (role.role)}
+                    {const allowed = $derived(role.permissions.includes(permission))}
+                    <td>
+                      <span class={['indicator', { allowed }]} aria-hidden="true">
+                        {#if allowed}<Check />{/if}
+                      </span>
+                      <span class="sr-only">{allowed ? 'Allowed' : 'Not allowed'}</span>
+                    </td>
+                  {/each}
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </TableScroll>
       </div>
+      <p class="text-muted-foreground">Roles are fixed. Project leads have no extra permissions.</p>
     {:else}
       <p class="panel empty">No role permissions found.</p>
     {/if}
@@ -80,15 +73,33 @@
 </Page>
 
 <style>
-  @container (width < 500px) {
-    table.matrix :is(th, td) {
-      padding: 10px 5px;
+  .indicator {
+    display: grid;
+    place-items: center;
+    margin: auto;
+    width: 15px;
+    height: 15px;
+    border-radius: 4px;
+    box-shadow: inset 0 0 0 1px var(--input);
+  }
+  .allowed {
+    background: var(--accent-foreground);
+    color: var(--card);
+    box-shadow: none;
+  }
+  @media (forced-colors: active) {
+    .indicator {
+      outline: 1px solid CanvasText;
     }
-    table.matrix th:first-child {
-      padding-left: 10px;
-    }
-    table.matrix th:not(:first-child) {
-      width: 19%;
-    }
+  }
+  .indicator :global(svg) {
+    width: 13px;
+    height: 13px;
+  }
+  table.matrix thead th:not(:first-child) {
+    width: 19%;
+  }
+  table.matrix tbody th {
+    font-weight: 500;
   }
 </style>

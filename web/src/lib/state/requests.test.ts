@@ -29,9 +29,15 @@ describe('login return paths', () => {
       expect(returnPath(path)).toBe(path);
     }
   });
-  it.each(['/admin/security', '/admin/people', '/account', '/p/AB/settings/access'])(
-    'restores an authenticated settings destination %s',
-    (path) => expect(returnPath(path)).toBe(path)
+  it.each([
+    '/admin/security',
+    '/admin/people',
+    '/account',
+    '/p/AB/settings/access',
+    '/p/AB/settings/board',
+    '/admin/fields'
+  ])('restores an authenticated settings destination %s', (path) =>
+    expect(returnPath(path)).toBe(path)
   );
   it('keeps a named board and its group when returning from sign in', () => {
     const id = 'ab9236a2-1a2b-4b1f-8a19-5e44b6f8d9a9';

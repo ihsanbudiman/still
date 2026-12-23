@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { relativeTime } from '$lib/relative-time';
+  import TableScroll from './TableScroll.svelte';
   import { onDestroy } from 'svelte';
-  import { Plus } from '@lucide/svelte';
+  import { Ellipsis, Info, Plus, Search } from '@lucide/svelte';
   import { getPeople } from '$lib/api/client';
   import { useSession } from '$lib/state/session';
   import Avatar from '$lib/components/Avatar.svelte';
@@ -10,6 +12,7 @@
 
   const session = useSession();
   const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  let searchWidth = $state(190);
   let page = $state(1);
   let status = $state('all');
   let term = $state('');
@@ -37,12 +40,19 @@
   resource={['people', status, term, String(page)]}
   {load}
 >
+  {#snippet summary(directory)}
+    {directory.total}
+    {directory.total === 1 ? 'entry' : 'entries'}{term || status !== 'all'
+      ? ' matching this filter'
+      : ' in this workspace'}.
+  {/snippet}
   {#snippet actions()}
-    <div class="field">
+    <div class="field search-field" bind:clientWidth={searchWidth}>
+      <Search aria-hidden="true" />
       <input
         type="search"
         aria-label="Find a person"
-        placeholder="Find a person"
+        placeholder={searchWidth < 148 ? 'Search' : 'Find a person'}
         autocomplete="off"
         maxlength="128"
         bind:value={search}
@@ -64,116 +74,153 @@
   {#snippet children(directory, changes)}
     <div class="panel">
       {#if directory.items.length}
-        <table class="settings-table responsive">
-          <thead>
-            <tr>
-              <th scope="col">Person</th><th scope="col">Role</th><th scope="col">Status</th><th
-                scope="col"
-              >
-                <span class="sr-only">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each directory.items as entry (entry.kind + entry.id)}
-              {const member = $derived(entry.kind === 'member')}
-              {const request = $derived(
-                entry.kind === 'joinRequest' || entry.kind === 'resetRequest'
-              )}
-              <tr data-entry={entry.kind}>
-                <td>
-                  <div class="flex items-center gap-2.5">
-                    <Avatar person={entry.name ? entry : null} size={28} />
-                    <div>
-                      {#if entry.name}
-                        <div class="font-medium">
-                          {entry.name}{#if member && entry.id === session.me.user.id}<span
-                              class="ml-1 text-muted-foreground"
-                            >
-                              (you)
-                            </span>{/if}
-                        </div>
-                      {/if}
-                      <span class={{ 'text-muted-foreground': entry.name !== '' }}>
-                        {entry.email}
-                      </span>
-                      {#if member}
-                        <details class="text-xs text-muted-foreground">
-                          <summary class="cursor-pointer">
-                            Account ID · {entry.id.slice(0, 8)}
-                          </summary>
-                          <code class="select-all break-all">{entry.id}</code>
-                        </details>
-                      {/if}
-                    </div>
-                  </div>
-                </td>
-                <td class="capitalize">{entry.role || '—'}</td>
-                <td>
-                  {#if member}
-                    <div class="flex items-center gap-1.5">
-                      <span
-                        class="size-1.5 rounded-full"
-                        style:background={entry.active ? 'var(--green)' : 'var(--gray)'}
-                      ></span>
-                      {entry.active ? 'Active' : 'Inactive'}
-                    </div>
-                    <div class="text-xs text-muted-foreground">
-                      {entry.lastActiveAt
-                        ? 'Last active ' + date.format(new Date(entry.lastActiveAt))
-                        : 'No activity yet'}
-                    </div>
-                  {:else if request}
-                    <div>{entry.kind === 'joinRequest' ? 'Join request' : 'Reset request'}</div>
-                    {#if entry.requestedAt}<div class="text-xs text-muted-foreground">
-                        {date.format(new Date(entry.requestedAt))}
-                      </div>{/if}
-                  {:else}
-                    <div>{entry.kind === 'invite' ? 'Invited' : 'Reset link'}</div>
-                    {#if entry.expiresAt}<div class="text-xs text-muted-foreground">
-                        Expires {date.format(new Date(entry.expiresAt))}
-                      </div>{/if}
-                  {/if}
-                </td>
-                <td>
-                  <div class="flex flex-wrap justify-end gap-1.5">
-                    {#if member}
-                      <Button
-                        variant="outline"
-                        onclick={() => (selection = { action: 'manage', entry })}
-                      >
-                        Manage
-                      </Button>
-                    {:else}
-                      <Button
-                        variant="outline"
-                        onclick={() => (selection = { action: 'issue', entry })}
-                      >
-                        {request ? 'Approve' : 'Resend'}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        onclick={() =>
-                          (selection = { action: request ? 'dismiss' : 'revoke', entry })}
-                      >
-                        {request ? 'Dismiss' : 'Revoke'}
-                      </Button>
-                    {/if}
-                  </div>
-                </td>
+        <TableScroll label="Workspace people">
+          <table class="settings-table">
+            <thead>
+              <tr>
+                <th scope="col">Person</th><th scope="col">Role</th><th scope="col">
+                  {status === 'active' ? 'Last active' : 'Activity'}
+                </th><th scope="col">
+                  <span class="sr-only">Actions</span>
+                </th>
               </tr>
-            {/each}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {#each directory.items as entry (entry.kind + entry.id)}
+                {const member = $derived(entry.kind === 'member')}
+                {const request = $derived(
+                  entry.kind === 'joinRequest' || entry.kind === 'resetRequest'
+                )}
+                <tr data-entry={entry.kind}>
+                  <td>
+                    <div class="flex items-center gap-2.5">
+                      <Avatar person={entry.name ? entry : null} size={28} />
+                      <div>
+                        {#if entry.name}
+                          <div class="font-medium">
+                            {entry.name}{#if member && entry.id === session.me.user.id}<span
+                                class="ml-1 text-muted-foreground"
+                              >
+                                (you)
+                              </span>{/if}
+                          </div>
+                        {/if}
+                        {#if member}
+                          <details class="text-muted-foreground">
+                            <summary
+                              class="cursor-pointer list-none hover:text-foreground"
+                              title="Show account ID"
+                            >
+                              {entry.email}
+                              <Info class="inline size-3" aria-hidden="true" />
+                              <span class="sr-only">Account ID · {entry.id.slice(0, 8)}</span>
+                            </summary>
+                            <code class="select-all break-all text-xs">{entry.id}</code>
+                          </details>
+                        {:else}
+                          <span class={{ 'text-muted-foreground': entry.name !== '' }}>
+                            {entry.email}
+                          </span>
+                        {/if}
+                      </div>
+                    </div>
+                  </td>
+                  <td class="capitalize">
+                    {#if member}
+                      <div class="field w-fit">
+                        <select
+                          class="role"
+                          aria-label={'Role for ' + entry.email}
+                          value={entry.role}
+                          onchange={(event) => {
+                            const proposedRole = event.currentTarget.value;
+                            event.currentTarget.value = entry.role;
+                            if (proposedRole !== entry.role)
+                              selection = { action: 'manage', entry, proposedRole };
+                          }}
+                        >
+                          <option value="admin">Admin</option>
+                          <option value="member">Member</option>
+                          <option value="viewer">Viewer</option>
+                        </select>
+                      </div>
+                    {:else}{entry.role || '—'}{/if}
+                  </td>
+                  <td>
+                    {#if member}
+                      {#if !entry.active}
+                        <span class="rounded bg-muted px-2 py-1 text-xs">Inactive</span>
+                        {#if entry.lastActiveAt}<time
+                            class="block mt-1 text-xs text-muted-foreground"
+                            datetime={entry.lastActiveAt}
+                          >
+                            {date.format(new Date(entry.lastActiveAt))}
+                          </time>{/if}
+                      {:else if entry.lastActiveAt}
+                        <span class="sr-only">Active · Last active</span>
+                        <time
+                          class="text-muted-foreground"
+                          datetime={entry.lastActiveAt}
+                          title={date.format(new Date(entry.lastActiveAt))}
+                        >
+                          {relativeTime(entry.lastActiveAt)}
+                        </time>
+                      {:else}
+                        <span class="sr-only">Active · </span><span class="text-muted-foreground">
+                          No activity yet
+                        </span>
+                      {/if}
+                    {:else if request}
+                      <div>{entry.kind === 'joinRequest' ? 'Join request' : 'Reset request'}</div>
+                      {#if entry.requestedAt}<div class="text-xs text-muted-foreground">
+                          {date.format(new Date(entry.requestedAt))}
+                        </div>{/if}
+                    {:else}
+                      <div>{entry.kind === 'invite' ? 'Invited' : 'Reset link'}</div>
+                      {#if entry.expiresAt}<div class="text-xs text-muted-foreground">
+                          Expires {date.format(new Date(entry.expiresAt))}
+                        </div>{/if}
+                    {/if}
+                  </td>
+                  <td>
+                    <div class="flex flex-wrap justify-end gap-1.5">
+                      {#if member}
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label="Manage"
+                          title="Manage account"
+                          onclick={() => (selection = { action: 'manage', entry })}
+                        >
+                          <Ellipsis aria-hidden="true" />
+                        </Button>
+                      {:else}
+                        <Button
+                          variant="outline"
+                          onclick={() => (selection = { action: 'issue', entry })}
+                        >
+                          {request ? 'Approve' : 'Resend'}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          onclick={() =>
+                            (selection = { action: request ? 'dismiss' : 'revoke', entry })}
+                        >
+                          {request ? 'Dismiss' : 'Revoke'}
+                        </Button>
+                      {/if}
+                    </div>
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </TableScroll>
       {:else}
         <p class="empty">No entries match this search or filter.</p>
       {/if}
-      <footer class="dialog-footer flex-wrap">
-        <span class="mr-auto text-muted-foreground tabular-nums">
-          {directory.total}
-          {directory.total === 1 ? 'entry' : 'entries'}
-        </span>
-        {#if directory.pageCount > 1 || page > 1}
+      {#if directory.pageCount > 1 || page > 1}
+        <footer class="dialog-footer flex-wrap">
           {#if directory.page <= directory.pageCount}<span>
               Page {directory.page} of {directory.pageCount}
             </span>{/if}
@@ -181,8 +228,8 @@
           <Button variant="outline" disabled={page >= directory.pageCount} onclick={() => page++}>
             Next
           </Button>
-        {/if}
-      </footer>
+        </footer>
+      {/if}
     </div>
     {#if selection}
       <PersonDialog
@@ -196,3 +243,25 @@
     {/if}
   {/snippet}
 </Page>
+
+<style>
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  .field select.role {
+    width: auto;
+    height: 30px;
+    field-sizing: content;
+  }
+  th:first-child {
+    width: 41%;
+  }
+  th:nth-child(2) {
+    width: 24%;
+  }
+  @container (width < 405px) {
+    div.field.search-field {
+      width: 121px;
+    }
+  }
+</style>

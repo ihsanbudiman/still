@@ -98,7 +98,11 @@ export class Changes {
           error instanceof ApiError &&
           ([403, 404, 410].includes(error.status) || stale.has(error.body.code))
         ) {
-          await this.reload();
+          // An unrelated issue edit can advance the project revision. Keep the
+          // form mounted so it can compare the new settings with its originals.
+          if (this.projectId && error.status === 409 && error.body.code === 'revision_conflict')
+            await this.refresh();
+          else await this.reload();
           this.conflict = failure(error) + ' Review the latest settings before trying again.';
         } else {
           this.error = failure(error);

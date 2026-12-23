@@ -2,21 +2,28 @@
   import { untrack } from 'svelte';
   import { updateProjectSettings, type ProjectSettings } from '$lib/api/client';
   import { Button } from '$lib/components/ui/button';
-  import { eligibleLead, personLabels } from './project';
+  import { eligibleLead, leadLabels, unchangedSettings } from './project';
   import type { Changes } from './changes.svelte';
   import Feedback from './Feedback.svelte';
 
-  let { settings, changes }: { settings: ProjectSettings; changes: Changes } = $props();
-  const initial = untrack(() => settings.project);
-  const expectedRevision = initial.revision;
+  let {
+    settings,
+    changes,
+    current
+  }: { settings: ProjectSettings; changes: Changes; current: boolean } = $props();
+  const original = untrack(() => settings);
+  const initial = original.project;
+  const expectedRevision = $derived(settings.project.revision);
   let name = $state(initial.name);
   let color = $state(initial.color);
   let leadId = $state(initial.lead.id);
   let visibility = $state(initial.visibility);
 
-  const label = $derived(personLabels(settings.people.map((g) => g.person)));
+  const label = $derived(leadLabels(settings.people.map((g) => g.person)));
   const leads = $derived(settings.people.filter((grant) => eligibleLead(initial, grant)));
-  const outdated = $derived(settings.project.revision !== expectedRevision);
+  const outdated = $derived(
+    expectedRevision !== initial.revision && !unchangedSettings(original, settings)
+  );
   const changed = $derived(
     !!name.trim() &&
       leads.some((g) => g.person.id === leadId) &&
@@ -25,9 +32,10 @@
         leadId !== initial.lead.id ||
         visibility !== initial.visibility)
   );
+  const canSave = $derived(current && changed && !outdated && !changes.locked);
   function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (changes.locked || !changed || outdated) return;
+    if (!canSave) return;
     const input = { expectedRevision, name: name.trim(), color, leadId, visibility };
     void changes.save(
       (key) => updateProjectSettings(initial.key, input, key),
@@ -41,19 +49,37 @@
   <fieldset disabled={changes.locked || outdated}>
     <div class="settings-fields">
       <label class="field">
-        Project name<input required maxlength="100" autocomplete="off" bind:value={name} />
-      </label>
-      <label class="field">
-        Project key<input readonly value={initial.key} aria-describedby="key-help" />
+        Name<input
+          aria-label="Project name"
+          required
+          maxlength="100"
+          autocomplete="off"
+          bind:value={name}
+        />
       </label>
       <label class="field">
         Lead
-        <select required bind:value={leadId}>
+        <select required bind:value={leadId} aria-describedby="lead-help">
           {#each leads as grant (grant.person.id)}
             <option value={grant.person.id}>{label(grant.person)}</option>
           {/each}
         </select>
       </label>
+      <div class="col-span-full grid gap-1.5">
+        <label class="field">
+          Key<input
+            aria-label="Project key"
+            readonly
+            value={initial.key}
+            aria-describedby="key-help"
+          />
+        </label>
+        <p id="key-help" class="text-muted-foreground">
+          Starts every issue number, such as {initial.key}-5. The key stays fixed so links keep
+          working.
+        </p>
+        <p id="lead-help" class="sr-only">Leads need access and get no extra permissions.</p>
+      </div>
       <div class="field">
         <label for="project-color">Color</label>
         <div class="flex items-center gap-3">
@@ -73,9 +99,7 @@
           <option value="private">Private</option>
         </select>
       </label>
-    </div>
-    <div class="grid gap-2 px-5 pb-5 text-muted-foreground">
-      <p id="visibility-help">
+      <p id="visibility-help" class="col-span-full text-muted-foreground -mt-2">
         {#if visibility === 'workspace'}
           All active workspace members can open this project.
           {#if initial.visibility === 'private'}Saving will make it visible to everyone in the
@@ -89,10 +113,6 @@
           Manage access
         </a>
       </p>
-      <p id="key-help">
-        The key stays fixed so issue links keep working. Leads need access and get no extra
-        permissions.
-      </p>
     </div>
   </fieldset>
   <Feedback {changes} />
@@ -101,7 +121,7 @@
       <span role="alert" class="mr-auto">Project changed elsewhere. Reload before editing.</span>
       <Button variant="outline" onclick={() => changes.reload()}>Reload</Button>
     {:else}
-      <Button type="submit" disabled={changes.locked || !changed}>
+      <Button type="submit" disabled={!canSave}>
         {changes.pending ? 'Saving…' : 'Save changes'}
       </Button>
     {/if}

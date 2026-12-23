@@ -2,7 +2,8 @@
   import type { DirectoryEntry } from '$lib/api/client';
   export type Selection =
     | { action: 'invite'; entry?: undefined }
-    | { action: 'manage' | 'issue' | 'dismiss' | 'revoke'; entry: DirectoryEntry };
+    | { action: 'manage'; entry: DirectoryEntry; proposedRole?: string }
+    | { action: 'issue' | 'dismiss' | 'revoke'; entry: DirectoryEntry };
 </script>
 
 <script lang="ts">
@@ -35,7 +36,10 @@
   let managing = $state(action === 'manage');
   let email = $state(entry?.email ?? '');
   let active = $state(entry?.active ?? true);
-  let role = $state(entry?.role || 'viewer');
+  const proposedRole = untrack(() =>
+    selection.action === 'manage' ? selection.proposedRole : undefined
+  );
+  let role = $state(proposedRole || entry?.role || 'viewer');
   let preparing = $state(false);
   let privateLink = $state('');
   let copyMessage = $state('');
@@ -197,7 +201,7 @@
   }}
 >
   <Dialog.Content
-    class="max-w-[min(450px,100%_-_32px)] wrap-anywhere"
+    class="max-w-[min(440px,100%_-_32px)] wrap-anywhere"
     showCloseButton={!busy}
     escapeKeydownBehavior={busy ? 'ignore' : 'close'}
     interactOutsideBehavior={busy ? 'ignore' : 'close'}

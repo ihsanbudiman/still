@@ -10,7 +10,7 @@
   import { Button } from '$lib/components/ui/button';
   import { failure, retryKeys, retryable } from '$lib/state/requests';
   import { useSession } from '$lib/state/session';
-  import { personLabels } from '../admin/project';
+  import { leadLabels } from '../admin/project';
 
   let { created }: { created: (project: Project) => Promise<void> } = $props();
   const session = useSession();
@@ -18,7 +18,7 @@
     queryKey: [...session.scope, 'members'],
     queryFn: ({ signal }) => listMembers(signal)
   }));
-  const label = $derived(personLabels(members.data ?? []));
+  const label = $derived(leadLabels(members.data ?? []));
   const keyFor = retryKeys();
   const create = createMutation(() => ({
     mutationFn: (input: CreateProjectInput) => createProject(input, keyFor('projects', input)),
@@ -48,9 +48,9 @@
   interactOutsideBehavior={create.isPending ? 'ignore' : 'close'}
   class="max-w-[min(440px,100%_-_32px)]"
 >
-  <Dialog.Title class="px-5 pt-4 text-base font-semibold">Create project</Dialog.Title>
+  <Dialog.Title class="px-[18px] pt-4 text-base font-semibold">Create project</Dialog.Title>
   <form class="flex min-h-0 flex-col" onsubmit={submit}>
-    <fieldset disabled={create.isPending} class="grid gap-3 overflow-auto p-5">
+    <fieldset disabled={create.isPending} class="grid gap-3.5 overflow-auto p-[18px]">
       <label class="field">
         Project name<input required maxlength="100" autocomplete="off" bind:value={name} />
       </label>
@@ -77,7 +77,7 @@
         </select>
       </label>
       <p class="-mt-1 text-xs text-muted-foreground" id="lead-hint">
-        Match the lead’s account ID with their email in People before granting access.
+        Check the lead’s account ID against their email in People before granting access.
       </p>
       {#if members.isPending}<p role="status">Loading members…</p>
       {:else if members.isError}

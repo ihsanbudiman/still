@@ -439,6 +439,7 @@ test('a newer private project denial supersedes an older directory refresh', asy
     );
     await button(guest, 'Save changes').click();
     await second;
+    await link(guest, 'Admin').click();
     await link(guest, 'Projects').click();
     const row = guest.getByRole('row').filter({ hasText: p.key });
     await expect(row).toBeVisible();
@@ -525,6 +526,7 @@ for (const early of [true, false]) {
         );
         await button(guest, 'Save changes').click();
         await pending;
+        await link(guest, 'Admin').click();
         await link(guest, 'Account security').click();
         await button(guest, 'Set up two-step sign-in').click();
         await field(guest, 'Current password').fill(user.password);
@@ -616,6 +618,7 @@ test('a late project edit denial retires an in-flight Activity log and refreshes
       await audit.promise;
       await route.fulfill({ response: previous });
     });
+    await link(guest, 'Admin').click();
     await link(guest, 'Activity log').click();
     expect(await captured.promise).toBe(true);
     await grant(false);

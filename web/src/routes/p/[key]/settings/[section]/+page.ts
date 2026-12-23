@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
 import type { PageLoad } from './$types';
 
-const sections = ['general', 'access', 'data'] as const;
+const sections = ['general', 'board', 'access', 'data'] as const;
 
 export const load: PageLoad = ({ params }) => {
   const section = sections.find((s) => s === params.section);

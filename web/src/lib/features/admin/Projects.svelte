@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Plus } from '@lucide/svelte';
+  import TableScroll from './TableScroll.svelte';
+  import { Plus, Search } from '@lucide/svelte';
   import { getAdminProjects } from '$lib/api/client';
   import { useSession } from '$lib/state/session';
   import Avatar from '$lib/components/Avatar.svelte';
@@ -22,7 +23,8 @@
   load={getAdminProjects}
 >
   {#snippet actions()}
-    <div class="field">
+    <div class="field search-field">
+      <Search aria-hidden="true" />
       <input
         type="search"
         aria-label="Find a project"
@@ -42,58 +44,54 @@
     )}
     <div class="panel">
       {#if matches.length}
-        <table class="settings-table responsive">
-          <thead>
-            <tr>
-              <th scope="col">Project</th><th scope="col">Lead</th><th scope="col">
-                Visibility
-              </th><th scope="col" class="text-right">Issues</th>
-              {#if manage}<th scope="col"><span class="sr-only">Actions</span></th>{/if}
-            </tr>
-          </thead>
-          <tbody>
-            {#each matches as { project, issueCount } (project.id)}
+        <TableScroll label="Workspace projects">
+          <table class="settings-table">
+            <thead>
               <tr>
-                <td>
-                  <a
-                    class="flex items-center gap-2.5 font-medium hover:underline"
-                    href={'/p/' + project.key + '/board'}
-                  >
-                    <span
-                      class="project-mark size-7 rounded-lg text-xs"
-                      style:--project={project.color}
-                      aria-hidden="true"
-                    >
-                      {project.key[0]}
-                    </span>
-                    <span>
-                      {project.name}
-                      <span class="ml-1 text-xs font-normal text-muted-foreground">
-                        {project.key}
-                      </span>
-                    </span>
-                  </a>
-                </td>
-                <td>
-                  <div class="flex items-center gap-2">
-                    <Avatar person={project.lead} />{project.lead.name}
-                  </div>
-                </td>
-                <td class="text-muted-foreground capitalize">{project.visibility}</td>
-                <td class="text-right tabular-nums">
-                  {issueCount}<span class="narrow hidden">
-                    {issueCount === 1 ? 'issue' : 'issues'}
-                  </span>
-                </td>
-                {#if manage}<td class="text-right">
-                    <Button variant="ghost" href={'/p/' + project.key + '/settings/general'}>
-                      Settings
-                    </Button>
-                  </td>{/if}
+                <th scope="col">Project</th><th scope="col">Lead</th><th scope="col">
+                  Visibility
+                </th><th scope="col" class="text-right">Issues</th>
+                {#if manage}<th scope="col"><span class="sr-only">Actions</span></th>{/if}
               </tr>
-            {/each}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {#each matches as { project, issueCount } (project.id)}
+                <tr>
+                  <td>
+                    <a
+                      class="flex items-center gap-2.5 font-medium hover:underline"
+                      href={'/p/' + project.key + '/board'}
+                    >
+                      <span class="project-mark" style:--project={project.color} aria-hidden="true">
+                        {project.key[0]}
+                      </span>
+                      <span>
+                        {project.name}
+                        <span class="ml-1.5 font-normal text-muted-foreground">
+                          {project.key}
+                        </span>
+                      </span>
+                    </a>
+                  </td>
+                  <td>
+                    <div class="flex items-center gap-2">
+                      <Avatar person={project.lead} />{project.lead.name}
+                    </div>
+                  </td>
+                  <td class="text-muted-foreground capitalize">{project.visibility}</td>
+                  <td class="text-right tabular-nums">
+                    {issueCount}
+                  </td>
+                  {#if manage}<td class="text-right">
+                      <Button variant="ghost" href={'/p/' + project.key + '/settings/general'}>
+                        Settings
+                      </Button>
+                    </td>{/if}
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </TableScroll>
       {:else if term}
         <p class="empty">No projects match your search.</p>
       {:else}

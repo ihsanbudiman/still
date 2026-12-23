@@ -150,8 +150,8 @@
       <h1 class="text-xl font-semibold tracking-tight">
         {kind === 'join' ? 'Join a workspace' : action}
       </h1>
-      <form method="post" class="grid gap-4" onsubmit={submit} {@attach privateForm}>
-        <fieldset class="grid gap-4" disabled={pending}>
+      <form method="post" class="grid gap-3.5" onsubmit={submit} {@attach privateForm}>
+        <fieldset class="grid gap-3.5" disabled={pending}>
           {#if requesting}
             <p class="text-secondary-foreground">
               {#if kind === 'join'}
@@ -191,7 +191,7 @@
           {/if}
         </fieldset>
         {#if error}<p role="alert" class="text-destructive">{error}</p>{/if}
-        <Button type="submit" disabled={pending} class="h-9">
+        <Button type="submit" disabled={pending} class="h-[34px]">
           {pending ? 'Submitting…' : action}
         </Button>
       </form>
@@ -201,7 +201,7 @@
       data-sveltekit-reload
       variant={done ? 'default' : 'ghost'}
       disabled={pending || session.signingOut}
-      class="h-9"
+      class="h-[34px]"
     >
       {done ? 'Sign in' : 'Back to sign in'}
     </Button>

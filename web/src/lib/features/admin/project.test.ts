@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Project, ProjectGrant } from '$lib/api/client';
-import { eligibleLead, personLabels, requiredGrant } from './project';
+import {
+  eligibleLead,
+  leadLabels,
+  personLabels,
+  requiredGrant,
+  unchangedSettings
+} from './project';
 
 const project: Project = {
   id: 'project',
@@ -19,6 +25,30 @@ const grant: ProjectGrant = {
 };
 
 describe('project administration', () => {
+  it('retains edits across issue creation but never across changed project settings or access', () => {
+    const original = { project, people: [grant] };
+    const next = { project: { ...project, revision: 4 }, people: [{ ...grant }] };
+    expect(unchangedSettings(original, next)).toBe(true);
+    for (const patch of [
+      { revision: 1 },
+      { name: 'Other' },
+      { visibility: 'workspace' as const },
+      { lead: grant.person },
+      { color: '#123456' },
+      { id: 'another' }
+    ]) {
+      expect(unchangedSettings(original, { ...next, project: { ...next.project, ...patch } })).toBe(
+        false
+      );
+    }
+    for (const people of [
+      [],
+      [{ ...grant, granted: true }],
+      [{ ...grant, role: 'admin' }],
+      [{ ...grant, person: project.lead }]
+    ])
+      expect(unchangedSettings(original, { ...next, people })).toBe(false);
+  });
   it('disambiguates names even when account IDs share a short prefix', () => {
     const people = [
       { name: 'Kai', id: 'abcdefgh-1' },
@@ -41,6 +71,18 @@ describe('project administration', () => {
     ];
     const labels = personLabels(people);
     for (const person of people) expect(labels(person)).toContain(' · ' + person.id.slice(0, 8));
+  });
+  it('shows a plain lead name unless two names look the same in a selector', () => {
+    const people = [
+      { name: 'Alana', id: 'abcdefgh-1' },
+      { name: 'Alex Kim', id: 'abcdefgh-2' },
+      { name: 'Alex   KIM', id: '12345678-3' }
+    ];
+    expect(people.map(leadLabels(people))).toEqual([
+      'Alana',
+      'Alex Kim · abcdefgh-2',
+      'Alex   KIM · 12345678'
+    ]);
   });
   it('requires current private project access for a new lead, independent of workspace role', () => {
     expect(eligibleLead(project, { ...grant, role: 'admin' })).toBe(false);

@@ -76,6 +76,14 @@ test('CSV mapping, hierarchical preview, lost receipt, historical report and saf
   await field(page, 'Map Ticket').selectOption('key');
   const shipped = field(page, 'Status: Shipped');
   await shipped.selectOption(p.options.columns[3].id);
+  await shipped.press('ControlOrMeta+k');
+  const search = page.getByRole('dialog', { name: 'Search' });
+  await expect(search).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(search).toBeHidden();
+  await expect(page).toHaveURL(base + 'settings/data');
+  await expect(field(page, 'Map Ticket')).toHaveValue('key');
+  await expect(shipped).toHaveValue(p.options.columns[3].id);
   await shipped.focus();
   const renewed = page.waitForResponse(
     (r) => r.url().endsWith('/api/v1/projects') && r.status() === 200

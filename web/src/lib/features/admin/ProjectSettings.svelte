@@ -1,9 +1,10 @@
 <script lang="ts">
   import { getProjectSettings } from '$lib/api/client';
-  import { Button } from '$lib/components/ui/button';
+  import { Search } from '@lucide/svelte';
   import Page from './Page.svelte';
   import ProjectForm from './ProjectForm.svelte';
   import Access from './Access.svelte';
+  let search = $state('');
 
   let {
     projectId,
@@ -15,7 +16,7 @@
 <Page
   title={section === 'general' ? 'Details' : 'Access'}
   description={section === 'general'
-    ? 'Project identity, leadership and visibility.'
+    ? 'Basic information about this project.'
     : 'Who can open this project.'}
   {projectId}
   resource={['project', projectKey]}
@@ -23,13 +24,23 @@
   load={(signal) => getProjectSettings(projectKey, signal)}
 >
   {#snippet actions()}
-    <Button variant="outline" href={'/p/' + projectKey + '/board'}>Open board</Button>
+    {#if section === 'access'}
+      <div class="field search-field">
+        <Search aria-hidden="true" />
+        <input
+          type="search"
+          aria-label="Find a person"
+          placeholder="Find a person"
+          bind:value={search}
+        />
+      </div>
+    {/if}
   {/snippet}
-  {#snippet children(settings, changes)}
+  {#snippet children(settings, changes, current)}
     {#if section === 'general'}
-      <ProjectForm {settings} {changes} />
+      <ProjectForm {settings} {changes} {current} />
     {:else}
-      <Access {settings} {changes} />
+      <Access {settings} {changes} {current} {search} />
     {/if}
   {/snippet}
 </Page>

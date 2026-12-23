@@ -6,6 +6,7 @@ const sections = [
   'people',
   'roles',
   'projects',
+  'fields',
   'security',
   'audit',
   'operations'
