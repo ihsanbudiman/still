@@ -5,6 +5,8 @@ import {
   account,
   authPost,
   button,
+  enroll,
+  enterCode,
   field,
   getLink,
   heading,
@@ -33,7 +35,12 @@ async function administrator(guest: Page, host: Page) {
 
 // The second tab rotates the shared cookie while the first tab still has
 // a pending response. Wait for a refresh from the verified session.
-async function rotate(guest: Page, user: ReturnType<typeof account>, watched: string) {
+async function rotate(
+  guest: Page,
+  user: ReturnType<typeof account>,
+  watched: string,
+  duringCheck?: () => Promise<void>
+) {
   const sibling = await guest.context().newPage();
   const before = await read<Me>(guest.request, '/me');
   const password = account().password;
@@ -47,8 +54,27 @@ async function rotate(guest: Page, user: ReturnType<typeof account>, watched: st
   const refreshed = guest.waitForResponse(
     (r) => new URL(r.url()).pathname === '/api/v1' + watched && r.status() === 200
   );
+  const checking = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  if (duringCheck) {
+    await guest.route('**/api/v1/me', async (route) => {
+      const identity = await route.fetch();
+      checking.resolve();
+      await release.promise;
+      await route.fulfill({ response: identity });
+    });
+  }
   await refocus(guest);
+  if (duringCheck) {
+    await checking.promise;
+    try {
+      await duringCheck();
+    } finally {
+      release.resolve();
+    }
+  }
   await refreshed;
+  if (duringCheck) await guest.unroute('**/api/v1/me');
   await sibling.close();
 }
 
@@ -60,6 +86,13 @@ test('browser title drops private names while verifying and after a project beco
   try {
     await administrator(guest, page);
     const p = await newProject(guest.request);
+    await write(guest.request, 'PATCH', p.route + '/settings', {
+      name: 'Zinc  ' + p.key,
+      expectedRevision: p.project.revision,
+      leadId: p.project.lead.id,
+      color: p.project.color,
+      visibility: p.project.visibility
+    });
     await guest.goto('/p/' + p.key + '/board');
     await expect(guest).toHaveTitle(new RegExp('Zinc ' + p.key));
     const sibling = await guest.context().newPage();
@@ -172,66 +205,86 @@ for (const mode of ['lookup', 'creation'] as const) {
   );
 }
 
-for (const kind of ['invitation', 'import'] as const) {
-  test(
-    'a delayed 401 during ' + kind + ' retry keeps the original receipt after rotation',
-    async ({ page, browser }) => {
-      const guest = await visitor(browser);
-      const hold = Promise.withResolvers<void>();
-      try {
-        const user = await administrator(guest, page);
-        const p = await newProject(guest.request);
-        const folder = kind === 'invitation' ? '/admin/people' : '/p/' + p.key + '/settings/data';
-        const endpoint = kind === 'invitation' ? '/admin/handoffs' : p.route + '/csv/apply';
-        const address = account().email;
-        const retry = button(guest, kind === 'invitation' ? 'Retry' : 'Retry import');
-        await guest.goto(folder);
-        if (kind === 'invitation') {
-          await button(guest, 'Invite').click();
-          await field(guest.getByRole('dialog'), 'Email').fill(address);
-        } else {
-          await field(guest, 'Jira CSV file').setInputFiles({
-            name: 'office.csv',
-            mimeType: 'text/csv',
-            buffer: Buffer.from('Issue key,Summary\n' + p.key + '-22,Maintain receipts\n')
-          });
-          await button(guest, 'Preview import').click();
-        }
-        const lost = await loseFirstReceipt(guest, endpoint, kind === 'invitation' ? 201 : 200);
-        await button(guest, kind === 'invitation' ? 'Create link' : 'Import 1 issue').click();
-        await lost.committed();
-        const first = Promise.withResolvers<void>();
-        await guest.route(
-          '**/api/v1' + endpoint,
-          async (route) => {
-            first.resolve();
-            await hold.promise;
-            await route.fulfill(expired);
-          },
-          { times: 1 }
-        );
-        await retry.click();
-        await first.promise;
-        await rotate(guest, user, kind === 'invitation' ? '/admin/people' : '/projects');
-        hold.resolve();
-        await expect(retry).toBeEnabled();
-        await retry.click();
-        if (kind === 'invitation') {
-          await getLink(guest, 'invite');
-          await expect(
-            guest.locator('[data-entry=invite]').filter({ hasText: address })
-          ).toHaveCount(1);
-        } else {
-          await expect(guest.getByText('Imported 1 issue into ' + p.key + '.')).toBeVisible();
-          expect((await p.board()).cards).toHaveLength(1);
-        }
-        lost.check(3);
-      } finally {
-        hold.resolve();
-        await guest.context().close();
+for (const kind of ['invitation', 'import', 'import during verification'] as const) {
+  test(`a delayed 401 on ${kind} preserves the retry receipt after rotation`, async ({
+    page,
+    browser
+  }) => {
+    const guest = await visitor(browser);
+    const hold = Promise.withResolvers<void>();
+    try {
+      const user = await administrator(guest, page);
+      const p = await newProject(guest.request);
+      const folder = kind === 'invitation' ? '/admin/people' : '/p/' + p.key + '/settings/data';
+      const endpoint = kind === 'invitation' ? '/admin/handoffs' : p.route + '/csv/apply';
+      const address = account().email;
+      const retry = button(guest, kind === 'invitation' ? 'Retry' : 'Retry import');
+      await guest.goto(folder);
+      if (kind === 'invitation') {
+        await button(guest, 'Invite').click();
+        await field(guest.getByRole('dialog'), 'Email').fill(address);
+      } else {
+        await field(guest, 'Jira CSV file').setInputFiles({
+          name: 'office.csv',
+          mimeType: 'text/csv',
+          buffer: Buffer.from('Issue key,Summary\n' + p.key + '-22,Maintain receipts\n')
+        });
+        await button(guest, 'Preview import').click();
       }
+      const lost = await loseFirstReceipt(guest, endpoint, kind === 'invitation' ? 201 : 200);
+      await button(guest, kind === 'invitation' ? 'Create link' : 'Import 1 issue').click();
+      await lost.committed();
+      const first = Promise.withResolvers<void>();
+      await guest.route(
+        '**/api/v1' + endpoint,
+        async (route) => {
+          first.resolve();
+          await hold.promise;
+          await route.fulfill(expired);
+        },
+        { times: 1 }
+      );
+      await retry.click();
+      await first.promise;
+      const duringCheck =
+        kind === 'import during verification'
+          ? async () => {
+              const response = guest.waitForResponse(
+                (r) => r.url().endsWith(endpoint) && r.status() === 401
+              );
+              hold.resolve();
+              await (await response).finished();
+              // Keep the newer /me response in flight while the browser receives the old result.
+              await guest.evaluate(
+                () =>
+                  new Promise<void>((resolve) =>
+                    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+                  )
+              );
+              await expect(
+                guest.getByRole('status').filter({ hasText: 'Checking your session…' })
+              ).toBeVisible();
+            }
+          : undefined;
+      await rotate(guest, user, kind === 'invitation' ? '/admin/people' : '/projects', duringCheck);
+      hold.resolve();
+      await expect(retry).toBeEnabled();
+      await retry.click();
+      if (kind === 'invitation') {
+        await getLink(guest, 'invite');
+        await expect(guest.locator('[data-entry=invite]').filter({ hasText: address })).toHaveCount(
+          1
+        );
+      } else {
+        await expect(guest.getByText('Imported 1 issue into ' + p.key + '.')).toBeVisible();
+        expect((await p.board()).cards).toHaveLength(1);
+      }
+      lost.check(3);
+    } finally {
+      hold.resolve();
+      await guest.context().close();
     }
-  );
+  });
 }
 
 test('a newer private project denial supersedes an older directory refresh', async ({
@@ -315,6 +368,131 @@ test('a newer private project denial supersedes an older directory refresh', asy
     access.resolve();
     edit.resolve();
     stale.resolve();
+    await guest.context().close();
+  }
+});
+
+test('a verified replacement kit owns the next invitation before acknowledgement', async ({
+  page,
+  browser
+}) => {
+  const guest = await visitor(browser);
+  try {
+    const user = await administrator(guest, page);
+    await guest.goto('/account');
+    const codes = await enroll(guest, user.password);
+    await button(guest, 'Replace recovery codes').click();
+    await field(guest, 'Current password').fill(user.password);
+    await field(guest, 'Authenticator or recovery code').fill(codes[0]);
+    await button(guest, 'Replace recovery codes').click();
+    await expect(guest.locator('li > code')).toHaveCount(10);
+    await link(guest, 'People').click();
+    await button(guest, 'Invite').click();
+    await field(guest.getByRole('dialog'), 'Email').fill(account().email);
+    await button(guest, 'Create link').click();
+    await getLink(guest, 'invite');
+  } finally {
+    await guest.context().close();
+  }
+});
+
+test('a delayed settings response cannot dismiss newly verified recovery codes', async ({
+  page,
+  browser
+}) => {
+  const guest = await visitor(browser);
+  const hold = Promise.withResolvers<void>();
+  try {
+    const user = await administrator(guest, page);
+    const p = await newProject(guest.request);
+    const endpoint = '/api/v1' + p.route + '/settings';
+    await guest.goto('/p/' + p.key + '/settings/general');
+    await field(guest, 'Project name').fill('Zinc proposed ' + p.key);
+    await guest.route('**' + endpoint, async (route) => {
+      if (route.request().method() !== 'PATCH') return route.continue();
+      await hold.promise;
+      await route.fulfill(expired);
+    });
+    const pending = guest.waitForRequest(
+      (r) => r.method() === 'PATCH' && r.url().endsWith(endpoint)
+    );
+    await button(guest, 'Save changes').click();
+    await pending;
+    await link(guest, 'Account security').click();
+    await button(guest, 'Set up two-step sign-in').click();
+    await field(guest, 'Current password').fill(user.password);
+    await button(guest, 'Continue').click();
+    await enterCode(guest);
+    await field(guest, 'Current password').fill(user.password);
+    await button(guest, 'Enable two-step sign-in').click();
+    const list = guest.locator('li > code');
+    await expect(list).toHaveCount(10);
+    const denial = guest.waitForResponse((r) => r.url().endsWith(endpoint) && r.status() === 401);
+    hold.resolve();
+    await (await denial).finished();
+    await expect(button(guest, 'I saved my recovery codes')).toBeVisible();
+    await button(guest, 'I saved my recovery codes').click({ timeout: 5_000 });
+    await expect(button(guest, 'Replace authenticator')).toBeVisible();
+  } finally {
+    hold.resolve();
+    await guest.context().close();
+  }
+});
+
+test('a late project edit denial retires an in-flight Activity log and refreshes access', async ({
+  page,
+  browser
+}) => {
+  const guest = await visitor(browser);
+  const edit = Promise.withResolvers<void>();
+  const audit = Promise.withResolvers<void>();
+  try {
+    await administrator(guest, page);
+    const p = await newProject(page.request);
+    const userId = (await read<Me>(guest.request, '/me')).user.id;
+    const grant = async (granted: boolean) => {
+      const { project } = await read<ProjectSettings>(page.request, p.route + '/settings');
+      await write(page.request, 'PUT', p.route + '/access', {
+        userId,
+        expectedRevision: project.revision,
+        granted
+      });
+    };
+    await grant(true);
+    await guest.goto('/p/' + p.key + '/settings/general');
+    await field(guest, 'Project name').fill('Zinc proposed ' + p.key);
+    const endpoint = '/api/v1' + p.route + '/settings';
+    await guest.route('**' + endpoint, async (route) => {
+      if (route.request().method() === 'PATCH') await edit.promise;
+      await route.continue();
+    });
+    const pending = guest.waitForRequest(
+      (r) => r.method() === 'PATCH' && r.url().endsWith(endpoint)
+    );
+    await button(guest, 'Save changes').click();
+    await pending;
+    const captured = Promise.withResolvers<boolean>();
+    let reads = 0;
+    await guest.route('**/api/v1/admin/audit?**', async (route) => {
+      if (++reads > 1) return route.continue();
+      const previous = await route.fetch();
+      captured.resolve((await previous.text()).includes(p.key));
+      await audit.promise;
+      await route.fulfill({ response: previous });
+    });
+    await link(guest, 'Activity log').click();
+    expect(await captured.promise).toBe(true);
+    await grant(false);
+    const denial = guest.waitForResponse((r) => r.url().endsWith(endpoint) && r.status() === 404);
+    edit.resolve();
+    await (await denial).finished();
+    audit.resolve();
+    await expect(guest.getByRole('table')).toBeVisible();
+    await expect(guest.getByRole('table')).not.toContainText(p.key);
+    expect(reads).toBeGreaterThan(1);
+  } finally {
+    edit.resolve();
+    audit.resolve();
     await guest.context().close();
   }
 });

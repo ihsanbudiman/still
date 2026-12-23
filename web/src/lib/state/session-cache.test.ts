@@ -109,6 +109,48 @@ describe('session snapshot eviction', () => {
       c.clear();
     }
   );
+  it.each(['denial', 'directory'])(
+    'retires cross-project results after a project %s',
+    async (source) => {
+      const c = client();
+      const directory = [...scope, 'projects'];
+      await c.fetchQuery({
+        queryKey: directory,
+        queryFn: async () => [{ id: 'p' }, { id: 'visible' }]
+      });
+      const mixed = [
+        [...scope, 'admin', 'audit', 'all', 'cursor'],
+        [...scope, 'inbox', null, 'count'],
+        [...scope, 'inbox', null, 'page', true],
+        [...scope, 'search', null, 'plan']
+      ];
+      const other = [
+        [...scope, 'admin', 'people'],
+        [...scope, 'search', 'visible', 'links', 'plan']
+      ];
+      for (const key of mixed) c.setQueryData(key, 'old project data');
+      for (const key of other) c.setQueryData(key, 'visible');
+      const delayed = Promise.withResolvers<string>();
+      const observer = new QueryObserver(c, { queryKey: mixed[0], queryFn: () => delayed.promise });
+      const detach = observer.subscribe(() => {});
+      expect(c.getQueryState(mixed[0])?.fetchStatus).toBe('fetching');
+      if (source === 'denial') {
+        await expect(
+          c.fetchQuery({ queryKey: timeline, queryFn: () => Promise.reject(denied) })
+        ).rejects.toBe(denied);
+      } else {
+        await c.fetchQuery({ queryKey: directory, queryFn: async () => [{ id: 'visible' }] });
+      }
+      delayed.resolve('before the change');
+      await delayed.promise;
+      await Promise.resolve();
+      for (const key of mixed) expect(c.getQueryData(key)).toBeUndefined();
+      for (const key of other) expect(c.getQueryData(key)).toBe('visible');
+      detach();
+      c.clear();
+    }
+  );
+
   it('preserves transiently stale reads and does not close a board for one missing issue', async () => {
     const c = client();
     const board = [...scope, 'board', 'p', 'b'];

@@ -15,6 +15,16 @@ const projectReads = new Set([
   'projectSettings'
 ]);
 
+// These responses can include activity from any visible project. There
+// isn't one project ID to evict, and the server must recompute pagination.
+export function spansProjects(scope: readonly string[], { queryKey }: Entry) {
+  const kind = queryKey[scope.length];
+  const id = queryKey[scope.length + 1];
+  return (
+    kind === 'inbox' || (kind === 'admin' && id === 'audit') || (kind === 'search' && id === null)
+  );
+}
+
 export function sessionCache(scope: readonly string[], onError: (error: unknown) => void) {
   const kind = (entry: Entry) => entry.queryKey[scope.length];
   const project = (entry: Entry) => entry.queryKey[scope.length + 1];
@@ -53,7 +63,7 @@ export function sessionCache(scope: readonly string[], onError: (error: unknown)
         if (other === query) continue;
         // A project-wide denial also invalidates both lists of visible projects.
         // A failed refresh must not reopen settings using the previous list.
-        if (denied && directory(other)) discard(other, error);
+        if (denied && (directory(other) || spansProjects(scope, other))) discard(other, error);
         else if (project(other) === id && (denied || !other.isActive())) discard(other, error);
       }
     },
@@ -75,7 +85,12 @@ export function sessionCache(scope: readonly string[], onError: (error: unknown)
       for (const entry of cache.findAll({ queryKey: scope })) {
         if (entry === query) continue;
         const id = project(entry);
-        if ((typeof id === 'string' && revoked.has(id)) || directory(entry)) discard(entry, hidden);
+        if (
+          (typeof id === 'string' && revoked.has(id)) ||
+          directory(entry) ||
+          spansProjects(scope, entry)
+        )
+          discard(entry, hidden);
       }
     }
   });

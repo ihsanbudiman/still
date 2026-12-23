@@ -9,7 +9,7 @@
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { QueryClient, QueryClientProvider, MutationCache } from '@tanstack/svelte-query';
-  import { getMe, logout, retirePendingSession, type Me } from '$lib/api/client';
+  import { logout, retirePendingSession, verifySession, type Me } from '$lib/api/client';
   import { sessionCache } from '$lib/state/session-cache';
   import { failure, unauthorized } from '$lib/state/requests';
   import { provideSession, sameAuthority, scopeFor } from '$lib/state/session';
@@ -85,11 +85,13 @@
     }
     error = '';
     try {
-      const identity = await getMe(AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
+      const identity = await verifySession(
+        me?.sessionTag,
+        AbortSignal.any([signal, AbortSignal.timeout(15_000)])
+      );
       if (signal.aborted) return;
       if (!me || !sameAuthority(identity, me)) signedIn(identity);
       else {
-        if (identity.sessionTag !== me.sessionTag) retirePendingSession();
         if (JSON.stringify(identity) !== JSON.stringify(me)) me = identity;
         verification = 'verified';
         await tick();

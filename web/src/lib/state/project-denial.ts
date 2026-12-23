@@ -3,6 +3,7 @@ import { tick } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 import { ApiError, type AdminProjects, type Project } from '$lib/api/client';
 import { useSession } from './session';
+import { spansProjects } from './session-cache';
 
 // A missing target and a project denial can both return 404. Hide that
 // project's workspace while we recheck, without discarding session drafts.
@@ -33,6 +34,12 @@ export function useProjectDenial(projectId: string) {
     const admin = [...scope, 'admin', 'projects'];
     const directories = [ordinary, admin].map((queryKey) => ({ queryKey, exact: true }));
     try {
+      // Activity log, Inbox and global search can outlive the settings or
+      // import screen. Drop their data and pending reads before refetching.
+      const shared = client.resetQueries({
+        queryKey: scope,
+        predicate: (entry) => spansProjects(scope, entry)
+      });
       // Let children unsubscribe before retiring their parent snapshots.
       // A synchronous reset lets active observers read torn-down props.
       await Promise.all([tick(), ...directories.map((key) => client.cancelQueries(key))]);
@@ -53,7 +60,7 @@ export function useProjectDenial(projectId: string) {
           ? { ...data, items: data.items.filter(({ project }) => project.id !== projectId) }
           : undefined
       );
-      await Promise.all(directories.map((key) => client.invalidateQueries(key)));
+      await Promise.all([shared, ...directories.map((key) => client.invalidateQueries(key))]);
     } finally {
       if (pending.get(projectId) === check) pending.delete(projectId);
     }

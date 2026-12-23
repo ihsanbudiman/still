@@ -374,8 +374,9 @@
   $effect(() => {
     if (!session.verified) return;
     const name = directIssue ?? (view === 'board' ? board.name : current.name);
-    const title = name + ' · ' + board.project.name + ' · Still';
-    document.title = title;
+    document.title = name + ' · ' + board.project.name + ' · Still';
+    // The browser folds repeated spaces when reading a title back.
+    const title = document.title;
     return () => {
       if (document.title === title) document.title = 'Still';
     };

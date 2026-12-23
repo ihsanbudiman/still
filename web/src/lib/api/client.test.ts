@@ -3,6 +3,7 @@ import {
   ApiError,
   PreviousSessionError,
   retirePendingSession,
+  verifySession,
   getVersion,
   type Version,
   createIssue,
@@ -118,4 +119,59 @@ it('keeps a late 401 separate from expiry of the currently verified session', as
   retirePendingSession();
   missing.resolve(Response.json({ code: 'not_found', message: 'Not found.' }, { status: 404 }));
   await expect(scoped).rejects.toMatchObject({ status: 404 });
+});
+
+it.each(['renewed', 'unchanged', 'expired', 'unavailable'])(
+  'waits for identity verification before handling a previous request’s 401 (%s)',
+  async (outcome) => {
+    const response = Promise.withResolvers<Response>();
+    const pending = getVersion(() => response.promise);
+    const probe = Promise.withResolvers<Response>();
+    vi.stubGlobal('fetch', () => probe.promise);
+    const verified = verifySession('original', new AbortController().signal);
+    const denied = () =>
+      Response.json({ code: 'unauthorized', message: 'Sign in.' }, { status: 401 });
+    response.resolve(denied());
+    let settled = false;
+    const result = pending.catch((error: unknown) => {
+      settled = true;
+      return error;
+    });
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(settled).toBe(false);
+    if (outcome === 'expired' || outcome === 'unavailable') {
+      const status = outcome === 'expired' ? 401 : 503;
+      probe.resolve(new Response(null, { status }));
+      await expect(verified).rejects.toMatchObject({ status });
+    } else {
+      const sessionTag = outcome === 'renewed' ? 'new' : 'original';
+      probe.resolve(Response.json({ sessionTag }));
+      await expect(verified).resolves.toEqual({ sessionTag });
+    }
+    if (outcome === 'renewed') expect(await result).toBeInstanceOf(PreviousSessionError);
+    else expect(await result).toMatchObject({ status: 401 });
+    await expect(getVersion(async () => denied())).rejects.toMatchObject({ status: 401 });
+  }
+);
+
+it('keeps pending results behind the latest of two overlapping identity reads', async () => {
+  const canceled = new AbortController();
+  const first = Promise.withResolvers<Response>();
+  const second = Promise.withResolvers<Response>();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+  );
+  const response = Promise.withResolvers<Response>();
+  const result = getVersion(() => response.promise).catch((error: unknown) => error);
+  const earlier = verifySession('first', canceled.signal);
+  response.resolve(new Response(null, { status: 401 }));
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  canceled.abort();
+  const current = verifySession('first', new AbortController().signal);
+  first.resolve(Response.json({ sessionTag: 'first' }));
+  await earlier;
+  second.resolve(Response.json({ sessionTag: 'second' }));
+  await current;
+  expect(await result).toBeInstanceOf(PreviousSessionError);
 });

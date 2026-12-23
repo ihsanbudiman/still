@@ -100,7 +100,6 @@
 
       if (kit && acknowledge) {
         kit = undefined;
-        void session.refresh();
       } else if (
         step &&
         security &&
@@ -179,7 +178,9 @@
     security = undefined;
     notice = message + ' All other sessions have ended.';
     kit = replacement;
-    if (!kit) void session.refresh();
+    // All four account changes rotate the cookie. Verify it before showing
+    // the kit or allowing navigation, even if the user never acknowledges it.
+    void session.refresh();
   }
 
   async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {

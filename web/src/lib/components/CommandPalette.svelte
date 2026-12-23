@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Command, computeCommandScore } from 'bits-ui';
-  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import { createQuery } from '@tanstack/svelte-query';
   import { useSession } from '$lib/state/session';
   import { failure } from '$lib/state/requests';
   import { goto } from '$app/navigation';
@@ -17,7 +17,7 @@
   import * as Dialog from './ui/dialog';
   import { myWork, views, viewPath } from '$lib/state/navigation';
   import { applyTheme, toggleTheme } from '$lib/state/theme';
-  import { searchIssues, type Issue, type Project } from '$lib/api/client';
+  import { searchIssues, type Issue } from '$lib/api/client';
   import IssueType from '$lib/features/board/IssueType.svelte';
 
   let {
@@ -57,13 +57,7 @@
   const heading = 'px-2 pt-[7px] pb-1 text-[11.5px] font-medium text-muted-foreground';
   let input: HTMLInputElement | null = $state(null);
   let query = $state('');
-  const client = useQueryClient();
   const session = useSession();
-  const projectId = $derived(
-    client
-      .getQueryData<Project[]>([...session.scope, 'projects'])
-      ?.find((p) => p.key === projectKey)?.id
-  );
   const term = $derived(query.trim());
   let submitted = $state('');
   $effect(() => {
@@ -74,7 +68,8 @@
   const search = createQuery(() => {
     const q = submitted;
     return {
-      queryKey: [...session.scope, 'search', projectId, q],
+      // Server search includes every visible project, regardless of the open Board.
+      queryKey: [...session.scope, 'search', null, q],
       queryFn: ({ signal }) => searchIssues(new URLSearchParams({ q }), signal),
       enabled: !!q && q === term
     };

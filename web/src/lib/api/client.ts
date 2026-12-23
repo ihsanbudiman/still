@@ -32,6 +32,7 @@ export class ApiError extends Error {
 // marker here, never a cookie or identity. A password change rotates it
 // without replacing the user's query client or their pending operations.
 let sessionMarker = Symbol();
+let verification: { signal: AbortSignal; settled: Promise<void> } | undefined;
 export function retirePendingSession() {
   sessionMarker = Symbol();
 }
@@ -77,7 +78,21 @@ export async function request<T>(route: keyof paths, options: RequestOptions = {
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    if (response.status === 401 && issued !== sessionMarker) throw new PreviousSessionError();
+    if (response.status === 401) {
+      // Let the layout finish checking the shared cookie before deciding
+      // whether a pending operation belongs to the current sign-in. The
+      // identity request must never wait for itself or an aborted check.
+      while (
+        issued === sessionMarker &&
+        verification &&
+        verification.signal !== signal &&
+        !signal?.aborted
+      ) {
+        await verification.settled;
+      }
+      signal?.throwIfAborted();
+      if (issued !== sessionMarker) throw new PreviousSessionError();
+    }
     if (typeof body?.code === 'string' && typeof body.message === 'string') {
       throw new ApiError(response.status, body);
     }
@@ -108,6 +123,25 @@ export function logout(signal?: AbortSignal) {
 
 export function getMe(signal?: AbortSignal) {
   return request<Me>('/api/v1/me', { signal });
+}
+
+// Only the layout verifies the tab's identity. Other /me reads (for instance
+// before showing a private link) must not independently switch sessions.
+export async function verifySession(
+  previousTag: Me['sessionTag'] | undefined,
+  signal: AbortSignal
+) {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const current = { signal, settled: promise };
+  verification = current;
+  try {
+    const identity = await getMe(signal);
+    if (!signal.aborted && previousTag !== identity.sessionTag) retirePendingSession();
+    return identity;
+  } finally {
+    if (verification === current) verification = undefined;
+    resolve();
+  }
 }
 
 export function listMembers(signal?: AbortSignal) {
