@@ -197,8 +197,12 @@
         )} into {project.key}.
       </p>
       <div class="flex flex-wrap gap-2">
-        <Button href={viewPath(project.key, 'issues')}>View all issues</Button>
-        <Button variant="outline" onclick={startOver}>Import another file</Button>
+        <Button id={mappingId + '-view-issues'} href={viewPath(project.key, 'issues')}>
+          View all issues
+        </Button>
+        <Button id={mappingId + '-another-file'} variant="outline" onclick={startOver}>
+          Import another file
+        </Button>
       </div>
     {:else}
       {#if step === 'File'}
@@ -232,7 +236,13 @@
         <div class="flex flex-wrap items-center gap-2">
           <span class="grow basis-36 font-medium">{name}</span>
           {#if !retryKey}
-            <Button size="sm" variant="outline" disabled={!!pending} onclick={startOver}>
+            <Button
+              id={mappingId + '-change-file'}
+              size="sm"
+              variant="outline"
+              disabled={!!pending}
+              onclick={startOver}
+            >
               Change file
             </Button>
           {/if}
@@ -240,7 +250,9 @@
       {/if}
       {#if step !== 'Preview'}
         <details class="text-secondary-foreground">
-          <summary class="cursor-pointer font-medium">CSV mapping guide</summary>
+          <summary id={mappingId + '-mapping-guide'} class="cursor-pointer font-medium">
+            CSV mapping guide
+          </summary>
           <ul class="mt-2 list-disc space-y-1 pl-5">
             <li>
               Use Epic, Story, Task, Bug or Sub-task. Map Parent key or Epic Link for hierarchy, or
@@ -298,23 +310,50 @@
   {#if session.verified && file && !receipt && (step !== 'File' || problem)}
     <footer class="dialog-footer flex-wrap rounded-b-xl">
       {#if step === 'File'}
-        <Button disabled={!!pending} onclick={() => check('Mapping')}>Retry preview</Button>
+        <Button
+          id={mappingId + '-retry-preview'}
+          disabled={!!pending}
+          onclick={() => check('Mapping')}
+        >
+          Retry preview
+        </Button>
       {:else if step === 'Mapping'}
-        <Button disabled={!!pending} onclick={() => check('Preview')}>Preview import</Button>
+        <Button id={mappingId + '-preview'} disabled={!!pending} onclick={() => check('Preview')}>
+          Preview import
+        </Button>
       {:else if preview}
         {#if retryKey}
-          <Button disabled={!!pending} variant="outline" onclick={startOver}>Start over</Button>
-          <Button disabled={!!pending} onclick={confirm}>
+          <Button
+            id={mappingId + '-start-over'}
+            disabled={!!pending}
+            variant="outline"
+            onclick={startOver}
+          >
+            Start over
+          </Button>
+          <Button id={mappingId + '-retry-import'} disabled={!!pending} onclick={confirm}>
             {pending ? 'Importing…' : 'Retry import'}
           </Button>
         {:else}
-          <Button disabled={!!pending} variant="outline" onclick={() => show('Mapping')}>
+          <Button
+            id={mappingId + '-back'}
+            disabled={!!pending}
+            variant="outline"
+            onclick={() => show('Mapping')}
+          >
             Back to mapping
           </Button>
           {#if stale}
-            <Button disabled={!!pending} onclick={() => check('Preview')}>Preview again</Button>
+            <Button
+              id={mappingId + '-preview-again'}
+              disabled={!!pending}
+              onclick={() => check('Preview')}
+            >
+              Preview again
+            </Button>
           {:else}
             <Button
+              id={mappingId + '-confirm'}
               disabled={!!pending || !!preview.errors || !preview.counts.issues}
               onclick={confirm}
             >

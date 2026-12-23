@@ -81,7 +81,9 @@
   {#if statusChanged}
     <div class="flex flex-wrap items-center gap-2">
       <p>The status column changed. Check its values before mapping them.</p>
-      <Button variant="outline" onclick={refresh}>Refresh statuses</Button>
+      <Button id={mappingId + '-refresh-statuses'} variant="outline" onclick={refresh}>
+        Refresh statuses
+      </Button>
     </div>
   {:else}
     <p class="text-secondary-foreground">

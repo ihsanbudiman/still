@@ -99,7 +99,15 @@ test('CSV mapping, hierarchical preview, lost receipt, historical report and saf
   await button(page, 'Import 3 issues').click();
   await lost.committed();
   await expect(page.getByText(/Couldn’t refresh project access/)).toBeVisible();
-  await expect(button(page, 'Retry import')).toBeEnabled();
+  const retryImport = button(page, 'Retry import');
+  await expect(retryImport).toBeEnabled();
+  await retryImport.focus();
+  const verified = page.waitForResponse(
+    (r) => r.url().endsWith('/api/v1/me') && r.status() === 200
+  );
+  await refocus(page);
+  await verified;
+  await expect(retryImport).toBeFocused();
   await page.route('**/api/v1/me', (route) =>
     route.fulfill({ status: 503, json: { code: 'unavailable', message: 'Offline' } })
   );
