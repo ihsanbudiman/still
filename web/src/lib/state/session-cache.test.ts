@@ -179,10 +179,10 @@ describe('session snapshot eviction', () => {
     const detach = directory.subscribe(() => {});
     await directory.getCurrentQuery().promise;
     const links = [...scope, 'docTree', 'p', 'links', 'page=1'];
-    const deny = () =>
+    const deny = (queryKey = links) =>
       expect(
         c.fetchQuery({
-          queryKey: links,
+          queryKey,
           queryFn: async () => {
             throw denied;
           }
@@ -191,6 +191,9 @@ describe('session snapshot eviction', () => {
     await deny();
     await directory.getCurrentQuery().promise;
     expect(reads).toBe(2);
+    await deny([...scope, 'docTree', 'p', 'directory', '']);
+    expect(reads).toBe(2);
+    expect(directory.getCurrentResult()).toMatchObject({ status: 'error', error: denied });
     for (const queryKey of [
       [...scope, 'issueOptions', 'p'],
       [...scope, 'docTree', 'p', 'links', 'page=2']

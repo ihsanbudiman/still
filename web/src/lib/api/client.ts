@@ -220,6 +220,13 @@ export function getBoard(id: string, signal?: AbortSignal) {
   return request<Board>('/api/v1/boards/{id}/cards', { path: { id }, signal });
 }
 
+export async function getProjectBoard(projectId: string, id: string, signal?: AbortSignal) {
+  const result = await getBoard(id, signal);
+  if (result.id !== id || result.project.id !== projectId)
+    throw new ApiError(404, { code: 'not_found', message: 'Board not found in this project.' });
+  return result;
+}
+
 export function listIssues(key: string, signal?: AbortSignal) {
   return request<Issue[]>('/api/v1/projects/{key}/issues', { path: { key }, signal });
 }

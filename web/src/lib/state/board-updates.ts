@@ -126,6 +126,44 @@ function removeTimelineRows(current: Timeline, deleted: Set<string>) {
   };
 }
 
+export function useProjectRefresh(projectId: string) {
+  const client = useQueryClient();
+  const scope = [...useSession().scope];
+  return async function refresh() {
+    const keys = [
+      ...[
+        'board',
+        'issue',
+        'issueOptions',
+        'projectSettings',
+        'issueView',
+        'comments',
+        'history',
+        'burndown',
+        'timeline',
+        'docTree',
+        'doc',
+        'docVersions',
+        'draftIssues',
+        'docComments',
+        'replies',
+        'worklogs',
+        'watchers',
+        'issueLinks',
+        'attachments'
+      ].map((kind) => [...scope, kind, projectId]),
+      [...scope, 'inbox'],
+      [...scope, 'search'],
+      [...scope, 'admin', 'projects'],
+      [...scope, 'projects']
+    ];
+    // Invalidation alone reuses a pending first read with no cached data.
+    // Supersede it so a result from before the write cannot hide that write.
+    await Promise.all(keys.map((queryKey) => client.cancelQueries({ queryKey })));
+    await Promise.all(keys.map((queryKey) => client.invalidateQueries({ queryKey })));
+  };
+}
+
 // Apply confirmed writes to existing snapshots before their refresh. A failed
 // read must not undo a successful edit or expand an acknowledged board scope.
 export function useBoardUpdates(projectId: string) {

@@ -35,7 +35,11 @@ export function sessionCache(
   const admin = (entry: Entry) => kind(entry) === 'admin' && project(entry) === 'projects';
   const directory = (entry: Entry) => admin(entry) || kind(entry) === 'projects';
   let allowed = new Set<string>();
-  const recovering = new Set<string>();
+  // The sidebar and Link page can read different slices of the same directory
+  // as the shell remounts. They share one recovery until the failed read succeeds.
+  const recovering = new Map<string, string>();
+  const recoveryKey = (query: Pick<Query, 'queryKey' | 'queryHash'>) =>
+    kind(query) === 'docTree' ? 'docs/' + project(query) : query.queryHash;
 
   function discard(entry: Query, error: ApiError, refresh = false) {
     if (!entry.getObserversCount()) {
@@ -81,14 +85,15 @@ export function sessionCache(
             kind(other) === 'projects' &&
             other.isActive() &&
             inboxOpen() &&
-            !recovering.has(query.queryHash);
-          if (refresh) recovering.add(query.queryHash);
+            !recovering.has(recoveryKey(query));
+          if (refresh) recovering.set(recoveryKey(query), query.queryHash);
           discard(other, error, refresh);
         } else if (project(other) === id && (denied || !other.isActive())) discard(other, error);
       }
     },
     onSuccess(data, query) {
-      recovering.delete(query.queryHash);
+      if (recovering.get(recoveryKey(query)) === query.queryHash)
+        recovering.delete(recoveryKey(query));
       // Either complete directory can report a lost private grant. Retire
       // the other directory too so Back can't reuse stale project metadata.
       if (!directory(query)) return;

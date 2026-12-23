@@ -25,6 +25,14 @@ export function unavailable(error: unknown) {
 
 type Directory = Pick<IssueOptions, 'labels' | 'people'>;
 
+// The composer and non-board routes only need the directory and workflow.
+export function defaultBoard(options: IssueOptions): Board | undefined {
+  const { project, columns, people, boards, workflowVersion } = options;
+  const summary = boards.find((b) => b.id === project.defaultBoardId && b.isDefault);
+  if (!summary) return;
+  return { ...summary, project, columns, people, workflowVersion, cards: [] };
+}
+
 // ProjectBoard resolves the active board. Its workflow and availability can
 // be newer than issue options if only the cards request succeeded.
 export function boardOptions(board: Board, options: IssueOptions): IssueOptions {

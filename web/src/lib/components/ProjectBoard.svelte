@@ -4,7 +4,7 @@
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import {
     ApiError,
-    getBoard,
+    getProjectBoard,
     getIssueOptions,
     type Board,
     type Issue,
@@ -12,6 +12,8 @@
   } from '$lib/api/client';
   import { confirmMove, type Move } from '$lib/features/board/move';
   import { recoveryFocus, reveal } from '$lib/features/board/focus';
+  import { useProjectRefresh } from '$lib/state/board-updates';
+  import { defaultBoard } from '$lib/features/board/configuration';
   import { scopeIdentity } from '$lib/features/board/filters';
   import { viewPath, type View } from '$lib/state/navigation';
   import { failure, retryable } from '$lib/state/requests';
@@ -64,12 +66,7 @@
     notifyOnChangeProps: 'all',
     queryKey,
     enabled: needsBoard,
-    queryFn: async ({ signal }) => {
-      const result = await getBoard(selectedId, signal);
-      if (result.id !== selectedId || result.project.id !== projectId)
-        throw new ApiError(404, { code: 'not_found', message: 'Board not found in this project.' });
-      return result;
-    }
+    queryFn: ({ signal }) => getProjectBoard(projectId, selectedId, signal)
   }));
   // The directory and the cards are independent snapshots. A newer directory
   // can invalidate the saved view even if the cards request fails. Do not
@@ -141,10 +138,7 @@
       return query.data;
     }
     if (view === 'board' || view === 'backlog' || !options.data) return;
-    const { project, columns, people, boards, workflowVersion } = options.data;
-    const summary = boards.find((b) => b.id === defaultBoardId && b.isDefault);
-    if (!summary) return;
-    return { ...summary, project, columns, people, workflowVersion, cards: [] };
+    return defaultBoard(options.data);
   });
   $effect(() => {
     if (options.isSuccess && project?.id === projectId) remember(scope, project);
@@ -192,37 +186,7 @@
     });
   }
 
-  async function refresh() {
-    const keys = [
-      boardPrefix,
-      issuePrefix,
-      optionsKey,
-      ...[
-        'issueView',
-        'comments',
-        'history',
-        'burndown',
-        'timeline',
-        'docTree',
-        'doc',
-        'docVersions',
-        'draftIssues',
-        'docComments',
-        'replies',
-        'worklogs',
-        'watchers',
-        'issueLinks',
-        'attachments'
-      ].map((kind) => [...scope, kind, projectId]),
-      [...scope, 'inbox'],
-      [...scope, 'search'],
-      [...scope, 'projects']
-    ];
-    // Invalidation alone reuses a pending first read with no cached data.
-    // Supersede it so a result from before the write cannot hide that write.
-    await Promise.all(keys.map((queryKey) => client.cancelQueries({ queryKey })));
-    await Promise.all(keys.map((queryKey) => client.invalidateQueries({ queryKey })));
-  }
+  const refresh = useProjectRefresh(projectId);
 
   const blockingError = $derived(
     options.isError && (!options.data || !retryable(options.error))
