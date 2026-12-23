@@ -372,8 +372,21 @@ test('short viewports allow keyboard scrolling in the issue panel and shortcuts'
     await checkAccessibility(page);
     const name = key === 'Enter' ? 'Issue details' : 'Keyboard shortcuts';
     const content = dialog.getByRole('region', { name, exact: true });
-    for (let i = 0; i < 4 && !(await content.evaluate((el) => el === document.activeElement)); i++)
-      await page.keyboard.press('Tab');
+    await expect(content).toHaveAttribute('tabindex', '0');
+    if (key === 'Enter') {
+      // The watcher controls can arrive after the dialog's initial focus.
+      await expect(dialog.getByRole('button', { name: /^\d+ watchers?$/ })).toBeVisible();
+      const controls = dialog.locator('header.header-row').locator('button:enabled, a[href]');
+      await controls.first().focus();
+      for (const control of await controls.all()) {
+        // Some system Tab settings skip links. Every header button must be reachable.
+        if (await control.evaluate((el) => el.matches('a[href]:not(:focus)'))) continue;
+        await expect(control).toBeFocused();
+        await page.keyboard.press('Tab');
+      }
+    } else {
+      await dialog.getByRole('button', { name: 'Close', exact: true }).press('Tab');
+    }
     await expect(content).toBeFocused();
     await page.keyboard.press('PageDown');
     await expect.poll(() => content.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
