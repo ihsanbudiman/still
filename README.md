@@ -68,7 +68,7 @@ make test-policy
 make test-restore
 ```
 
-By default `make browsers` installs Chromium into the ignored project-local `.browsers/` directory. Set `PLAYWRIGHT_BROWSERS_PATH` to use a shared browser cache. `make e2e` launches a separate disposable Compose stack, initializes synthetic users and projects, and deletes only that test stack on exit. It leaves the development database and accounts alone. For other engines on a machine with Docker, run
+By default `make browsers` installs Chromium into the ignored project-local `.browsers/` directory. Set `PLAYWRIGHT_BROWSERS_PATH` to use a shared browser cache. `make e2e` runs the session continuity cases and the remaining tests in two sequential, disposable Compose projects. Each starts with fresh synthetic accounts so repeated sign-ins stay within the normal limits. Only those test projects are removed on exit. To pass Playwright options to both groups, use `sh ci/verify-stack.sh --suite --reporter=list`. For other engines on a machine with Docker, run
 
 ```sh
 STILL_BROWSER=webkit STILL_DOCKER_BROWSER=1 make e2e

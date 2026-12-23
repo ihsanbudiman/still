@@ -2,6 +2,14 @@
 # Use a new project and credentials for every run, including local release checks.
 set -eu
 cd "$(dirname "$0")/.."
+# These two groups exercise enough sign-ins to share a rate-limit window
+# on faster machines. Run the continuity cases on their own clean stack.
+if [ "$#" -eq 0 ] || [ "${1:-}" = --suite ]; then
+    if [ "$#" -gt 0 ]; then shift; fi
+    sh ci/verify-stack.sh --focused tests/session-continuity.spec.ts "$@"
+    set -- "$@" --grep-invert 'session-continuity\.spec\.ts'
+fi
+
 export STILL_TEST_PORT=${STILL_TEST_PORT:-18787}
 case "$STILL_TEST_PORT" in
     *[!0-9]*|'') echo 'Expected a numeric STILL_TEST_PORT.' >&2; exit 1 ;;
