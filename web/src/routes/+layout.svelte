@@ -9,7 +9,7 @@
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { QueryClient, QueryClientProvider, MutationCache } from '@tanstack/svelte-query';
-  import { getMe, logout, type Me } from '$lib/api/client';
+  import { getMe, logout, retirePendingSession, type Me } from '$lib/api/client';
   import { sessionCache } from '$lib/state/session-cache';
   import { failure, unauthorized } from '$lib/state/requests';
   import { provideSession, sameAuthority, scopeFor } from '$lib/state/session';
@@ -37,6 +37,7 @@
   );
 
   function clear() {
+    retirePendingSession();
     controller?.abort();
     client?.clear();
     moves.clear();
@@ -88,14 +89,21 @@
       if (signal.aborted) return;
       if (!me || !sameAuthority(identity, me)) signedIn(identity);
       else {
+        if (identity.sessionTag !== me.sessionTag) retirePendingSession();
         if (JSON.stringify(identity) !== JSON.stringify(me)) me = identity;
         verification = 'verified';
         await tick();
         if (signal.aborted) return;
-        // Only restore focus within the same user's still-mounted form.
-        const target = returnFocus;
+        // A private preview may remove its fields during verification.
+        // Form-scoped IDs let the same screen restore a rebuilt control.
+        const previous = returnFocus;
         returnFocus = undefined;
-        if (target?.isConnected && document.activeElement === document.body)
+        const target = previous?.isConnected
+          ? previous
+          : previous?.id
+            ? document.getElementById(previous.id)
+            : null;
+        if (target?.closest('#still-session') && document.activeElement === document.body)
           target.focus({ preventScroll: true });
         await client?.invalidateQueries();
       }
@@ -110,7 +118,7 @@
   }
 
   async function signOut() {
-    if (signingOut) return;
+    if (signingOut || verification !== 'verified') return;
     signingOut = true;
     signOutError = '';
     controller?.abort();
@@ -135,6 +143,9 @@
     },
     get scope() {
       return scope;
+    },
+    get verificationFailed() {
+      return verification === 'offline';
     },
     get verified() {
       return !!me && verification === 'verified' && !signingOut;

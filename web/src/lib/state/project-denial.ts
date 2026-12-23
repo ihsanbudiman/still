@@ -1,18 +1,18 @@
 import { useQueryClient, type QueryClient } from '@tanstack/svelte-query';
 import { tick } from 'svelte';
-import { SvelteSet } from 'svelte/reactivity';
+import { SvelteMap } from 'svelte/reactivity';
 import { ApiError, type AdminProjects, type Project } from '$lib/api/client';
 import { useSession } from './session';
 
 // A missing target and a project denial can both return 404. Hide that
 // project's workspace while we recheck, without discarding session drafts.
-const rechecking = new WeakMap<QueryClient, SvelteSet<string>>();
+const rechecking = new WeakMap<QueryClient, SvelteMap<string, symbol>>();
 
 export function useProjectRechecks() {
   const client = useQueryClient();
   let projects = rechecking.get(client);
   if (!projects) {
-    projects = new SvelteSet<string>();
+    projects = new SvelteMap<string, symbol>();
     rechecking.set(client, projects);
   }
   return projects;
@@ -23,26 +23,24 @@ export function useProjectDenial(projectId: string) {
   const scope = [...useSession().scope];
   const pending = useProjectRechecks();
   return async (error: unknown) => {
-    if (
-      !projectId ||
-      !(error instanceof ApiError) ||
-      ![403, 404, 410].includes(error.status) ||
-      pending.has(projectId)
-    )
+    if (!projectId || !(error instanceof ApiError) || ![403, 404, 410].includes(error.status))
       return;
-    pending.add(projectId);
+    // A second denial supersedes a refresh that may already have read the
+    // old grant. Cancel both immediately, even if the page is unmounting.
+    const check = Symbol();
+    pending.set(projectId, check);
+    const ordinary = [...scope, 'projects'];
+    const admin = [...scope, 'admin', 'projects'];
+    const directories = [ordinary, admin].map((queryKey) => ({ queryKey, exact: true }));
     try {
       // Let children unsubscribe before retiring their parent snapshots.
       // A synchronous reset lets active observers read torn-down props.
-      await tick();
+      await Promise.all([tick(), ...directories.map((key) => client.cancelQueries(key))]);
+      if (pending.get(projectId) !== check) return;
       client.removeQueries({
         queryKey: scope,
         predicate: ({ queryKey }) => queryKey[scope.length + 1] === projectId
       });
-      const ordinary = [...scope, 'projects'];
-      const admin = [...scope, 'admin', 'projects'];
-      const directories = [ordinary, admin].map((queryKey) => ({ queryKey, exact: true }));
-      await Promise.all(directories.map((key) => client.cancelQueries(key)));
       // The response may arrive after Back has mounted either directory.
       // Remove the denied entry before a failed refresh can retain it.
       client.setQueryData<Project[]>(ordinary, (projects) =>
@@ -57,7 +55,7 @@ export function useProjectDenial(projectId: string) {
       );
       await Promise.all(directories.map((key) => client.invalidateQueries(key)));
     } finally {
-      pending.delete(projectId);
+      if (pending.get(projectId) === check) pending.delete(projectId);
     }
   };
 }

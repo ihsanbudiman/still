@@ -1,10 +1,11 @@
-import { ApiError } from '$lib/api/client';
+import { ApiError, PreviousSessionError } from '$lib/api/client';
 
 export function unauthorized(error: unknown) {
   return error instanceof ApiError && error.status === 401;
 }
 
 export function failure(error: unknown) {
+  if (error instanceof PreviousSessionError) return error.message;
   return error instanceof ApiError
     ? error.body.message
     : 'Could not reach Still. Check your connection and try again.';

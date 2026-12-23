@@ -74,7 +74,16 @@ test('CSV mapping, hierarchical preview, lost receipt, historical report and saf
   await expect(heading(page, 'Import and export')).toBeVisible();
   await choose(page, file);
   await field(page, 'Map Ticket').selectOption('key');
-  await field(page, 'Status: Shipped').selectOption(p.options.columns[3].id);
+  const shipped = field(page, 'Status: Shipped');
+  await shipped.selectOption(p.options.columns[3].id);
+  await shipped.focus();
+  const renewed = page.waitForResponse(
+    (r) => r.url().endsWith('/api/v1/projects') && r.status() === 200
+  );
+  await refocus(page);
+  await renewed;
+  await expect(shipped).toBeFocused();
+  await expect(shipped).toHaveValue(p.options.columns[3].id);
   await button(page, 'Preview import').click();
   await expect(button(page, 'Import 3 issues')).toBeEnabled();
   expect((await p.board()).cards).toHaveLength(0);

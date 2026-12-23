@@ -115,7 +115,10 @@
         </p>
       {:else if kind === 'invite'}
         <p role="status">Sign in with your invited email address and new password.</p>
-        {#if session.me?.user}
+        {#if session.verificationFailed}
+          <p role="alert">Could not verify the current account. Check your connection and retry.</p>
+          <Button variant="outline" onclick={session.refresh}>Retry</Button>
+        {:else if session.verified && session.me?.user}
           <p>You’re currently signed in as {session.me.user.name}. Sign out to switch accounts.</p>
           <Button variant="outline" onclick={session.signOut} disabled={session.signingOut}>
             {session.signingOut ? 'Signing out…' : 'Sign out'}

@@ -92,10 +92,10 @@ export async function loseFirstReceipt(page: Page, path: string, status = 201) {
       expect((await receipt).status()).toBe(status);
       await expect(page.getByRole('alert').first()).toBeVisible();
     },
-    check() {
-      expect(keys).toHaveLength(2);
+    check(attempts = 2) {
+      expect(keys).toHaveLength(attempts);
       expect(keys[0]).toBeTruthy();
-      expect(keys[0]).toEqual(keys[1]);
+      expect(new Set(keys).size).toBe(1);
     }
   };
 }

@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   ApiError,
+  PreviousSessionError,
+  retirePendingSession,
   getVersion,
   type Version,
   createIssue,
@@ -100,4 +102,20 @@ it('keeps user-supplied path segments inside the resource route', async () => {
   expect(fetcher.mock.calls[0][0]).toBe('/api/v1/projects/WR%2Fspace%3F%23/issues/19');
   await expect(getIssue('..', 1)).rejects.toThrow('Invalid route parameter');
   expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it('keeps a late 401 separate from expiry of the currently verified session', async () => {
+  const response = Promise.withResolvers<Response>();
+  const old = getVersion(() => response.promise);
+  retirePendingSession();
+  const deny = () =>
+    Response.json({ code: 'unauthorized', message: 'Sign in again.' }, { status: 401 });
+  response.resolve(deny());
+  await expect(old).rejects.toBeInstanceOf(PreviousSessionError);
+  await expect(getVersion(async () => deny())).rejects.toMatchObject({ status: 401 });
+  const missing = Promise.withResolvers<Response>();
+  const scoped = getVersion(() => missing.promise);
+  retirePendingSession();
+  missing.resolve(Response.json({ code: 'not_found', message: 'Not found.' }, { status: 404 }));
+  await expect(scoped).rejects.toMatchObject({ status: 404 });
 });

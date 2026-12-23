@@ -24,6 +24,7 @@
   let { project }: { project: Project } = $props();
   const client = useQueryClient();
   const session = useSession();
+  const mappingId = $props.id();
   const scope = [...session.scope];
   const guard = untrack(() => useTransferRequest(project.id));
   const lifetime = new AbortController();
@@ -273,6 +274,7 @@
         <fieldset disabled={!!pending}>
           <legend class="sr-only">Mapping</legend>
           <Mapping
+            {mappingId}
             {file}
             {preview}
             {columns}

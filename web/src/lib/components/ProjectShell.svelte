@@ -370,13 +370,18 @@
     } else return;
     event.preventDefault();
   }
+  // The tab can outlive the project shell or be visible while the UI is suspended.
+  $effect(() => {
+    if (!session.verified) return;
+    const name = directIssue ?? (view === 'board' ? board.name : current.name);
+    const title = name + ' · ' + board.project.name + ' · Still';
+    document.title = title;
+    return () => {
+      if (document.title === title) document.title = 'Still';
+    };
+  });
 </script>
 
-<svelte:head>
-  <title
-    >{directIssue ?? (view === 'board' ? board.name : current.name)} · {board.project.name} · Still</title
-  >
-</svelte:head>
 <svelte:window onkeydown={keyboard} />
 
 {#snippet moveAlert(failed: MoveFailure)}

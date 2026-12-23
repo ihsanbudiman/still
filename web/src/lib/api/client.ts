@@ -28,6 +28,20 @@ export class ApiError extends Error {
   }
 }
 
+// The static client has one active session per tab. Keep only an opaque
+// marker here, never a cookie or identity. A password change rotates it
+// without replacing the user's query client or their pending operations.
+let sessionMarker = Symbol();
+export function retirePendingSession() {
+  sessionMarker = Symbol();
+}
+
+export class PreviousSessionError extends Error {
+  constructor() {
+    super('Your session changed while this request was pending. Retry to confirm the result.');
+  }
+}
+
 type RequestOptions = {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   path?: Record<string, string | number>;
@@ -51,6 +65,7 @@ export async function request<T>(route: keyof paths, options: RequestOptions = {
   if (data !== undefined && !(data instanceof FormData))
     headers['Content-Type'] = 'application/json';
   if (retryKey !== undefined) headers['Idempotency-Key'] = retryKey;
+  const issued = sessionMarker;
   const response = await fetcher(query?.size ? endpoint + '?' + query : endpoint, {
     method,
     headers,
@@ -62,6 +77,7 @@ export async function request<T>(route: keyof paths, options: RequestOptions = {
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
+    if (response.status === 401 && issued !== sessionMarker) throw new PreviousSessionError();
     if (typeof body?.code === 'string' && typeof body.message === 'string') {
       throw new ApiError(response.status, body);
     }

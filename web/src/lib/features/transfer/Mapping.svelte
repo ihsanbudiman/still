@@ -4,12 +4,14 @@
   import { mapField, mapStatus } from './csv';
 
   let {
+    mappingId,
     file,
     preview,
     columns,
     change,
     refresh
   }: {
+    mappingId: string;
     file: CsvImportInput;
     preview: CsvPreview;
     columns: Column[];
@@ -50,6 +52,7 @@
       <span class="font-medium">{label}</span>
       <div class="field">
         <select
+          id={mappingId + '-column-' + i}
           aria-label={'Map ' + label}
           value={fields[i]}
           onchange={(e) => change(mapField(file, preview.columns, i, e.currentTarget.value))}
@@ -85,7 +88,7 @@
       Names match automatically when unique. Choose a project column for any other status.
     </p>
     <div class="mt-3 grid gap-3">
-      {#each preview.statuses as source (source.status)}
+      {#each preview.statuses as source, i (source.status)}
         {const chosen = $derived(
           file.statuses.find((s) => s.status === source.status)?.columnId ??
             columns.find((c) => c.id === source.columnId && c.name === source.status)?.id ??
@@ -94,6 +97,7 @@
         <label class="field status">
           {source.status}
           <select
+            id={mappingId + '-status-' + i}
             aria-label={'Status: ' + source.status}
             value={columns.some((c) => c.id === chosen) ? chosen : ''}
             onchange={(e) => change(mapStatus(file, source.status, e.currentTarget.value))}
