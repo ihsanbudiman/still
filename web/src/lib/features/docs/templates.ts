@@ -39,7 +39,7 @@ function comparison() {
 }
 
 export const templates = [
-  { name: 'Blank page', hint: 'Start from scratch.', body: () => plain() },
+  { name: 'Blank page', hint: 'Start from nothing.', body: () => plain() },
   {
     name: 'Meeting notes',
     hint: 'Agenda, notes and follow-ups.',
@@ -55,7 +55,7 @@ export const templates = [
   },
   {
     name: 'Decision',
-    hint: 'Record the decision and compare options.',
+    hint: 'What was decided, and why.',
     body: () =>
       document(
         heading('What we decided'),
@@ -68,7 +68,7 @@ export const templates = [
   },
   {
     name: 'Product requirements',
-    hint: 'Define the goal, scope and open questions.',
+    hint: 'Goal, scope and open questions.',
     body: () =>
       document(
         heading('Goal'),
@@ -83,7 +83,7 @@ export const templates = [
   },
   {
     name: 'Retrospective',
-    hint: 'What went well and what to change.',
+    hint: 'What went well, and what to change.',
     body: () =>
       document(
         heading('What went well'),

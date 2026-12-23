@@ -1,6 +1,6 @@
 <script lang="ts">
   import { sprintLabel } from '$lib/sprint-name';
-  import { untrack } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import { editIssue, type Board, type Issue, type IssueOptions } from '$lib/api/client';
   import { Button } from '$lib/components/ui/button';
   import {
@@ -10,6 +10,7 @@
     discardSprintEdit,
     editInput,
     invalidFields,
+    invalidPoints,
     issueFields,
     rebase,
     scalars,
@@ -26,6 +27,8 @@
     board,
     options,
     writable,
+    time,
+    expanded = $bindable(false),
     pending,
     refresh,
     saved
@@ -34,6 +37,8 @@
     board: Board;
     options: IssueOptions;
     writable: boolean;
+    time?: Snippet;
+    expanded?: boolean;
     pending: boolean;
     refresh: () => Promise<void>;
     saved: (result: Issue, preserveRank?: boolean) => Promise<void>;
@@ -54,7 +59,7 @@
   );
   // An exact replay can recover an uncertain receipt even if a subsequent
   // read shows a changed value or a missing destination. Edits must revalidate.
-  const retry = $derived(!!data && draft.retrying(data));
+  const retry = $derived(!!data && !invalidPoints(checked.fields.points) && draft.retrying(data));
   const error = $derived(
     retry || parent === undefined
       ? ''
@@ -70,6 +75,15 @@
   const disabled = $derived(
     !writable || busy || creating || !dirty || parent === undefined || !!error || changed
   );
+  // Reveal a restored draft's proposed values before offering Save.
+  const recovered = untrack(() => draft.value?.proposed);
+  $effect(() => {
+    if (
+      recovered &&
+      ['type', 'reporterId', 'release', 'startDate', 'flagged'].some((k) => k in recovered)
+    )
+      expanded = true;
+  });
   function update(patch: Partial<Fields>) {
     draft.value = change(draft.value, current, patch);
   }
@@ -122,6 +136,8 @@
         {update}
         owner={issue.id}
         bind:creating
+        {time}
+        bind:expanded
       />
     </fieldset>
     {#if draft.value}
@@ -182,5 +198,5 @@
     {/if}
   </form>
 {:else}
-  <IssueFields {options} {issue} owner={issue.id} fields={current} />
+  <IssueFields {options} {issue} owner={issue.id} fields={current} {time} bind:expanded />
 {/if}

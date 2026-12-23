@@ -63,21 +63,21 @@
   const sprintNames = $derived(new Map(options.sprints.map((s) => [s.id, sprintLabel(s.name)])));
   const shown = $derived(columnKeys.filter((key) => !hidden.includes(key)));
   const direction = $derived(params.get('direction') === 'desc' ? 'descending' : 'ascending');
-  const formatter = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' });
+  const formatter = new Intl.DateTimeFormat('en-GB', { month: 'short', day: 'numeric' });
   let today = $state(calendarDay(new Date()));
   onMount(() => {
     const timer = setInterval(() => (today = calendarDay(new Date())), 60000);
     return () => clearInterval(timer);
   });
   const widths = {
-    status: 124,
-    priority: 105,
-    assignee: 146,
-    labels: 150,
-    sprint: 142,
-    points: 69,
-    dueDate: 84,
-    updatedAt: 86
+    status: 122,
+    priority: 104,
+    assignee: 148,
+    labels: 170,
+    sprint: 92,
+    points: 62,
+    dueDate: 82,
+    updatedAt: 88
   };
 </script>
 
@@ -133,7 +133,9 @@
         </span>
       </span>
     {/if}
-  {:else if key === 'points'}{issue.points ?? '–'}
+  {:else if key === 'points'}{#if issue.points == null}<span class="empty">
+        –
+      </span>{:else}{issue.points}{/if}
   {:else if key === 'updatedAt'}<time
       datetime={issue.updatedAt}
       title={new Date(issue.updatedAt).toLocaleString()}
@@ -168,7 +170,7 @@
       {#if key === 'status' && column}<StatusMark {column} />
       {:else if key === 'priority'}<PriorityMark priority={issue.priority} />
       {:else if key === 'assignee'}<Avatar person={issue.assignee} />{/if}
-      <span class="name truncate">
+      <span class={['name truncate', { empty: key === 'dueDate' && !issue.dueDate }]}>
         {key === 'dueDate'
           ? issue.dueDate
             ? formatter.format(new Date(issue.dueDate + 'T12:00:00'))
@@ -304,16 +306,16 @@
                     Flagged
                   </span>{/if}
                 {#if !row.matches}<span class="context-label">Context</span>{/if}
+                {#if issue.childCount}
+                  <span class="progress" title="Child issues done">
+                    <span
+                      class="ring"
+                      style:--percent={(issue.childDone / issue.childCount) * 100 + '%'}
+                    ></span>
+                    {issue.childDone}/{issue.childCount}<span class="sr-only"> children done</span>
+                  </span>
+                {/if}
               </button>
-              {#if issue.childCount}
-                <span class="progress" title="Child issues done">
-                  <span
-                    class="ring"
-                    style:--percent={(issue.childDone / issue.childCount) * 100 + '%'}
-                  ></span>
-                  {issue.childDone}/{issue.childCount}<span class="sr-only"> children done</span>
-                </span>
-              {/if}
             </div>
           </td>
           {#each shown as key (key)}<td class={key}>{@render cell(issue, key)}</td>{/each}
@@ -402,11 +404,39 @@
     padding: 0 0 0 12px;
   }
   input {
-    width: 14px;
-    height: 14px;
+    width: 15px;
+    height: 15px;
     vertical-align: middle;
     cursor: pointer;
-    accent-color: var(--accent-foreground);
+  }
+  @media (forced-colors: none) {
+    input {
+      appearance: none;
+      display: grid;
+      place-items: center;
+      border-radius: 4.5px;
+      background: var(--card);
+      box-shadow: inset 0 0 0 1.3px var(--input);
+    }
+    input:hover {
+      box-shadow: inset 0 0 0 1.3px var(--muted-foreground);
+    }
+    input:checked,
+    input:indeterminate {
+      background: var(--accent-foreground);
+      box-shadow: none;
+    }
+    input:checked::after,
+    input:indeterminate::after {
+      content: '';
+      width: 8px;
+      border-bottom: 2px solid var(--background);
+    }
+    input:checked:not(:indeterminate)::after {
+      height: 5px;
+      border-left: 2px solid var(--background);
+      transform: translateY(-1px) rotate(-45deg);
+    }
   }
   .summary,
   .open,
@@ -419,10 +449,13 @@
   }
   .summary {
     padding-inline-start: calc(var(--depth) * 24px);
-    gap: 4px;
+    gap: 8px;
   }
   .open {
     flex: 1;
+    min-width: 0;
+    container: issue-summary / inline-size;
+    gap: 8px;
     min-height: 30px;
     color: var(--foreground);
     font-weight: 450;
@@ -459,7 +492,7 @@
     width: 13px;
     height: 13px;
     border-radius: 50%;
-    background: conic-gradient(var(--accent-foreground) var(--percent), var(--input) 0);
+    background: conic-gradient(var(--green) var(--percent), var(--input) 0);
     mask: radial-gradient(circle, transparent 43%, black 48%);
   }
   .toggle,
@@ -469,6 +502,17 @@
     flex: none;
     width: 24px;
     height: 26px;
+    color: var(--muted-foreground);
+  }
+  .toggle {
+    width: 18px;
+    height: 18px;
+  }
+  .toggle :global(.caret) {
+    width: 13px;
+    height: 13px;
+  }
+  .empty {
     color: var(--muted-foreground);
   }
   [aria-expanded='true'] :global(.caret) {
@@ -516,28 +560,28 @@
     border-radius: 50%;
   }
   .status {
-    width: 124px;
+    width: 122px;
   }
   .priority {
-    width: 105px;
+    width: 104px;
   }
   .assignee {
-    width: 146px;
+    width: 148px;
   }
   .sprint {
-    width: 142px;
+    width: 92px;
   }
   .labels {
-    width: 150px;
+    width: 170px;
   }
   .points {
-    width: 69px;
+    width: 62px;
   }
   .dueDate {
-    width: 84px;
+    width: 82px;
   }
   .updatedAt {
-    width: 86px;
+    width: 88px;
   }
   .more {
     width: 42px;
@@ -555,14 +599,14 @@
     table {
       min-width: 0;
     }
-    .labels,
     .sprint,
+    .labels,
     .updatedAt,
     .points {
       display: none;
     }
   }
-  @container (max-width:850px) {
+  @container (max-width:870px) {
     .priority,
     .dueDate {
       display: none;
@@ -570,7 +614,7 @@
   }
   @container (max-width:760px) {
     .assignee {
-      width: 42px;
+      width: 44px;
     }
     .assignee .name {
       display: none;
@@ -578,10 +622,54 @@
     .assignee :global(svg.compact-icon) {
       display: block;
     }
+    th.assignee button {
+      width: 100%;
+      justify-content: center;
+    }
+    .more {
+      width: 32px;
+      padding-inline: 4px;
+    }
+    /* On touch screens keep a visible, dedicated actions column. On pointer
+       layouts reveal the same button at the trailing edge of the title. */
+    @media (hover: hover) and (pointer: fine) {
+      .more {
+        width: 0;
+        padding: 0;
+        overflow: visible;
+      }
+      td.more {
+        position: relative;
+      }
+      .issue:has(.status) {
+        --status-size: 122px;
+      }
+      .issue:has(.assignee) {
+        --assignee-size: 44px;
+      }
+      .more button {
+        position: absolute;
+        top: 50%;
+        transform: translateY(-50%);
+        right: calc(var(--status-size, 0px) + var(--assignee-size, 0px) + 4px);
+      }
+      .issue:is(:hover, :focus-within, :has(.more :global([aria-expanded='true']))) .summary {
+        padding-right: 26px;
+      }
+    }
   }
-  @container (max-width:620px) {
+  @container issue-summary (max-width:280px) {
     .key,
-    .progress,
+    .progress {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      min-width: 0;
+    }
+  }
+  @container (max-width:560px) {
     .status .name {
       position: absolute;
       width: 1px;
@@ -591,7 +679,10 @@
       min-width: 0;
     }
     .status {
-      width: 38px;
+      width: 40px;
+    }
+    .issue:has(.status) {
+      --status-size: 40px;
     }
     .status :global(svg.compact-icon) {
       display: block;
@@ -599,32 +690,21 @@
     td {
       height: 44px;
     }
-    .summary {
-      padding-inline-start: calc(var(--depth) * 12px);
-      gap: 2px;
-    }
-    .open {
-      gap: 5px;
-    }
-    .check {
-      width: 30px;
-      padding-left: 10px;
-    }
-    .more {
-      width: 35px;
-      padding: 0 5px;
-    }
-    td,
-    th {
-      padding: 0 4px;
-    }
     .context-label {
       font-size: 10px;
     }
   }
   @container (max-width:365px) {
-    .assignee {
-      display: none;
+    .summary {
+      padding-inline-start: calc(var(--depth) * 12px);
+      gap: 4px;
+    }
+    .open {
+      gap: 5px;
+    }
+    td,
+    th {
+      padding: 0 4px;
     }
   }
 </style>

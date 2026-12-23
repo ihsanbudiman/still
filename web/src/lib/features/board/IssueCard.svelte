@@ -3,13 +3,15 @@
 </script>
 
 <script lang="ts">
-  import { Flag, CalendarDays, ListChecks } from '@lucide/svelte';
+  import { Flag, CalendarDays } from '@lucide/svelte';
   import Avatar from '$lib/components/Avatar.svelte';
+  import EpicBadge from './EpicBadge.svelte';
   import PriorityMark from './PriorityMark.svelte';
   import IssueType from './IssueType.svelte';
   import type { Issue } from '$lib/api/client';
   let {
     issue,
+    active,
     showEpic = true,
     completed,
     showAssignee,
@@ -19,6 +21,7 @@
     end
   }: {
     issue: Issue;
+    active: boolean;
     showEpic?: boolean;
     completed: boolean;
     showAssignee: boolean;
@@ -37,6 +40,8 @@
 
 <button
   aria-haspopup="dialog"
+  aria-current={active ? 'true' : undefined}
+  class={{ flagged: issue.flagged }}
   data-issue-key={issue.key}
   {draggable}
   ondragstart={(event) => {
@@ -69,13 +74,7 @@
   </span>
   <span class="text-pretty wrap-anywhere font-medium leading-[1.4]">{issue.title}</span>
   {#if showEpic && issue.parent}
-    <span
-      class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
-      title={issue.parent.key + ' · ' + issue.parent.title}
-    >
-      <span class="size-[7px] shrink-0 rounded-[2px] bg-[var(--blue)]"></span>
-      <span class="truncate">{issue.parent.title}</span>
-    </span>
+    <EpicBadge epic={issue.parent} />
   {/if}
   <span
     class="flex min-h-5 flex-wrap items-center gap-[5px] text-[11.5px] text-muted-foreground tabular-nums"
@@ -91,9 +90,10 @@
     {/if}
     {#if issue.childCount}
       <span class="inline-flex items-center gap-[3px]" title="Sub-task completion">
-        <ListChecks class="size-[13px]" />{issue.childDone}/{issue.childCount}<span class="sr-only">
-          sub-tasks done
-        </span>
+        <span
+          class="progress-ring"
+          style:--percent={(issue.childDone / issue.childCount) * 100 + '%'}
+        ></span>{issue.childDone}/{issue.childCount}<span class="sr-only"> sub-tasks done </span>
       </span>
     {/if}
     {#if due && issue.dueDate}
@@ -120,6 +120,13 @@
 </button>
 
 <style>
+  .progress-ring {
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: conic-gradient(var(--green) var(--percent), var(--input) 0);
+    mask: radial-gradient(circle, transparent 40%, black 46%);
+  }
   button {
     display: grid;
     width: 100%;
@@ -136,6 +143,13 @@
     box-shadow:
       0 0 0 1px var(--input),
       0 3px 8px -2px light-dark(oklch(0.2 0.02 265 / 12%), #0006);
+  }
+  button.flagged {
+    --muted-foreground: var(--secondary-foreground);
+    background: color-mix(in oklab, var(--card), var(--amber) 13%);
+  }
+  button[aria-current] {
+    box-shadow: 0 0 0 1.5px var(--accent-foreground);
   }
   button[draggable='true'] {
     cursor: grab;

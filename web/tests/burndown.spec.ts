@@ -19,7 +19,7 @@ for (const [width, theme] of [
       const { base, active, issue, next } = await reportSample(page);
       await page.goto(base + 'burndown');
       await expect(combo(page, 'Sprint')).toHaveValue(active.id);
-      await expect(button(page, 'Story points')).toHaveAttribute('aria-pressed', 'true');
+      await expect(combo(page, 'Estimate by')).toHaveValue('points');
       const slider = page.getByRole('slider', { name: 'Inspect burndown' });
       await expect(slider).toHaveAttribute('aria-valuetext', /3 story points remaining/);
       const changes = page.getByRole('table', { name: 'Sprint changes' });
@@ -53,11 +53,11 @@ for (const [width, theme] of [
       await expect(page).toHaveURL((u) => u.searchParams.get('issue') === issue.key);
       await button(panel, 'Close').click();
       await expect(source).toBeFocused();
-      await button(page, 'Issues').click();
+      await combo(page, 'Estimate by').selectOption('issues');
       await expect(page).toHaveURL((u) => u.searchParams.get('unit') === 'issues');
       await expect(slider).toHaveAttribute('aria-valuetext', /2 issues remaining/);
       await page.reload();
-      await expect(button(page, 'Issues')).toHaveAttribute('aria-pressed', 'true');
+      await expect(combo(page, 'Estimate by')).toHaveValue('issues');
       await expect(slider).toHaveAttribute('aria-valuetext', /2 issues remaining/);
       await combo(page, 'Sprint').selectOption(next.id);
       await expect(page).toHaveURL((u) => u.searchParams.get('sprint') === next.id);
@@ -170,7 +170,7 @@ test('Sprint 24 displays both release fixtures and the non-working weekend', asy
     },
     { unit: 'Issues', totals: ['9', '+2', '2', '9'], daily: [9, 8, 9, 8, 7, 7, 7, 8, 9], guide: 3 }
   ]) {
-    if (sample.unit === 'Issues') await button(page, 'Issues').click();
+    if (sample.unit === 'Issues') await combo(page, 'Estimate by').selectOption('issues');
     await expect(page.locator('dl[aria-label="Sprint totals"] dd strong')).toHaveText(
       sample.totals
     );
@@ -212,7 +212,7 @@ test('Archive keeps the selected dates and change cursor independent across relo
   await expect(page.locator('[data-event-seq]')).toHaveAttribute('data-event-seq', '1');
   await page.reload();
   await expect(page.locator('[data-event-seq]')).toHaveAttribute('data-event-seq', '1');
-  await button(page, 'Issues').click();
+  await combo(page, 'Estimate by').selectOption('issues');
   await expect(page).toHaveURL(
     (u) => u.searchParams.get('unit') === 'issues' && u.searchParams.get('beforeSeq') === '2'
   );

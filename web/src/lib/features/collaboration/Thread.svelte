@@ -41,6 +41,8 @@
   let expanded = $derived(!!around || !!deleted || untrack(() => !!replyDraft.value));
   let replying = $state(untrack(() => !!replyDraft.value));
   let composer = $state<HTMLDivElement>();
+  let region = $state<HTMLDivElement>();
+  let toggle = $state<HTMLButtonElement | null>(null);
   let page = $state(1);
   const replies = createQuery(() => {
     const params = pageParams(page, around);
@@ -66,6 +68,9 @@
     around = undefined;
     expanded = true;
   }
+  function revealReply(node: HTMLElement) {
+    if (around === active || document.activeElement === region) reveal(node);
+  }
 </script>
 
 <Comment
@@ -79,9 +84,16 @@
   reply={root.deleted ? undefined : reply}
 />
 {#if count || around || replying}
-  <div class="ms-3 ps-3 border-s sm:ms-6">
+  <div
+    class="ms-3 ps-3 border-s sm:ms-6"
+    role="group"
+    aria-label="Replies"
+    tabindex="-1"
+    bind:this={region}
+  >
     {#if count}
       <Button
+        bind:ref={toggle}
         size="sm"
         variant="ghost"
         aria-expanded={expanded}
@@ -94,7 +106,7 @@
     {/if}
     {#if expanded && (count || around)}
       {#if around && replies.error instanceof ApiError && [400, 404, 422].includes(replies.error.status)}
-        <div role="alert" tabindex="-1" {@attach reveal}>
+        <div role="alert" tabindex="-1" {@attach revealReply}>
           This reply is unavailable.
           <Button size="sm" variant="outline" onclick={() => go(1)}>Show replies</Button>
         </div>
@@ -112,6 +124,7 @@
             {refresh}
             {comment}
             active={around === comment.id}
+            revealActive={revealReply}
             reply={root.deleted ? undefined : reply}
           />
         {/each}
@@ -128,6 +141,20 @@
           cancelled={() => (replying = false)}
           posted={(comment) => {
             replying = false;
+            // Keep the user's current task if they moved on while the POST ran.
+            if (
+              !region ||
+              (document.activeElement !== document.body &&
+                !composer?.contains(document.activeElement))
+            )
+              return;
+            if (!expanded) {
+              (toggle ?? region).focus();
+              return;
+            }
+            // Retain focus inside the thread while its editor leaves the dialog
+            // and the next page of replies loads.
+            region.focus({ preventScroll: true });
             around = comment.id;
             expanded = true;
           }}

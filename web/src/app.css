@@ -20,6 +20,10 @@
   --primary-foreground: light-dark(oklch(0.985 0.003 80), oklch(0.24 0.005 80));
   --accent-foreground: light-dark(oklch(0.5 0.065 245), oklch(0.74 0.055 240));
   --accent: light-dark(oklch(0.952 0.012 240), oklch(0.305 0.02 240));
+  --focus-outline: color-mix(in oklab, var(--accent-foreground) 70%, transparent);
+  --focus-field:
+    0 0 0 1px var(--accent-foreground),
+    0 0 0 4px color-mix(in oklab, var(--accent-foreground) 18%, transparent);
   --destructive: light-dark(oklch(0.53 0.11 28), oklch(0.71 0.09 28));
   --orange: light-dark(oklch(0.6 0.08 55), oklch(0.74 0.07 60));
   --amber: light-dark(oklch(0.65 0.08 78), oklch(0.76 0.07 82));
@@ -105,8 +109,16 @@
     background: color-mix(in oklab, var(--accent-foreground) 28%, transparent);
   }
   :focus-visible {
-    outline: 2px solid var(--accent-foreground);
+    outline: 2px solid var(--focus-outline);
     outline-offset: 1px;
+  }
+  input:is([type='checkbox'], [type='radio']) {
+    accent-color: var(--accent-foreground);
+  }
+  @media (forced-colors: active) {
+    :focus-visible {
+      outline: 2px solid Highlight !important;
+    }
   }
   svg {
     flex: none;
@@ -185,19 +197,41 @@
     color: var(--secondary-foreground);
     font-weight: 500;
   }
-  .field input,
-  .field select {
+  .field :is(input:not([type='checkbox'], [type='radio']), select, textarea),
+  .control {
     width: 100%;
     height: 34px;
-    padding: 0 9px;
+    padding: 0 11px;
     font-weight: 400;
     box-shadow:
-      var(--raised),
-      0 0 0 1px var(--input);
+      0 0 0 1px var(--input),
+      var(--soft);
+    transition: box-shadow 0.12s;
     border-radius: 7px;
     background: var(--card);
     color: var(--foreground);
     text-overflow: ellipsis;
+  }
+  .control-group {
+    box-shadow:
+      0 0 0 1px var(--input),
+      var(--soft);
+  }
+  .field textarea {
+    height: auto;
+    padding-block: 9px;
+    resize: vertical;
+  }
+  .field :is(input:not([type='checkbox'], [type='radio']), select, textarea):focus,
+  .control:focus,
+  .control-group:focus-within {
+    outline: 0;
+    box-shadow: var(--focus-field);
+  }
+  .inline-title:focus {
+    outline: 0;
+    box-shadow: none;
+    caret-color: var(--foreground);
   }
   .header-row {
     display: flex;
@@ -228,5 +262,45 @@
     padding: 12px 16px;
     border-top: 1px solid var(--border);
     background: color-mix(in oklab, var(--popover), var(--muted) 40%);
+  }
+}
+
+@layer components {
+  .switch {
+    appearance: none;
+    width: 30px;
+    height: 18px;
+    flex: none;
+    position: relative;
+    background: var(--input);
+    border-radius: 9px;
+    transition: background 0.15s;
+    cursor: pointer;
+  }
+  .switch::after {
+    content: '';
+    position: absolute;
+    left: 2px;
+    top: 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: white;
+    box-shadow: 0 1px 2px #0004;
+    transition: transform 0.15s;
+  }
+  .switch:checked {
+    background: var(--accent-foreground);
+  }
+  .switch:checked::after {
+    transform: translateX(12px);
+  }
+  @media (forced-colors: active) {
+    .switch {
+      appearance: auto;
+    }
+    .switch::after {
+      content: none;
+    }
   }
 }

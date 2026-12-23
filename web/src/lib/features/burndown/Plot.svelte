@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { BurndownReport } from '$lib/api/client';
-  import { ChevronDown } from '@lucide/svelte';
+  import { ChevronDown, Table2 } from '@lucide/svelte';
   import { focusWhenScrollable } from '$lib/scrollable';
   import { dayLabel } from '../timeline/calendar';
   import { number, plot } from './report';
@@ -13,21 +13,19 @@
   const help = $props.id();
   let width = $state(0);
   const labels = $derived.by(() => {
-    const count = Math.min(end, Math.max(1, Math.floor(width / 68)));
-    const ticks = Array.from({ length: count + 1 }, (_, i) =>
-      count ? Math.round((i * end) / count) : 0
-    );
+    if (!end) return points;
+    const space = width <= 340 ? 88 : width <= 680 ? 64 : 50;
+    const interval = Math.max(1, Math.ceil((space * end) / Math.max(1, width)));
     const today = points.findIndex((p) => p.today);
-    if (today > 0 && today < end && count > 1) {
-      const closest = Math.round((today * count) / end);
-      if (
-        closest > 0 &&
-        closest < count &&
-        (Math.min(today - ticks[closest - 1], ticks[closest + 1] - today) * width) / end >= 54
-      )
-        ticks[closest] = today;
-    }
-    return ticks.map((i) => points[i]);
+    const separated = (a: number, b: number) => (Math.abs(a - b) * width) / end >= 48;
+    const showToday = today > 0 && separated(today, 0) && separated(today, end);
+    return points.filter(
+      (_, i) =>
+        i === 0 ||
+        i === end ||
+        (showToday && i === today) ||
+        (i % interval === 0 && separated(i, end) && (!showToday || separated(i, today)))
+    );
   });
   let inspecting = $state(false);
   let selected = $state<number>();
@@ -73,16 +71,48 @@
   let expanded = $state(false);
 </script>
 
-<div class="legend">
-  <strong>{unit}</strong>
-  <span><i></i>Remaining</span><span><i class="guide"></i>Guideline</span>
-  <span><i class="off"></i>Non-working days</span>
-  {#if report.sprint.endDate && points.some((p) => p.plannedEnd)}
-    <span class="planned-end">
-      <i class="planned"></i>Planned end · {dayLabel(report.sprint.endDate, false)}
+<details bind:open={expanded}>
+  <summary class="legend" title="Daily values">
+    <strong>{unit}</strong>
+    <span><i></i>Remaining</span><span><i class="guide"></i>Guideline</span>
+    <span><i class="off"></i>Non-working days</span>
+    {#if report.sprint.endDate && points.some((p, i) => p.plannedEnd && i < end)}
+      <span>
+        <i class="planned"></i>Planned end · {dayLabel(report.sprint.endDate, false)}
+      </span>
+    {/if}
+    <span class="disclosure">
+      <Table2 aria-hidden="true" class="size-3.5" /><span>Daily values</span><ChevronDown
+        aria-hidden="true"
+        class="size-3"
+      />
     </span>
+  </summary>
+  {#if expanded}
+    <div class="daily" role="region" aria-label="Burndown data" {@attach focusWhenScrollable}>
+      <table aria-label="Daily values">
+        <thead>
+          <tr>
+            <th scope="col">Date</th><th scope="col">Remaining ({unit.toLowerCase()})</th><th
+              scope="col"
+            >
+              Guideline
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each points as p}
+            <tr>
+              <th scope="row">{p.label}</th><td>{p.remaining ?? 'No actual'}</td><td>
+                {number(p.guideline)}
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
   {/if}
-</div>
+</details>
 <p id={help} class="sr-only">
   Use the arrow keys to move between dates. Home and End jump to the first and last values. Escape
   dismisses the tooltip. Daily values are also available in a table.
@@ -110,7 +140,7 @@
     if (event.pointerType !== 'touch') inspecting = false;
   }}
   onpointercancel={() => (inspecting = false)}
-  style:--gutter={Math.max(48, String(model.ticks.at(-1)?.value ?? 0).length * 8 + 18) + 'px'}
+  style:--gutter={String(model.ticks.at(-1)?.value ?? 0).length * 8 + 18 + 'px'}
 >
   <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
     {#each points as p}
@@ -119,6 +149,7 @@
           width={p.right - p.left}
           height="100"
           fill="var(--muted)"
+          opacity="0.72"
         />{/if}
     {/each}
     {#each model.ticks as tick}
@@ -133,12 +164,7 @@
         />
       {/if}
     {/each}
-    <path
-      d={model.guide}
-      stroke="var(--muted-foreground)"
-      stroke-width="1.8"
-      stroke-dasharray="5 5"
-    />
+    <path d={model.guide} stroke="var(--gray)" stroke-width="1.8" stroke-dasharray="5 5" />
     <path d={model.actual} stroke="var(--destructive)" stroke-width="2.5" />
   </svg>
   {#each model.ticks as tick}<span aria-hidden="true" class="tick" style:top={tick.y + '%'}>
@@ -187,38 +213,10 @@
     </div>
   {/if}
 </div>
-<details bind:open={expanded}>
-  <summary><ChevronDown aria-hidden="true" />Daily values</summary>
-  {#if expanded}
-    <div class="daily" role="region" aria-label="Burndown data" {@attach focusWhenScrollable}>
-      <table aria-label="Daily values">
-        <thead>
-          <tr>
-            <th scope="col">Date</th><th scope="col">Remaining ({unit.toLowerCase()})</th><th
-              scope="col"
-            >
-              Guideline
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each points as p}
-            <tr>
-              <th scope="row">{p.label}</th><td>{p.remaining ?? 'No actual'}</td><td>
-                {number(p.guideline)}
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
-  {/if}
-</details>
 
 <style>
   .legend,
-  .legend span,
-  summary {
+  .legend span {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -226,7 +224,11 @@
     font-size: 12px;
   }
   .legend {
-    padding: 16px 20px 0;
+    margin: 16px 20px 0;
+    cursor: pointer;
+    list-style: none;
+    border-radius: 4px;
+    outline-offset: 4px;
     flex-wrap: wrap;
     gap: 8px 18px;
   }
@@ -239,7 +241,7 @@
     border-top: 2.5px solid var(--destructive);
   }
   i.guide {
-    border-top: 2px dashed var(--muted-foreground);
+    border-top: 2px dashed var(--gray);
   }
   i.planned {
     width: 2px;
@@ -259,7 +261,7 @@
     position: relative;
     --height: clamp(208px, 30vh, 340px);
     height: var(--height);
-    margin: 26px 36px 0 var(--gutter);
+    margin: 24px 40px 0 max(52px, var(--gutter));
     isolation: isolate;
     font-size: 11.5px;
     color: var(--muted-foreground);
@@ -291,7 +293,7 @@
     translate: 0 -50%;
   }
   .date {
-    top: calc(100% + 10px);
+    top: calc(100% + 12px);
     translate: -50% 0;
   }
   .today {
@@ -330,12 +332,12 @@
   .readout {
     position: relative;
     margin: 0 12px;
-    height: 0;
+    height: 44px;
     pointer-events: none;
   }
   .tip {
     position: absolute;
-    bottom: 14px;
+    bottom: 58px;
     width: min(190px, 100%);
     border-radius: 8px;
     box-shadow: var(--popup);
@@ -358,29 +360,17 @@
   .tip b {
     color: var(--destructive);
   }
-  details {
-    padding-top: 36px;
-  }
-  summary {
-    margin: 0 12px 6px;
-    min-height: 30px;
-    width: fit-content;
-    padding-inline: 6px;
-    cursor: pointer;
-    list-style: none;
-    border-radius: 6px;
-    font-weight: 500;
-  }
   summary::-webkit-details-marker {
     display: none;
   }
-  summary:hover {
-    background: var(--hover);
+  summary:hover .disclosure {
+    color: var(--accent-foreground);
   }
-  details:not([open]) summary :global(svg) {
-    rotate: -90deg;
+  details[open] .disclosure :global(svg:last-child) {
+    rotate: 180deg;
   }
   .daily {
+    margin-top: 12px;
     max-height: 320px;
     overflow: auto;
     outline-offset: -3px;
@@ -406,23 +396,43 @@
     top: 0;
     background: var(--muted);
   }
-  @container (max-width:550px) {
+  @container (max-width:760px) {
     .legend {
-      gap: 6px 12px;
-      padding: 14px 12px 0;
+      margin-inline: 12px;
+    }
+    .legend .disclosure span,
+    .disclosure :global(svg:last-child) {
+      position: absolute;
+      clip-path: inset(50%);
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+    }
+  }
+  @container (max-width:560px) {
+    .legend {
+      gap: 7px 12px;
     }
     .legend strong {
-      order: -2;
+      display: none;
     }
-    .planned-end {
-      order: -1;
+    .disclosure {
+      margin-inline-start: auto;
     }
     th,
     td {
       padding: 8px;
     }
     .plot {
-      margin-right: 30px;
+      margin-inline: max(36px, var(--gutter)) 28px;
+    }
+  }
+  @container (max-width:430px) {
+    .legend span {
+      font-size: 11px;
+    }
+    i {
+      width: 14px;
     }
   }
 </style>

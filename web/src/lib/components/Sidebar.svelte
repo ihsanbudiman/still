@@ -2,17 +2,17 @@
   import {
     ChevronsUpDown,
     CircleUserRound,
-    Files,
     Keyboard,
     LockKeyhole,
     LogOut,
     Monitor,
     KeyRound,
-    Settings2,
+    Settings,
     Plus,
     Search,
     SunMoon
   } from '@lucide/svelte';
+  import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { myWork, viewPath, type View } from '$lib/state/navigation';
   import { toggleTheme, applyTheme } from '$lib/state/theme';
@@ -20,6 +20,7 @@
   import type { Project } from '$lib/api/client';
   import Avatar from './Avatar.svelte';
   import InboxLink from '$lib/features/inbox/InboxLink.svelte';
+  import SidebarPages from './SidebarPages.svelte';
   import Menu from './Menu.svelte';
 
   let {
@@ -31,19 +32,24 @@
     count,
     projects,
     projectKey,
-    newProject
+    newProject,
+    newPage
   }: {
     search: () => void;
     shortcuts: () => void;
     navigate: () => void;
     isMine: boolean;
-    view: View;
-    count: number;
+    view: View | 'settings' | 'admin' | 'account';
+    count?: number;
     projects: Project[];
     projectKey: string;
+    newPage?: () => void;
     newProject?: () => void;
   } = $props();
   const session = useSession();
+  const current = $derived(projects.find((p) => p.key === projectKey));
+  const inProject = $derived(!isMine && !['docs', 'inbox', 'admin', 'account'].includes(view));
+  const admin = $derived(session.me.permissions.includes('workspace.admin'));
   function settings(path: string) {
     navigate();
     void goto(path);
@@ -51,75 +57,122 @@
 </script>
 
 <aside aria-label="Sidebar">
-  <div class="entry brand">
+  <Menu
+    class="entry brand"
+    label="Workspace"
+    items={[
+      ...(admin
+        ? [{ name: 'Workspace settings', icon: Settings, run: () => settings('/admin/general') }]
+        : []),
+      { name: 'Account security', icon: KeyRound, run: () => settings('/account') },
+      { name: 'Shortcuts', icon: Keyboard, run: shortcuts }
+    ]}
+  >
     <span class="logo"></span>
     <span class="truncate font-semibold text-foreground" title={session.me.workspace.name}>
       {session.me.workspace.name}
     </span>
-  </div>
-  <button class="entry search" aria-keyshortcuts="Meta+K Control+K" onclick={search}>
-    <Search />Search<kbd aria-hidden="true" class="ml-auto">⌘K</kbd>
-  </button>
-  <InboxLink {navigate} active={view === 'inbox'} />
-  <a
-    class="entry"
-    href={myWork(projectKey)}
-    onclick={navigate}
-    aria-current={isMine ? 'page' : undefined}
-  >
-    <CircleUserRound />My work<span class="ml-auto text-[11.5px] text-muted-foreground">
-      {count}
-    </span>
-  </a>
-  <a
-    class="entry"
-    href={viewPath(projectKey, 'docs')}
-    onclick={navigate}
-    aria-current={view === 'docs' ? 'page' : undefined}
-  >
-    <Files />Docs
-  </a>
-  <div class="flex items-center justify-between pt-4 pb-1 pl-2 pr-1 text-muted-foreground">
-    <h2 class="text-[11.5px] font-medium">Projects</h2>
-    {#if newProject}
-      <button
-        class="grid place-items-center size-6 hover:bg-hover-strong rounded-md"
-        aria-label="Create project"
-        title="Create project"
-        onclick={() => {
-          navigate();
-          newProject?.();
-        }}
-      >
-        <Plus />
-      </button>
+    <ChevronsUpDown class="ml-auto" />
+  </Menu>
+  {#if projectKey}
+    <button class="entry search" aria-keyshortcuts="Meta+K Control+K" onclick={search}>
+      <Search />Search<kbd aria-hidden="true" class="ml-auto">⌘K</kbd>
+    </button>
+    <InboxLink {navigate} active={view === 'inbox'} />
+    <a
+      class="entry"
+      href={myWork(projectKey)}
+      onclick={navigate}
+      aria-current={isMine ? 'page' : undefined}
+    >
+      <CircleUserRound />My work{#if count !== undefined}<span
+          class="ml-auto text-[11.5px] text-muted-foreground"
+        >
+          {count}
+        </span>{/if}
+    </a>
+  {/if}
+  <div class="destinations">
+    <div class="flex items-center justify-between pt-4 pb-1 pl-2 pr-1 text-muted-foreground">
+      <h2 class="text-[11.5px] font-medium">Projects</h2>
+      {#if newProject}
+        <button
+          class="grid place-items-center size-5 hover:bg-hover-strong rounded-md"
+          aria-label="Create project"
+          title="Create project"
+          onclick={() => {
+            navigate();
+            newProject?.();
+          }}
+        >
+          <Plus />
+        </button>
+      {/if}
+    </div>
+    <nav class="projects" aria-label="Projects">
+      {#each projects as project (project.id)}
+        <a
+          class="entry mb-0.5"
+          href={viewPath(project.key, 'board')}
+          onclick={navigate}
+          aria-current={inProject && project.key === projectKey ? 'page' : undefined}
+          title={project.name}
+        >
+          <span class="project-mark" style:--project={project.color} aria-hidden="true">
+            {project.key[0]}
+          </span>
+          <span class="truncate">{project.name}</span>
+          {#if project.visibility === 'private'}<LockKeyhole class="ml-auto size-3" /><span
+              class="sr-only"
+            >
+              Private
+            </span>{/if}
+        </a>
+      {/each}
+    </nav>
+    {#if projectKey}
+      <div class="flex items-center justify-between pt-4 pb-1 pl-2 pr-1 text-muted-foreground">
+        <h2 class="text-[11.5px] font-medium">
+          <a
+            href={viewPath(projectKey, 'docs')}
+            onclick={navigate}
+            class="hover:text-foreground"
+            aria-current={view === 'docs' && !page.params.id ? 'page' : undefined}
+          >
+            Docs
+          </a>
+        </h2>
+        {#if newPage}
+          <button
+            class="grid place-items-center size-5 hover:bg-hover-strong rounded-md"
+            aria-label="Create a page"
+            title="New page"
+            onclick={() => {
+              navigate();
+              newPage?.();
+            }}
+          >
+            <Plus />
+          </button>
+        {/if}
+      </div>
+      {#if current}
+        {#key current.id}
+          <SidebarPages project={current} {navigate} />
+        {/key}
+      {/if}
     {/if}
   </div>
-  <nav class="projects" aria-label="Projects">
-    {#each projects as project (project.id)}
-      <a
-        class="entry mb-0.5"
-        href={viewPath(project.key, 'board')}
-        onclick={navigate}
-        aria-current={!isMine && view !== 'docs' && view !== 'inbox' && project.key === projectKey
-          ? 'page'
-          : undefined}
-        title={project.name}
-      >
-        <span class="project-mark" style:--project={project.color} aria-hidden="true">
-          {project.key[0]}
-        </span>
-        <span class="truncate">{project.name}</span>
-        {#if project.visibility === 'private'}<LockKeyhole class="ml-auto size-3" /><span
-            class="sr-only"
-          >
-            Private
-          </span>{/if}
-      </a>
-    {/each}
-  </nav>
-  {#if session.me.permissions.includes('workspace.admin')}
-    <a class="entry" href="/admin/general" onclick={navigate}><Settings2 />Workspace settings</a>
+  {#if admin}
+    <a
+      class="entry"
+      href="/admin/general"
+      title="Workspace settings"
+      aria-current={view === 'admin' ? 'page' : undefined}
+      onclick={navigate}
+    >
+      <Settings />Admin
+    </a>
   {/if}
   <Menu
     class="entry profile"
@@ -159,7 +212,7 @@
       width: min(270px, 100vw);
     }
   }
-  .projects {
+  .destinations {
     position: relative;
     flex: 1;
     min-height: 64px;
@@ -184,15 +237,15 @@
     color: var(--muted-foreground);
   }
   aside :global(button.entry:hover),
-  a:hover {
+  aside :global(a.entry:hover) {
     background: var(--hover);
   }
-  aside .entry[aria-current='page'] {
+  aside :global(.entry[aria-current='page']) {
     background: light-dark(white, oklch(0.26 0.006 80));
     color: var(--foreground);
     box-shadow: var(--raised);
   }
-  aside .brand {
+  aside :global(.brand) {
     height: 40px;
   }
   aside .search {

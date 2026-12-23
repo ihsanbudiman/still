@@ -1,7 +1,8 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
   import { focusWhenScrollable } from '$lib/scrollable';
-  import { Flag, Maximize2, X } from '@lucide/svelte';
+  import { page } from '$app/state';
+  import { ChevronDown, ChevronUp, Flag, Maximize2, Timer, X } from '@lucide/svelte';
   import { Dialog } from 'bits-ui';
   import { createQuery } from '@tanstack/svelte-query';
   import {
@@ -33,7 +34,6 @@
   import IssueActions from '../issues/IssueActions.svelte';
   import RichDraft from '../issues/RichDraft.svelte';
   import Children from '../issues/Children.svelte';
-  import { dated } from '../issues/fields';
 
   let {
     issueKey,
@@ -72,6 +72,43 @@
   } = $props();
 
   const session = useSession();
+  let expanded = $state(untrack(() => direct));
+  let viewportHeight = $state(0);
+  let propertiesHeight = $state(0);
+  let footer = $state<HTMLDivElement>();
+  let timeCell = $state<HTMLDivElement>();
+  let notice = $state('');
+  $effect(() => {
+    if (!notice) return;
+    const timeout = setTimeout(() => (notice = ''), 2500);
+    return () => clearTimeout(timeout);
+  });
+  async function copyLink() {
+    if (!parsed) return;
+    try {
+      await navigator.clipboard.writeText(location.origin + '/issue/' + parsed.key);
+      notice = 'Link copied.';
+    } catch {
+      notice = 'Could not copy the link. Check clipboard permissions.';
+    }
+  }
+  function stepIssue(offset: number) {
+    // Read the same rendered order as IssueList's keyboard navigation, including collapsed groups.
+    const rows = [...document.querySelectorAll<HTMLElement>('#project-view [data-issue-key]')];
+    const index = rows.findIndex((row) => row.dataset.issueKey === parsed?.key);
+    const next = index < 0 ? undefined : rows[index + offset];
+    if (next?.dataset.issueKey) {
+      next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      openIssue(next.dataset.issueKey);
+    } else {
+      notice =
+        index < 0
+          ? 'This issue isn’t visible in the list.'
+          : offset < 0
+            ? 'First issue on this page.'
+            : 'Last issue on this page.';
+    }
+  }
   const writable = $derived(session.me.permissions.includes('issue.write'));
   // The shell keys this instance on project and issue. Keep completions in
   // the originating namespace even after navigating to another project.
@@ -152,6 +189,33 @@
       button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
   }
+  function listShortcut(event: KeyboardEvent) {
+    if (
+      !session.verified ||
+      !valid ||
+      !page.url.pathname.endsWith('/issues') ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.repeat ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      event.shiftKey ||
+      !(event.target instanceof HTMLElement) ||
+      event.target.isContentEditable ||
+      event.target.closest(
+        'input,textarea,select,[role="combobox"],[role="textbox"],[data-rich-editor]'
+      ) ||
+      document.querySelector(
+        '[role="menu"],[role="listbox"],[aria-expanded="true"][aria-haspopup="dialog"]'
+      )
+    )
+      return;
+    const key = event.key.toLowerCase();
+    if (key !== 'j' && key !== 'k') return;
+    event.preventDefault();
+    stepIssue(key === 'j' ? 1 : -1);
+  }
   function keyboard(event: KeyboardEvent) {
     if (
       !session.verified ||
@@ -176,21 +240,65 @@
 <svelte:window onkeydown={keyboard} />
 
 {#snippet content()}
-  <header class="header-row">
+  <header class="header-row relative">
     {#if issue?.parent}
       <button
         type="button"
         title={issue.parent.title}
-        class="flex items-center rounded-md gap-1 px-1 py-1 hover:bg-hover text-muted-foreground"
+        aria-label={issue.parent.key}
+        class="flex items-center rounded-md gap-[7px] px-1.5 py-1 hover:bg-hover text-muted-foreground"
         onclick={() => openIssue(issue!.parent!.key)}
       >
-        <IssueType type={issue.parent.type} /><span class="truncate">{issue.parent.key}</span>
+        <IssueType type={issue.parent.type} /><span class="truncate max-[560px]:hidden">
+          {issue.parent.key}
+        </span>
       </button>
       <span class="text-muted-foreground">/</span>
     {/if}
-    {#if issue}<IssueType type={issue.type} />{/if}
-    <span class="grow font-medium truncate">{parsed?.key ?? 'Issue'}</span>
+    {#if issue}
+      <button
+        type="button"
+        class="flex items-center gap-[7px] px-1.5 py-1 font-medium rounded-md hover:bg-hover"
+        title="Copy link"
+        aria-label={'Copy link to ' + issue.key}
+        onclick={copyLink}
+      >
+        <IssueType type={issue.type} /><span class="truncate">{issue.key}</span>
+      </button>
+      {#if notice}<p
+          role="status"
+          class="absolute z-10 top-full left-3 rounded-md bg-popover px-2 py-1 shadow-popup"
+        >
+          {notice}
+        </p>{/if}
+    {:else}
+      <span class="truncate font-medium">{parsed?.key ?? 'Issue'}</span>
+    {/if}
+    <span class="grow"></span>
+    {#if issue && !fallback}
+      <Watchers {projectId} issueId={issue.id} {refresh} />
+    {/if}
     {#if !direct && valid}
+      {#if page.url.pathname.endsWith('/issues')}
+        <Button
+          size="icon"
+          variant="ghost"
+          aria-label="Previous issue"
+          title="Previous issue"
+          onclick={() => stepIssue(-1)}
+        >
+          <ChevronUp />
+        </Button>
+        <Button
+          size="icon"
+          variant="ghost"
+          aria-label="Next issue"
+          title="Next issue"
+          onclick={() => stepIssue(1)}
+        >
+          <ChevronDown />
+        </Button>
+      {/if}
       <Button
         size="icon"
         variant="ghost"
@@ -227,6 +335,7 @@
     {@attach focusWhenScrollable}
     role="region"
     aria-label="Issue details"
+    bind:clientHeight={viewportHeight}
     class="relative overflow-auto focus-visible:outline-offset-[-2px] wrap-anywhere flex-1"
   >
     {#if !valid || (failed && !stale)}
@@ -243,13 +352,14 @@
       <div class="details">
         <div class="heading">
           <Title {issue} {direct} {projectId} writable={writable && !fallback} {refresh} {saved} />
-          {#if issue.flagged}
-            <div class="mb-3 flex items-center gap-2 p-2 rounded-lg bg-muted">
-              <Flag />Flagged. This needs attention.
-            </div>
-          {/if}
         </div>
-        <div class="properties">
+        <div
+          class={['properties', { pinned: propertiesHeight + 24 < viewportHeight }]}
+          bind:clientHeight={propertiesHeight}
+        >
+          {#if issue.flagged}
+            <div class="flag"><Flag />Flagged. This needs attention.</div>
+          {/if}
           <EditFields
             {issue}
             {board}
@@ -258,20 +368,25 @@
             {pending}
             {refresh}
             {saved}
-          />
+            bind:expanded
+          >
+            {#snippet time()}
+              {#if !fallback}
+                <div class="time-row">
+                  <span><Timer />Time</span>
+                  <div bind:this={timeCell}></div>
+                </div>
+              {/if}
+            {/snippet}
+          </EditFields>
           {#if move && card && types.includes(issue.type)}
-            {#key issue.positionVersion}
-              <MoveIssue {board} {issue} {group} {pending} {move} {dismiss} />
-            {/key}
+            <div hidden={!expanded && !fallback}>
+              {#key issue.positionVersion}
+                <MoveIssue {board} {issue} {group} {pending} {move} {dismiss} />
+              {/key}
+            </div>
           {/if}
           {#if moveAlert}<div class="mt-3">{@render moveAlert()}</div>{/if}
-          {#if !fallback}
-            <Watchers {projectId} issueId={issue.id} {refresh} />
-          {/if}
-          <div class="pt-3 text-xs text-muted-foreground">
-            <p>Created {dated(issue.createdAt)}</p>
-            <p>Updated {dated(issue.updatedAt)}</p>
-          </div>
         </div>
         <div class="discussion">
           {#if fallback}
@@ -288,12 +403,20 @@
               createIssue={writable ? createIssue : undefined}
             />
             <Links options={directory} issueId={issue.id} {refresh} {openIssue} />
-            <Activity options={directory} issueId={issue.id} issueKey={issue.key} {refresh} />
+            <Activity
+              {footer}
+              {timeCell}
+              options={directory}
+              issueId={issue.id}
+              issueKey={issue.key}
+              {refresh}
+            />
           {/if}
         </div>
       </div>
     {/if}
   </div>
+  <div class="footer" bind:this={footer}></div>
 {/snippet}
 {#if direct}
   <article aria-label="Issue" class="flex flex-col flex-1 min-h-0">
@@ -310,6 +433,7 @@
       <Dialog.Overlay class="fixed inset-0 z-40" />
       <Dialog.Content
         onCloseAutoFocus={restoreCard}
+        onkeydown={listShortcut}
         class="panel"
         onEscapeKeydown={(e) => {
           if (e.isComposing) e.preventDefault();
@@ -343,6 +467,12 @@
       border-radius: 0;
     }
   }
+  .header-row:has(> :global(.watch-error)) {
+    flex-wrap: wrap;
+    height: auto;
+    row-gap: 4px;
+    padding-block: 8px;
+  }
   article {
     container: issue / inline-size;
   }
@@ -350,20 +480,55 @@
     padding: 18px 20px 24px;
   }
   .discussion {
-    margin-top: 20px;
+    margin-top: 22px;
+  }
+  .time-row {
+    display: grid;
+    grid-template-columns: min(112px, 34%) minmax(0, 1fr);
+    align-items: center;
+    min-height: 32px;
+  }
+  .time-row > span {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    color: var(--muted-foreground);
+  }
+  .time-row :global(svg) {
+    width: 14px;
+    height: 14px;
+  }
+  .flag {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 11px;
+    margin-bottom: 8px;
+    border-radius: 8px;
+    background: color-mix(in oklab, var(--amber) 13%, var(--card));
+  }
+  .flag :global(svg) {
+    color: var(--amber);
+  }
+  .footer {
+    flex: none;
+    max-height: min(50dvh, 410px);
+    overflow: auto;
+    overscroll-behavior: contain;
   }
   @container issue (min-width:780px) {
     .details {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(330px, 30%);
+      grid-template-columns: minmax(0, 1fr) 330px;
       grid-template-rows: auto 1fr;
-      column-gap: clamp(24px, 4cqw, 48px);
+      column-gap: 48px;
       padding: 30px 36px 40px;
-      max-width: 1300px;
-      margin: auto;
+    }
+    .heading {
+      --issue-title: 24px;
     }
     .heading :global(h1) {
-      font-size: 24px;
+      margin-bottom: 10px;
     }
     .properties {
       grid-column: 2;
@@ -375,12 +540,17 @@
     }
     .discussion {
       grid-column: 1;
-      margin-top: 0;
+      margin-top: 10px;
+    }
+    .properties.pinned {
+      position: sticky;
+      top: 12px;
     }
   }
-  @media (max-width: 400px) {
+  @media (max-width: 380px) {
     .header-row {
-      gap: 4px;
+      gap: 2px;
+      padding-inline: 6px;
     }
     .details {
       padding-inline: 14px;

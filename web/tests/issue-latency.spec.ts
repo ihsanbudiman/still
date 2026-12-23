@@ -32,7 +32,8 @@ test('Back before a delete response retains Undo for the originating project', a
   const path = '/p/' + p.key + '/board';
   await page.goto(path);
   await card(page, issue.key).click();
-  await button(page, 'Delete issue').click();
+  await button(page, 'More actions').click();
+  await page.getByRole('menuitem', { name: 'Delete issue', exact: true }).click();
   await button(page, 'Confirm delete').click();
   await delayed.captured;
   try {

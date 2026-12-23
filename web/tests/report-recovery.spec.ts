@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { button, card } from './board-fixtures';
+import { button, card, combo } from './board-fixtures';
 import { reportSample } from './reports-fixtures';
 
 for (const view of ['burndown', 'timeline'] as const) {
@@ -52,7 +52,8 @@ for (const view of ['burndown', 'timeline'] as const) {
       await page.route(path, (r) =>
         r.fulfill({ status: 503, json: { code: 'temporary', message: 'Refresh unavailable.' } })
       );
-      await button(panel, 'Delete issue').click();
+      await button(panel, 'More actions').click();
+      await page.getByRole('menuitem', { name: 'Delete issue', exact: true }).click();
       await button(page, 'Confirm delete').click();
       await expect(panel).toHaveCount(0);
       await expect(page.getByText(/Refresh unavailable/).first()).toBeVisible();
@@ -116,9 +117,9 @@ test('A denied sprint suppresses other units and date windows until access retur
       }
     });
   });
-  await button(page, 'Issues').click();
+  await combo(page, 'Estimate by').selectOption('issues');
   await expect(page.getByRole('alert')).toContainText('Sprint hidden.');
-  await button(page, 'Story points').click();
+  await combo(page, 'Estimate by').selectOption('points');
   await expect(page.getByRole('alert')).toContainText('Could not reload points.');
   await expect(card(page, issue.key)).toHaveCount(0);
   await expect(page.getByRole('slider')).toHaveCount(0);

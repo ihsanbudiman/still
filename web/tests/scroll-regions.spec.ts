@@ -102,6 +102,7 @@ test('linked issue labels scroll inside the narrow Docs outline', async ({ page 
     });
   }
   await page.goto('/docs/' + doc.id);
+  await page.getByRole('button', { name: 'Page details', exact: true }).click();
   const row = page.getByRole('link', { name: /Check link/ }).last();
   await revealLabel(page, row, row.getByText('Open', { exact: true }));
 });

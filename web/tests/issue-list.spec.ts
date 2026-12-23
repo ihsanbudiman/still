@@ -79,6 +79,14 @@ test('All issues loads by root, keeps matching ancestors and scrolls back to the
   const search = page.getByLabel('Filter by text or name', { exact: true });
   await search.fill('template');
   await expect.poll(() => keys(page)).toEqual([epic.key, story.key, child.key]);
+  for (const width of [1024, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const issue of [epic, story, child]) {
+      const title = key(page, issue.key).getByText(issue.title, { exact: true });
+      await expect(title).toBeVisible();
+      expect((await title.boundingBox())!.width).toBeGreaterThan(70);
+    }
+  }
   await expect(page.getByRole('checkbox', { name: 'Select ' + epic.key, exact: true })).toHaveCount(
     0
   );

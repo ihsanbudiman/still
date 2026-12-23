@@ -1,5 +1,8 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
+  import { Portal } from 'bits-ui';
+  import BoardDialog from '../board/BoardDialog.svelte';
+  import Avatar from '$lib/components/Avatar.svelte';
   import { createQuery } from '@tanstack/svelte-query';
   import { Clock, Pencil, Trash2 } from '@lucide/svelte';
   import {
@@ -24,13 +27,19 @@
   let {
     projectId,
     issueId,
+    issueKey,
     refresh,
+    timeCell,
+    showTime,
     compact
   }: {
     projectId: string;
     issueId: string;
+    issueKey: string;
     refresh: () => Promise<void>;
     compact: boolean;
+    timeCell?: HTMLElement;
+    showTime: () => void;
   } = $props();
 
   type Form =
@@ -105,15 +114,31 @@
       (!!current && !editable(current))
   );
 
+  let dialog = $state(false);
+  let fromProperty = false;
   let confirmation = $state<HTMLParagraphElement>();
   let heading = $state<HTMLHeadingElement>();
-  async function returnFocus() {
+  let readError = $state<HTMLDivElement>();
+  async function openTime() {
+    if (data && writable) {
+      await start(form ?? { kind: 'log', ...timeFields() }, true);
+      return;
+    }
+    showTime();
     await tick();
-    if (document.activeElement === document.body) heading?.focus();
+    (heading ?? readError)?.focus();
+    heading?.scrollIntoView({ block: 'nearest' });
   }
-  async function start(value: Form) {
-    if (form) return;
-    draft.value = value;
+  async function returnFocus() {
+    dialog = false;
+    await tick();
+    const property = timeCell?.querySelector('button');
+    (fromProperty ? property : (heading ?? property))?.focus({ preventScroll: true });
+  }
+  async function start(value: Form, property = false) {
+    if (!form) draft.value = value;
+    fromProperty = property;
+    dialog = true;
     await tick();
     (first ?? confirmation)?.focus();
   }
@@ -131,8 +156,38 @@
   }
 </script>
 
+{#if timeCell}
+  <Portal to={timeCell}>
+    <button
+      type="button"
+      onclick={openTime}
+      disabled={!data && !logs.isError}
+      title={writable ? 'Log time' : 'View time entries'}
+      class="flex items-center gap-2 min-h-[26px] px-1.5 -ml-1.5 w-full rounded-md hover:bg-hover-strong"
+    >
+      <span class="sr-only">View time entries · </span>
+      {#if data && (data.totalMinutes || estimate)}
+        <span class="tabular-nums">
+          {duration(data.totalMinutes)}{estimate ? ' of ' + duration(estimate) : ''}
+        </span>
+        {#if estimate}
+          <progress
+            class="flex-1 max-w-[120px] h-[5px] rounded-full accent-(--blue)"
+            max={estimate}
+            value={Math.min(estimate, data.totalMinutes)}
+            aria-label="Time logged against estimate"
+          ></progress>
+        {/if}
+      {:else}
+        <span class="text-muted-foreground">{writable && data ? 'Log time' : 'View time'}</span>
+      {/if}
+    </button>
+  </Portal>
+{/if}
 {#if logs.isError}
-  <ReadError error={logs.error} retry={() => logs.refetch()} />
+  <div bind:this={readError} tabindex="-1">
+    <ReadError error={logs.error} retry={() => logs.refetch()} />
+  </div>
 {:else if logs.isPending && !compact}
   <p role="status">Loading time…</p>
 {/if}
@@ -159,15 +214,44 @@
         <Button size="sm" variant="outline" onclick={() => start({ kind: 'log', ...timeFields() })}>
           <Clock />Log time
         </Button>
+      {:else if writable && form}
+        <Button size="sm" variant="outline" onclick={() => form && start(form)}>
+          Resume {form.kind === 'estimate' ? 'estimate' : 'time entry'}
+        </Button>
       {/if}
     </div>
-    {#if writable && form}
-      <form
-        class="rounded-lg border my-2 p-3 space-y-2"
-        onsubmit={(event) => {
-          event.preventDefault();
-          void submit();
+    {#if writable && form && dialog}
+      <BoardDialog
+        width={460}
+        title={form.kind === 'delete'
+          ? 'Delete time entry'
+          : form.kind === 'estimate'
+            ? 'Edit estimate'
+            : form.id
+              ? 'Edit time'
+              : 'Log time'}
+        description={issueKey +
+          ' · ' +
+          duration(data.totalMinutes) +
+          ' logged' +
+          (estimate ? ' of ' + duration(estimate) : '')}
+        locked={draft.pending}
+        disabled={blocked}
+        destructive={form.kind === 'delete'}
+        label={form.kind === 'delete'
+          ? 'Confirm delete'
+          : form.kind === 'estimate'
+            ? 'Save estimate'
+            : 'Save time'}
+        close={() => {
+          draft.reset();
+          void returnFocus();
         }}
+        dismiss={() => {
+          if (form?.kind === 'delete') draft.reset();
+          void returnFocus();
+        }}
+        {submit}
       >
         {#if form.kind === 'delete'}
           <p tabindex="-1" bind:this={confirmation}>
@@ -182,12 +266,11 @@
             </p>{/if}
         {:else}
           <div class="flex flex-wrap gap-2">
-            <label class="min-w-0 flex-1 basis-32">
+            <label class="field flex-1 basis-32">
               {form.kind === 'log' ? 'Duration' : 'Estimate'}
               <input
                 type="text"
                 bind:this={first}
-                class="mt-1 w-full rounded-md border p-2"
                 placeholder="2h 30m"
                 value={form.duration}
                 disabled={draft.pending}
@@ -198,11 +281,10 @@
               />
             </label>
             {#if form.kind === 'log'}
-              <label class="min-w-0 flex-1 basis-36">
+              <label class="field flex-1 basis-36">
                 Date
                 <input
                   type="date"
-                  class="mt-1 w-full rounded-md border p-2"
                   value={form.workedOn}
                   required
                   disabled={draft.pending}
@@ -219,10 +301,9 @@
             {form.kind === 'estimate' ? 'Leave blank to clear.' : ''}
           </p>
           {#if form.kind === 'log'}
-            <label class="block">
+            <label class="field">
               Note
               <textarea
-                class="mt-1 w-full rounded-md border p-2"
                 rows="2"
                 value={form.note}
                 disabled={draft.pending}
@@ -259,34 +340,13 @@
         {#if missing}
           <p role="alert">This entry is no longer on this page. Check other pages or cancel.</p>
         {/if}
-        <div class="flex justify-end gap-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={draft.pending}
-            onclick={() => {
-              draft.reset();
-              void returnFocus();
-            }}
-          >
-            Cancel
-          </Button>
-          <Button type="submit" size="sm" disabled={blocked}>
-            {draft.pending
-              ? 'Saving…'
-              : form.kind === 'delete'
-                ? 'Confirm delete'
-                : form.kind === 'estimate'
-                  ? 'Save estimate'
-                  : 'Save time'}
-          </Button>
-        </div>
-      </form>
+      </BoardDialog>
     {/if}
     <div class="divide-y">
       {#each data.items as entry (entry.id)}
         <div class="py-2">
           <div class="flex items-center flex-wrap gap-2">
+            <Avatar person={entry.author} />
             <span class="font-medium">{entry.author.name}</span>
             <time datetime={entry.workedOn} class="text-muted-foreground">
               {dayLabel(entry.workedOn)}

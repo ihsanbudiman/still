@@ -3,7 +3,6 @@
   import type { Issue, IssueOptions, IssueRef } from '$lib/api/client';
   import { Button } from '$lib/components/ui/button';
   import Avatar from '$lib/components/Avatar.svelte';
-  import IssueType from '../board/IssueType.svelte';
   import StatusMark from '../board/StatusMark.svelte';
   let {
     issue,
@@ -19,7 +18,7 @@
 </script>
 
 {#if issue.type !== 'subtask'}
-  <div class="mt-5 mb-2 flex gap-2 items-center">
+  <div class="mt-[22px] mb-2 flex gap-2 items-center">
     <h3 class="font-semibold">{issue.type === 'epic' ? 'Issues' : 'Sub-tasks'}</h3>
     {#if issue.childCount}
       <span class="text-muted-foreground text-xs">{issue.childDone}/{issue.childCount} done</span>
@@ -33,12 +32,13 @@
     {#if createIssue}
       <Button
         class="ml-auto"
-        size="sm"
+        size="icon-sm"
         variant="ghost"
+        title="Add child issue"
         aria-label="Add child issue"
         onclick={() => createIssue?.(issue)}
       >
-        <Plus />Add
+        <Plus />
       </Button>
     {/if}
   </div>
@@ -48,16 +48,15 @@
         {const column = $derived(options.columns.find((x) => x.id === child.columnId))}
         <button
           type="button"
-          class="flex w-full items-center gap-2 px-2.5 py-2 hover:bg-hover focus-visible:-outline-offset-2"
+          class="flex w-full min-h-9 items-center gap-[9px] px-[11px] py-1.5 hover:bg-hover focus-visible:-outline-offset-2"
           onclick={() => openIssue(child.key)}
         >
-          <IssueType type={child.type} />
+          {#if column}<StatusMark {column} /><span class="sr-only">{column.name}</span>{/if}
           <span class="text-muted-foreground shrink-0">{child.key}</span>
           <span class="grow truncate" title={child.title}>{child.title}</span>
-          {#if column}<StatusMark {column} /><span class="sr-only">{column.name}</span>{/if}
           <Avatar person={child.assignee} />
         </button>
       {/each}
     </div>
-  {:else}<p class="text-muted-foreground">No child issues yet.</p>{/if}
+  {:else}<p class="text-muted-foreground">Break this into smaller steps.</p>{/if}
 {/if}

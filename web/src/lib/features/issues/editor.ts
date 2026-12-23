@@ -25,6 +25,7 @@ export type DocumentProps = {
   submit?: () => void;
   source?: EditorSource;
   pageMode?: boolean;
+  composer?: boolean;
   highlights?: Highlight[];
   activeHighlight?: string;
   selection?: (value: Passage | undefined) => void;

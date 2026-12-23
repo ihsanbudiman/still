@@ -19,12 +19,13 @@
     projectKey: string;
   } = $props();
   const baseline = $derived(baselineDate(report));
+  const showYears = $derived(report.sprint.startDate?.slice(0, 4) !== report.asOf.slice(0, 4));
 </script>
 
 <section>
   <header>
     <h3>Sprint changes</h3>
-    <span class="text-muted-foreground text-xs">
+    <span class={older || report.nextBefore ? 'text-muted-foreground text-xs' : 'sr-only'}>
       {report.eventCount}
       {report.eventCount === 1 ? 'change' : 'changes'} · {report.unit === 'points'
         ? 'Story points'
@@ -66,7 +67,9 @@
         {/snippet}
         <tr>
           <td>
-            <time datetime={event.date} title={event.occurredAt}>{dayLabel(event.date)}</time>
+            <time datetime={event.date} title={event.occurredAt}>
+              {dayLabel(event.date, showYears)}
+            </time>
           </td>
           <td>
             {#if available}
@@ -90,20 +93,22 @@
                 {event.beforePoints ?? 'Unestimated'} → {event.afterPoints ?? 'Unestimated'}
               </small>{/if}
           </td>
-          <td><span class="caption">Scope </span>{signed(event.scopeDelta)}</td>
-          <td class={{ increase: event.remainingDelta > 0, decrease: event.remainingDelta < 0 }}>
-            <span class="caption">Change </span>{signed(event.remainingDelta)}
+          <td class={{ zero: !event.scopeDelta }}>
+            <span class="caption">Scope{' '}</span>{signed(event.scopeDelta)}
           </td>
-          <td><span class="caption">Remaining </span>{event.remaining}</td>
+          <td class={{ increase: event.remainingDelta > 0, decrease: event.remainingDelta < 0 }}>
+            <span class="caption">Change{' '}</span>{signed(event.remainingDelta)}
+          </td>
+          <td>{event.remaining}<span class="caption">{' '}left</span></td>
         </tr>
       {:else}
         {#if older}<tr><td colspan="6">No earlier changes.</td></tr>{/if}
       {/each}
       {#if !report.nextBefore}
         <tr>
-          <td>{baseline ? dayLabel(baseline) : '—'}</td><td></td><td>Sprint started</td>
-          <td><span class="caption">Scope </span>{report.totals.startingScope}</td><td>—</td>
-          <td><span class="caption">Remaining </span>{report.totals.initialRemaining}</td>
+          <td>{baseline ? dayLabel(baseline, showYears) : '—'}</td><td></td><td>Sprint started</td>
+          <td><span class="caption">Scope{' '}</span>{report.totals.startingScope}</td><td>—</td>
+          <td>{report.totals.initialRemaining}<span class="caption">{' '}left</span></td>
         </tr>
       {/if}
     </tbody>
@@ -116,7 +121,6 @@
     border-radius: 11px;
     box-shadow: var(--raised);
     overflow: hidden;
-    container-type: inline-size;
   }
   header {
     display: flex;
@@ -135,8 +139,8 @@
   }
   th,
   td {
-    padding: 8px 14px;
-    border-top: 1px solid var(--border);
+    padding: 9px 16px;
+    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
     white-space: nowrap;
   }
   th {
@@ -173,12 +177,16 @@
     align-items: center;
     gap: 8px;
     max-width: 100%;
-    min-height: 26px;
+    text-align: start;
     border-radius: 4px;
   }
   .key,
   .unavailable span:last-child {
     flex: none;
+    max-width: 55%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
   .title {
     white-space: nowrap;
@@ -198,8 +206,32 @@
   .caption {
     display: none;
   }
-  @container (max-width:795px) {
-    thead {
+  @container (max-width:760px) {
+    th,
+    td {
+      padding-inline: 10px;
+    }
+    .key {
+      max-width: calc(100% - 24px);
+    }
+    .title {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .unavailable {
+      flex-wrap: wrap;
+    }
+    .unavailable span:last-child {
+      max-width: 100%;
+    }
+  }
+  @container (max-width:560px) {
+    thead,
+    .zero,
+    td:nth-child(5) .caption {
       position: absolute;
       width: 1px;
       height: 1px;
@@ -211,12 +243,12 @@
       display: block;
     }
     tbody tr {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px 12px;
-      padding: 12px 14px;
-      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto auto;
       align-items: center;
+      gap: 4px 10px;
+      padding: 10px 12px;
+      border-top: 1px solid var(--border);
     }
     td {
       padding: 0;
@@ -224,44 +256,37 @@
       white-space: normal;
       overflow-wrap: anywhere;
     }
-    td:first-child {
-      margin-left: auto;
-      order: 2;
-    }
     td:nth-child(2) {
-      max-width: 100%;
-      order: 0;
-    }
-    td:nth-child(2):empty {
-      display: none;
+      grid-area: 2 / 1 / 3 / 4;
+      max-width: none;
     }
     td:nth-child(3) {
-      order: 1;
-    }
-    td:nth-child(n + 4) {
-      order: 3;
-      flex: 1 1 auto;
-      font-size: 12px;
+      grid-area: 1/2;
     }
     td:nth-child(4) {
-      text-align: left;
-      flex-basis: 100%;
+      grid-area: 1/3;
+      font-size: 12px;
+      color: var(--muted-foreground);
     }
     td:nth-child(5) {
-      text-align: left;
+      grid-area: 1/4;
     }
-    small {
-      display: inline;
+    td:nth-child(6) {
+      grid-area: 2/4;
+      color: var(--muted-foreground);
+      font-size: 12px;
     }
     .caption {
       display: inline;
     }
-    .unavailable {
-      flex-wrap: wrap;
+    .key {
+      max-width: 50%;
     }
     .title {
-      white-space: normal;
-      text-align: start;
+      position: static;
+      width: auto;
+      height: auto;
+      clip-path: none;
     }
   }
 </style>

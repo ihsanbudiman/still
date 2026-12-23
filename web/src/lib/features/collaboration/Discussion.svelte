@@ -1,5 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { Portal } from 'bits-ui';
+  import Avatar from '$lib/components/Avatar.svelte';
   import { page } from '$app/state';
   import { createQuery } from '@tanstack/svelte-query';
   import { ArrowDown, ArrowUp } from '@lucide/svelte';
@@ -19,11 +21,17 @@
     refresh,
     issueKey,
     activeComment,
+    footer,
+    onPosting,
+    count = $bindable(0),
     selectComment,
     onThreads,
     direction = $bindable('desc')
   }: DiscussionProps & {
     activeComment?: string;
+    footer?: HTMLElement;
+    onPosting?: () => void;
+    count?: number;
     onThreads?: (items: IssueComment[]) => void;
     direction?: 'asc' | 'desc';
   } = $props();
@@ -89,28 +97,34 @@
       go(Math.max(1, data.pageCount));
   });
   $effect(() => {
+    count = data?.total ?? 0;
     const items = data?.items;
     untrack(() => onThreads?.(items ?? []));
   });
 </script>
 
+{#snippet composer()}
+  {#key target.kind + target.id}
+    <RichDraft
+      {options}
+      {target}
+      {refresh}
+      posting={() => {
+        if (!onPosting) return;
+        direction = 'desc';
+        go(1);
+        onPosting();
+      }}
+      posted={(comment) => {
+        if (onPosting || (comment.docId ?? comment.issueId) !== target.id) return;
+        direction = 'desc';
+        go(1);
+      }}
+    />
+  {/key}
+{/snippet}
+
 <div class="min-w-0 wrap-anywhere">
-  {#if !denied && session.me.permissions.includes('comment.write')}
-    <div class="my-3">
-      {#key target.kind + target.id}
-        <RichDraft
-          {options}
-          {target}
-          {refresh}
-          posted={(comment) => {
-            if ((comment.docId ?? comment.issueId) !== target.id) return;
-            direction = 'desc';
-            go(1);
-          }}
-        />
-      {/key}
-    </div>
-  {/if}
   {#if unavailable}
     <div role="alert" tabindex="-1" {@attach reveal}>
       This comment is unavailable.
@@ -123,7 +137,7 @@
     <p role="status">Loading comments…</p>
   {:else if data && !unavailable}
     <div class="flex items-center flex-wrap justify-between gap-1">
-      <h4 class="font-medium text-muted-foreground">Comments ({data.total})</h4>
+      <h4 class={doc ? 'font-medium text-muted-foreground' : 'sr-only'}>Comments ({data.total})</h4>
       {#if doc}
         <Button
           variant="ghost"
@@ -152,4 +166,31 @@
     {/each}
     <Pager name="comments" page={data.page} total={data.pageCount} {go} />
   {/if}
+  {#if !denied && session.me.permissions.includes('comment.write')}
+    {#snippet input()}
+      <div class="mt-[7px] flex"><Avatar person={session.me.user} /></div>
+      <div class="grow">{@render composer()}</div>
+    {/snippet}
+    {#if doc}
+      <div class="flex items-start gap-2.5 mt-4">{@render input()}</div>
+    {:else if footer}
+      <Portal to={footer}><div class="composer">{@render input()}</div></Portal>
+    {/if}
+  {/if}
 </div>
+
+<style>
+  .composer {
+    display: flex;
+    gap: 9px;
+    align-items: flex-start;
+    padding: 10px 12px;
+    border-top: 1px solid var(--border);
+  }
+  @container issue (min-width:780px) {
+    .composer {
+      padding: 12px 36px;
+      padding-inline-end: 414px;
+    }
+  }
+</style>

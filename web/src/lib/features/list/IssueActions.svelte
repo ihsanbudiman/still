@@ -181,7 +181,7 @@
         type="search"
         aria-label="Search sprints"
         bind:value={search}
-        class="w-full rounded-md px-2 h-8 bg-muted mb-1"
+        class="control h-8 mb-1"
         placeholder="Search sprints"
       />
       {#each [null, ...options.sprints.filter((s) => s.state !== 'completed')].filter( (s) => (s?.name ?? 'Backlog')
@@ -205,7 +205,7 @@
         type="search"
         aria-label="Search people"
         bind:value={search}
-        class="w-full rounded-md px-2 h-8 bg-muted mb-1"
+        class="control h-8 mb-1"
         placeholder="Search people"
       />
       {#each [null, ...options.people].filter((p) => (p?.name ?? 'Unassigned')

@@ -1,11 +1,12 @@
-import { ChartGantt, ChartLine, LayoutList, List, SquareKanban } from '@lucide/svelte';
+import { ChartGantt, LayoutList, List, SquareKanban } from '@lucide/svelte';
+import BurndownIcon from '$lib/components/BurndownIcon.svelte';
 
 export const views = [
   { id: 'board', name: 'Board', icon: SquareKanban },
   { id: 'backlog', name: 'Backlog', icon: LayoutList },
   { id: 'issues', name: 'All issues', icon: List },
   { id: 'timeline', name: 'Timeline', icon: ChartGantt },
-  { id: 'burndown', name: 'Burndown', icon: ChartLine }
+  { id: 'burndown', name: 'Burndown', icon: BurndownIcon }
 ] as const;
 export type View = (typeof views)[number]['id'] | 'docs' | 'inbox';
 export const viewPath = (key: string, view: View) =>
@@ -36,8 +37,8 @@ export function returnPath(value: string | null) {
     path === '/' ||
     path === '/inbox' ||
     path === '/account' ||
-    /^\/admin\/(general|people|roles|projects|security|audit|operations)$/.test(path) ||
-    /^\/p\/[a-z][a-z0-9]{1,9}\/settings\/(general|access|data)$/i.test(path) ||
+    /^\/admin\/(general|people|roles|projects|fields|security|audit|operations)$/.test(path) ||
+    /^\/p\/[a-z][a-z0-9]{1,9}\/settings\/(general|board|access|data)$/i.test(path) ||
     (path.startsWith('/docs/') && validBoardId(path.slice(6))) ||
     /^\/p\/[a-z][a-z0-9]{1,9}(?:\/(?:board|backlog|issues|timeline|burndown|docs))?$/i.test(path) ||
     /^\/issue\/[a-z][a-z0-9]{1,9}-[1-9]\d*$/i.test(path)

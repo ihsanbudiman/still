@@ -5,6 +5,8 @@
 
   let {
     title,
+    description,
+    width = 440,
     close,
     dismiss = close,
     children,
@@ -15,6 +17,8 @@
     destructive = false
   }: {
     title: string;
+    description?: string;
+    width?: number;
     close: () => void;
     dismiss?: () => void;
     children: Snippet;
@@ -42,7 +46,8 @@
 >
   <Dialog.Content
     bind:ref={content}
-    class="max-w-[min(430px,100%_-_24px)] overflow-y-auto"
+    class="max-w-[min(var(--dialog-width),100%_-_32px)]"
+    style={'--dialog-width:' + width + 'px'}
     showCloseButton={!locked}
     escapeKeydownBehavior={locked ? 'ignore' : 'close'}
     interactOutsideBehavior={locked ? 'ignore' : 'close'}
@@ -51,18 +56,31 @@
     }}
     onCloseAutoFocus={(e) => e.preventDefault()}
   >
-    <Dialog.Title class="pt-4 pl-5 pr-12 wrap-anywhere">{title}</Dialog.Title>
+    <header class="shrink-0 pt-5 pb-3.5 pl-[22px] pr-12 wrap-anywhere">
+      <Dialog.Title class="font-semibold leading-[1.45] tracking-[-.01em]">{title}</Dialog.Title>
+      {#if description}
+        <Dialog.Description class="mt-[3px] text-[13px] leading-[1.45]">
+          {description}
+        </Dialog.Description>
+      {/if}
+    </header>
     {#if submit}
       <form
+        class="flex min-h-0 flex-col"
         onsubmit={(e) => {
           e.preventDefault();
           if (!locked && !disabled) submit?.();
         }}
       >
-        <fieldset disabled={locked} class="grid min-w-0 grid-cols-1 gap-3 px-5 py-4 wrap-anywhere">
-          {@render children()}
-        </fieldset>
-        <footer class="dialog-footer flex-wrap">
+        <div class="min-h-0 overflow-y-auto scroll-py-2 overscroll-contain">
+          <fieldset
+            disabled={locked}
+            class="grid grid-cols-1 gap-3.5 px-[22px] pt-1 pb-5 wrap-anywhere"
+          >
+            {@render children()}
+          </fieldset>
+        </div>
+        <footer class="dialog-footer shrink-0 flex-wrap">
           <Button variant="outline" disabled={locked} onclick={close}>Cancel</Button>
           <Button
             type="submit"
@@ -76,7 +94,7 @@
         </footer>
       </form>
     {:else}
-      <div class="px-5 pb-4">{@render children()}</div>
+      <div class="min-h-0 overflow-y-auto px-[22px] pt-1 pb-5">{@render children()}</div>
     {/if}
   </Dialog.Content>
 </Dialog.Root>

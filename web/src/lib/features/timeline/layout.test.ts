@@ -4,11 +4,13 @@ import { dayLabel, iso, localDay, ordinal, validDate } from './calendar';
 import {
   dates,
   extent,
+  filterRows,
   overdue,
   pageSize,
   position,
   rowPage,
   rows,
+  sprintBand,
   viewport,
   workspaceDay
 } from './layout';
@@ -61,6 +63,18 @@ describe('Timeline hierarchy', () => {
       '5'
     ]);
   });
+  it('keeps the matching hierarchy without recomputing inferred dates from a filtered subset', () => {
+    const all = rows(data);
+    const list = filterRows(
+      all,
+      { q: 'PR-4', type: 'bug', status: 'todo', assignee: 'none' },
+      'me'
+    );
+    expect(list.map((r) => r.id)).toEqual(['sprint:a', '2', '4']);
+    expect(list[1]).toMatchObject({ start: '2026-12-14', end: '2026-12-20', inferred: true });
+    expect(filterRows(all, { assignee: 'me' }, 'me')).toEqual([]);
+    expect(filterRows(all, { status: 'other' }, 'me')).toEqual([]);
+  });
   it('keeps a parent visible at page breaks and bounds DOM work', () => {
     const issues = [
       issue('parent', { type: 'epic' }),
@@ -96,6 +110,33 @@ describe('Timeline calendar', () => {
       const window = viewport(extent([], today, day));
       expect(window.weeks).toContain(start);
     }
+  });
+  it('shows twelve weeks from two weeks before this week even with old archives', () => {
+    const range = extent([{ id: 'archive', start: '2020-01-01', end: '2020-02-28' }], today);
+    const view = viewport(range);
+    expect(iso(view.start)).toBe('2026-12-07');
+    expect(iso(view.end)).toBe('2027-02-28');
+    expect(view.months.map((m) => m.label)).toEqual(['December 2026', 'January 2027', 'February']);
+    expect(view.previous).toBeDefined();
+    expect(view.next).toBeUndefined();
+  });
+  it('combines adjacent sprints, separates overlaps and omits out-of-window bars', () => {
+    const list = rows({
+      ...data,
+      sprints: [
+        { ...data.sprints[0], id: '1', startDate: '2026-12-18' },
+        { ...data.sprints[0], id: '2' },
+        { ...data.sprints[0], id: '3', startDate: '2026-12-24', endDate: '2026-12-31' },
+        { ...data.sprints[0], id: '4', startDate: '2020-01-01', endDate: '2020-01-31' }
+      ]
+    }).filter((row) => row.sprint);
+    const band = sprintBand(list, viewport(extent(list, today)));
+    expect(band.bars.map((b) => [b.row.id, b.lane])).toEqual([
+      ['sprint:1', 0],
+      ['sprint:2', 1],
+      ['sprint:3', 0]
+    ]);
+    expect(band.lanes).toBe(2);
   });
   it('bounds a sparse view, jumps to either end and preserves navigation targets', () => {
     const extremes = [

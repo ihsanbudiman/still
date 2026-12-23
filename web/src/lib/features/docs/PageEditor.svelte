@@ -120,7 +120,10 @@
 {#if value}
   <div class="space-y-3" bind:this={panel}>
     <input
-      class="w-full rounded-md border border-input bg-card px-3 py-2 text-xl font-semibold tracking-tight"
+      class={[
+        'inline-title w-full font-semibold tracking-[-0.028em] leading-[1.15]',
+        detail ? 'text-[34px] @max-[560px]:text-[27px]' : 'text-2xl py-1'
+      ]}
       aria-label="Page title"
       placeholder="Page title"
       value={value.title}

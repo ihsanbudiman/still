@@ -61,6 +61,7 @@
     type Target
   } from './rows';
   import ListToolbar from './ListToolbar.svelte';
+  import ListTools from './ListTools.svelte';
   import IssueTable from './IssueTable.svelte';
   import IssueActions from './IssueActions.svelte';
 
@@ -68,6 +69,7 @@
     options,
     directoryStale,
     openIssue,
+    openShortcuts,
     createIssue,
     refresh,
     deleted
@@ -75,6 +77,7 @@
     options: IssueOptions;
     directoryStale: boolean;
     openIssue: (key: string) => void;
+    openShortcuts?: () => void;
     createIssue?: (parent?: IssueRef) => void;
     refresh: () => Promise<void>;
     deleted: (result: BatchResult, keys: string[]) => void;
@@ -394,9 +397,6 @@
 <ListToolbar
   {options}
   userId={session.me.user.id}
-  exportIds={session.me.permissions.includes('csv.export')
-    ? active.map((issue) => issue.id)
-    : undefined}
   {params}
   {update}
   {hidden}
@@ -584,9 +584,9 @@
     </Button>
   </div>
 {/if}
-{#if data}
-  <footer>
-    <div role="status" class="flex gap-3 tabular-nums">
+<footer>
+  {#if data}
+    <div role="status" class="flex gap-3.5 tabular-nums">
       <span>{data.total} {data.total === 1 ? 'issue' : 'issues'}</span>
       <span>{data.points} {data.points === 1 ? 'point' : 'points'}</span>
       <span>{data.done} done</span>
@@ -614,8 +614,17 @@
         </Button>
       </nav>
     {/if}
-  </footer>
-{/if}
+  {/if}
+  <ListTools
+    {options}
+    userId={session.me.user.id}
+    {params}
+    {openShortcuts}
+    exportIds={session.me.permissions.includes('csv.export')
+      ? active.map((issue) => issue.id)
+      : undefined}
+  />
+</footer>
 {#if target && data && !panelKey}
   {#key target}
     <IssueActions
@@ -648,7 +657,7 @@
     gap: 4px;
     min-height: 34px;
     border-top: 1px solid var(--border);
-    padding: 3px 12px;
+    padding: 3px 14px;
     font-size: 12px;
     color: var(--muted-foreground);
     white-space: nowrap;

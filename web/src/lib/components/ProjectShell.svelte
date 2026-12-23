@@ -7,10 +7,11 @@
   import { Button } from './ui/button';
   import Sidebar from './Sidebar.svelte';
   import ProjectHeader from './ProjectHeader.svelte';
-  import ProjectTabs from './ProjectTabs.svelte';
+  import ProjectToolbar from './ProjectToolbar.svelte';
   import CommandPalette from './CommandPalette.svelte';
   import Shortcuts from './Shortcuts.svelte';
   import Inbox from '$lib/features/inbox/Inbox.svelte';
+  import NewPage from '$lib/features/docs/NewPage.svelte';
   import Docs from '$lib/features/docs/Docs.svelte';
   import Burndown from '$lib/features/burndown/Burndown.svelte';
   import Timeline from '$lib/features/timeline/Timeline.svelte';
@@ -118,6 +119,7 @@
   });
   let input = $state<HTMLInputElement>();
   let overlay = $state<'search' | 'create' | 'shortcuts'>();
+  let newPageOpen = $state(false);
   let initial = $state<Column>();
   let parent = $state.raw<IssueRef>();
   let createdKey = $state<string>();
@@ -140,7 +142,9 @@
       filters.status === 'open' &&
       filters.sprint === 'all' &&
       !filters.q &&
-      !filters.type
+      !filters.type &&
+      !filters.priority &&
+      !filters.label
   );
   const issueKey = $derived(
     directIssue ?? page.state.issuePanelKey ?? page.url.searchParams.get('issue')
@@ -325,6 +329,7 @@
     if (active && !document.querySelector('[data-issue-key="' + CSS.escape(issue.key) + '"]'))
       createdKey = issue.key;
   }
+
   function keyboard(event: KeyboardEvent) {
     if (
       !session.verified ||
@@ -418,6 +423,7 @@
     {projects}
     {projectKey}
     {newProject}
+    newPage={session.me.permissions.includes('doc.write') ? () => (newPageOpen = true) : undefined}
     {count}
     search={() => {
       drawer = false;
@@ -465,6 +471,21 @@
   {/if}
 {/snippet}
 
+{#snippet viewHeader(title: string, actions?: Snippet)}
+  <ProjectHeader
+    project={board.project}
+    {title}
+    {actions}
+    context={view === 'docs' || view === 'inbox' ? view : 'project'}
+    {expanded}
+    toggle={() => {
+      if (mobile.current) drawer = !drawer;
+      else collapsed = !collapsed;
+    }}
+    create={canWrite ? () => create() : undefined}
+  />
+{/snippet}
+
 <div class="shell">
   {#if !mobile.current && !collapsed}
     {@render sidebar()}
@@ -480,36 +501,28 @@
     </Dialog.Root>
   {/if}
 
-  <main class={{ collapsed }}>
+  <main class={{ collapsed, docked: view === 'issues' && !!issueKey && !directIssue }}>
     {#if directIssue}
       {@render details()}
     {:else}
-      <ProjectHeader
-        project={board.project}
-        title={view === 'board' ? board.name : current.name}
-        {expanded}
-        toggle={() => {
-          if (mobile.current) drawer = !drawer;
-          else collapsed = !collapsed;
-        }}
-        create={canWrite ? () => create() : undefined}
-      />
-      {#if projectTab}
-        <div class="toolbar">
-          <ProjectTabs {view} {projectKey} />
-          {#if view === 'board'}
-            <BoardFilters
-              {group}
-              {setGroup}
-              people={board.people}
-              {userId}
-              {filters}
-              {update}
-              bind:showAssignee
-              bind:input
-            />
-          {/if}
-        </div>
+      {#if view !== 'docs'}
+        {@render viewHeader(view === 'board' ? board.name : current.name)}
+      {/if}
+      {#if view === 'board'}
+        <ProjectToolbar {view} {projectKey}>
+          <BoardFilters
+            {group}
+            {setGroup}
+            people={board.people}
+            columns={board.columns}
+            labels={options.labels}
+            {userId}
+            {filters}
+            {update}
+            bind:showAssignee
+            bind:input
+          />
+        </ProjectToolbar>
       {/if}
       {#if !issueKey}
         {@render refreshWarning?.()}
@@ -547,6 +560,8 @@
           {/if}
           <Board
             board={display}
+            {planningStale}
+            panelKey={issueKey}
             {options}
             {group}
             {canManage}
@@ -574,6 +589,7 @@
           />
         {:else if view === 'issues'}
           <IssueList
+            openShortcuts={() => (overlay = 'shortcuts')}
             {options}
             directoryStale={!!refreshWarning}
             {openIssue}
@@ -586,7 +602,7 @@
         {:else if view === 'timeline'}
           <Timeline {options} open={openReportIssue} {refresh} />
         {:else if view === 'docs'}
-          <Docs {options} {refresh} />
+          <Docs {options} {refresh} header={viewHeader} />
         {:else if view === 'inbox'}
           <Inbox />
         {/if}
@@ -606,7 +622,7 @@
       close={() => (overlay = undefined)}
       {openIssue}
       issues={display.cards}
-      {projectKey}
+      project={board.project}
       {canWrite}
       create={() => create()}
       shortcuts={() => (overlay = 'shortcuts')}
@@ -625,6 +641,9 @@
   {/if}
 </Dialog.Root>
 {#if !directIssue}{@render details()}{/if}
+{#if newPageOpen && session.me.permissions.includes('doc.write')}
+  <NewPage {options} {refresh} launcher bind:open={newPageOpen} />
+{/if}
 
 <style>
   .shell {
@@ -645,16 +664,6 @@
   main.collapsed {
     margin-left: 8px;
   }
-  .toolbar {
-    display: flex;
-    align-items: center;
-    flex: none;
-    position: relative;
-    gap: 8px;
-    padding: 8px 12px;
-    min-height: 46px;
-    border-bottom: 1px solid var(--border);
-  }
   @media (max-width: 860px) {
     main,
     main.collapsed {
@@ -662,14 +671,9 @@
       border-radius: 0;
     }
   }
-  @container (min-width:761px) and (max-width:880px) {
-    .toolbar {
-      gap: 6px;
-    }
-  }
-  @container (max-width:560px) {
-    .toolbar {
-      flex-wrap: wrap;
+  @media (min-width: 1280px) {
+    main.docked {
+      margin-right: 484px;
     }
   }
 </style>

@@ -44,11 +44,7 @@
           {:else}
             <span class="w-[30px] shrink-0"></span>
           {/if}
-          <a
-            href={pagePath(item.id)}
-            aria-label={item.title}
-            class="flex flex-1 items-center gap-2 rounded-md py-2"
-          >
+          <a href={pagePath(item.id)} class="flex flex-1 items-center gap-2 rounded-md py-2">
             {#if tree.children.has(item.id)}<BookOpen
                 class="text-accent-foreground"
               />{:else}<FileText class="text-muted-foreground" />{/if}
@@ -79,9 +75,7 @@
       <NewPage {options} {refresh} />
     {/if}
   </header>
-  <label
-    class="flex items-center gap-2 rounded-lg bg-card px-3 shadow-control focus-within:outline-2 focus-within:outline-ring"
-  >
+  <label class="control-group flex items-center gap-2 rounded-lg bg-card px-3">
     <Search class="text-muted-foreground" />
     <input
       class="h-9 flex-1 outline-none"

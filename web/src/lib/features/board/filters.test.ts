@@ -140,6 +140,19 @@ describe('board filters', () => {
     expect(filterIssues(board, parseFilters(params), me.id)).toEqual([item]);
     expect(filterIssues(board, mine, other.id)).toEqual([second]);
   });
+  it('intersects a column, priority and label without changing the open preset', () => {
+    const tag = { id: me.id, name: 'Receipts', color: '#555555' };
+    const tagged = { ...item, columnId: other.id, labels: [tag] };
+    const data = { ...board, cards: [tagged, second, { ...third, labels: [tag] }] };
+    const params = new URLSearchParams({ status: other.id, priority: 'medium', label: tag.id });
+    const filters = parseFilters(params);
+    expect(parseFilters(new URLSearchParams(filterQuery(filters)))).toEqual(filters);
+    expect(filterIssues(data, filters, me.id)).toEqual([tagged]);
+    expect(filterIssues(data, { ...filters, priority: 'high' }, me.id)).toEqual([]);
+    expect(filterIssues(data, { label: 'none' }, me.id)).toEqual([second]);
+    expect(filterIssues(data, { label: tag.id, status: 'open' }, me.id)).toEqual([tagged]);
+    expect(filterQuery(parseFilters(new URLSearchParams('priority=urgent&label=bad')))).toBe('');
+  });
   it('combines search and filters and ignores unknown options', () => {
     const filters = parseFilters(
       new URLSearchParams('assignee=constructor&status=closed&type=task&q=MeMbEr')

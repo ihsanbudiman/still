@@ -1,11 +1,15 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
-  import { CircleDot, Plus, TriangleAlert, User, X } from '@lucide/svelte';
+  import { ChevronDown, Plus, TriangleAlert, X } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import Avatar from '$lib/components/Avatar.svelte';
   import type { BatchResult, Board, Column, Issue, IssueOptions, IssueRef } from '$lib/api/client';
   import { focusWhenScrollable } from '$lib/scrollable';
   import BoardSelector from './BoardSelector.svelte';
+  import BoardFilterChips from './BoardFilterChips.svelte';
+  import SprintDates from '../sprints/SprintDates.svelte';
+  import BoardCompletion from '../sprints/BoardCompletion.svelte';
+  import { sprintLabel } from '$lib/sprint-name';
   import CardActions from './CardActions.svelte';
   import ColumnMenu from './ColumnMenu.svelte';
   import IssueCard from './IssueCard.svelte';
@@ -15,6 +19,7 @@
   import {
     effectiveSprint,
     filterQuery,
+    hasIssueFilters,
     scopeIdentity,
     type BoardGroup,
     type Filters
@@ -28,6 +33,8 @@
 
   let {
     board,
+    planningStale,
+    panelKey,
     options,
     group,
     canManage,
@@ -45,6 +52,8 @@
     pending
   }: {
     board: Board;
+    planningStale: boolean;
+    panelKey?: string | null;
     options: IssueOptions;
     group: BoardGroup;
     canManage: boolean;
@@ -63,6 +72,16 @@
   } = $props();
 
   const sprint = $derived(effectiveSprint(board, options, filters));
+  const selectedSprint = $derived(options.sprints.find((item) => item.id === sprint));
+  const sprintName = $derived(
+    sprint === 'all'
+      ? 'All work'
+      : sprint === 'none'
+        ? 'Backlog'
+        : selectedSprint
+          ? sprintLabel(selectedSprint.name)
+          : 'Unavailable sprint'
+  );
   const sprintOptions = $derived([
     { id: 'none', name: 'Backlog' },
     ...options.sprints.map((item) => ({
@@ -73,9 +92,7 @@
   const visibleFilters = $derived({ ...filters, sprint });
   const display = $derived(boardDisplay(board, visibleFilters, userId, group));
   const grouped = $derived(group !== 'none');
-  const noMatches = $derived(
-    !display.count && (filters.q || filters.assignee || filters.status || filters.type)
-  );
+  const noMatches = $derived(!display.count && hasIssueFilters(filters));
   const distribution = $derived(
     display.columns
       .map(
@@ -84,14 +101,6 @@
       )
       .join(', ')
   );
-  const assigneeName = $derived(
-    filters.assignee === 'me'
-      ? 'Me'
-      : filters.assignee === 'none'
-        ? 'Unassigned'
-        : (board.people.find((p) => p.id === filters.assignee)?.name ?? 'Unknown')
-  );
-
   // Render complete rows and independently expand each cell in 50-card slices.
   // A filter/board change starts a fresh window, never an incomplete search.
   const view = $derived(
@@ -219,30 +228,7 @@
   </div>
 {/snippet}
 
-{#if filters.assignee || filters.status || filters.type}
-  <div
-    class="flex shrink-0 items-center gap-1.5 border-b px-3 py-2 overflow-x-auto whitespace-nowrap"
-  >
-    {#if filters.status}
-      <button class="chip" onclick={() => update({ ...filters, status: undefined })}>
-        <span class="sr-only">Remove filter</span><CircleDot /><span>Status</span>Open<X />
-      </button>
-    {/if}
-    {#if filters.type}
-      <button class="chip" onclick={() => update({ ...filters, type: undefined })}>
-        <span class="sr-only">Remove filter</span><span>Type</span>{label(filters.type)}<X />
-      </button>
-    {/if}
-    {#if filters.assignee}
-      <button class="chip" onclick={() => update({ ...filters, assignee: undefined })}>
-        <span class="sr-only">Remove filter</span><User /><span>Assignee</span>{assigneeName}<X />
-      </button>
-    {/if}
-    <Button size="sm" variant="ghost" onclick={() => update({ sprint: filters.sprint })}>
-      Clear
-    </Button>
-  </div>
-{/if}
+<BoardFilterChips {board} labels={options.labels} {filters} {update} />
 
 {#if reorder.error}
   <div role="alert" class="flex flex-wrap items-center gap-2 border-b px-3 py-2">
@@ -270,18 +256,28 @@
 >
   <div class="summary">
     <BoardSelector {board} {options} {canManage} {selectBoard} {refresh} />
-    <div class="flex items-center gap-1 max-w-full min-w-[112px]">
-      <PlacementSelect
-        compact
-        label="Sprint"
-        value={sprint}
-        empty="All work"
-        emptyId="all"
-        options={sprintOptions}
-        disabled={false}
-        unavailable="Unavailable sprint"
-        choose={(value) => update({ ...filters, sprint: value })}
-      />
+    <div class="flex items-center gap-1 max-w-full">
+      <div class={['min-w-0', { picker: sprintOptions.length <= chunk }]} title={sprintName}>
+        {#if sprintOptions.length <= chunk}
+          <span
+            aria-hidden="true"
+            class="flex items-center gap-1.5 h-[30px] rounded-[7px] px-[11px] font-medium text-secondary-foreground"
+          >
+            <span class="truncate">{sprintName}</span><ChevronDown />
+          </span>
+        {/if}
+        <PlacementSelect
+          compact
+          label="Sprint"
+          value={sprint}
+          empty="All work"
+          emptyId="all"
+          options={sprintOptions}
+          disabled={false}
+          unavailable="Unavailable sprint"
+          choose={(value) => update({ ...filters, sprint: value })}
+        />
+      </div>
       {#if filters.sprint}
         <Button
           variant="ghost"
@@ -294,7 +290,7 @@
         </Button>
       {/if}
     </div>
-    <span class="text-muted-foreground tabular-nums">{display.count - display.done} open</span>
+    {#if selectedSprint}<SprintDates sprint={selectedSprint} countdown />{/if}
     {#if display.count}
       <span class="distribution" title={distribution} role="img" aria-label={distribution}>
         {#each display.columns.toReversed() as entry (entry.column.id)}
@@ -309,11 +305,29 @@
         {/each}
       </span>
       <span class="text-muted-foreground tabular-nums" aria-live="polite">
-        <span class="whitespace-nowrap">{display.done} of {display.count} done</span> ·
-        <span class="whitespace-nowrap">{display.donePoints} of {display.points} points done</span>
+        {#if !selectedSprint || !display.points}
+          <span class="whitespace-nowrap">{display.done} of {display.count} done</span>
+        {/if}
+        {#if display.points}
+          {#if !selectedSprint}
+            ·
+          {/if}
+          <span class="whitespace-nowrap">
+            {display.donePoints} of {display.points} points done
+          </span>
+        {/if}
       </span>
     {/if}
     {#if reorder.pending}<span role="status">Reordering columns…</span>{/if}
+    {#if board.kind === 'sprint'}
+      <BoardCompletion
+        {board}
+        {options}
+        sprint={selectedSprint}
+        {refresh}
+        stale={planningStale || pending || reorder.pending}
+      />
+    {/if}
   </div>
 
   <div class={['columns', { grouped }]} style:--count={board.columns.length}>
@@ -358,7 +372,7 @@
             {#each cards.slice(0, limit) as issue (issue.id)}
               <div
                 class={[
-                  'grid grid-cols-1 relative',
+                  'card grid grid-cols-1 relative',
                   { anchor: before === issue.id, dragging: dragged?.issue.id === issue.id }
                 ]}
               >
@@ -376,6 +390,7 @@
                 >
                   <IssueCard
                     {issue}
+                    active={issue.key === panelKey?.toUpperCase()}
                     {showAssignee}
                     showEpic={group !== 'epic'}
                     completed={column.category === 'done'}
@@ -454,25 +469,34 @@
     height: 2px;
     border-radius: 2px;
   }
-  .chip {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    height: 26px;
-    gap: 6px;
-    padding: 0 8px;
-    box-shadow: inset 0 0 0 1px var(--input);
-    border-radius: 6px;
+  @media (hover: hover) and (pointer: fine) {
+    .card:not(:hover, :focus-within)
+      :global([data-issue-key] + button:not([aria-expanded='true'], [data-board-editing])) {
+      opacity: 0;
+    }
   }
-  .chip:hover {
-    background: var(--hover);
+  .picker {
+    position: relative;
+    max-width: 245px;
   }
-  .chip span {
-    color: var(--muted-foreground);
+  .picker :global(.compact) {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
   }
-  .chip :global(svg) {
-    width: 13px;
-    height: 13px;
+  .picker :global(select) {
+    cursor: pointer;
+  }
+  @media (forced-colors: active) {
+    .picker:focus-within > span {
+      outline: 2px solid Highlight;
+    }
+  }
+  .picker:hover > span {
+    background: var(--hover-strong);
+  }
+  .picker:focus-within > span {
+    box-shadow: var(--focus-field);
   }
   .board {
     position: relative;
@@ -493,7 +517,7 @@
   .distribution {
     display: flex;
     height: 6px;
-    width: min(170px, 25%);
+    width: min(170px, 100%);
     gap: 2px;
     overflow: hidden;
   }
@@ -559,7 +583,13 @@
   }
   .add {
     justify-content: center;
-    margin-top: 6px;
+    margin-top: 4px;
+    width: 30px;
+    height: 34px;
+    background: var(--cell);
+  }
+  .add:empty {
+    background: none;
   }
   .grouped .add {
     margin-top: 0;
@@ -578,9 +608,6 @@
     font-weight: 500;
   }
   @container (max-width:560px) {
-    section {
-      min-height: 300px;
-    }
     .columns {
       grid-template-columns: repeat(var(--count), 264px) 34px;
     }

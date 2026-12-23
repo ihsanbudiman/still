@@ -87,7 +87,7 @@ for (const stage of ['mounted', 'loading', 'initial'] as const) {
       expect(reads).toBe(stage === 'initial' ? 1 : 2);
       const announcement = page.locator('#svelte-announcer');
       await expect(announcement).not.toContainText(a.project.name);
-      await page.getByRole('link', { name: 'Workspace settings' }).click();
+      await page.getByRole('link', { name: 'Admin' }).click();
       await expect(announcement).toHaveText('Workspace settings · Still');
     }
   );

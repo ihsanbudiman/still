@@ -68,13 +68,16 @@ test('panel deletion retry survives a focus refresh returning 404 and restores w
   const lost = await loseResponse(page, '/issues/' + issue.id, 'DELETE');
   await page.goto('/p/' + p.key + '/board');
   await card(page, issue.key).click();
-  await button(page, 'Delete issue').click();
+  await button(page, 'More actions').click();
+  await page.getByRole('menuitem', { name: 'Delete issue', exact: true }).click();
   await button(page, 'Confirm delete').click();
   await lost.committed;
   lost.release();
   const panel = page.getByRole('dialog');
   await expect(button(panel, 'Retry deletion')).toBeVisible();
-  await expect(button(panel, 'Delete issue')).toBeDisabled();
+  await button(panel, 'More actions').click();
+  await expect(page.getByRole('menuitem', { name: 'Delete issue', exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape');
   const read = page.waitForResponse((r) => r.url().endsWith(p.route + '/issues/' + issue.number));
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   expect((await read).status()).toBe(404);
@@ -85,7 +88,9 @@ test('panel deletion retry survives a focus refresh returning 404 and restores w
   await expect(button(panel, 'Dismiss')).toBeVisible();
   await lost.retryAndUndo(issue.key, 1);
   await card(page, issue.key).click();
-  await expect(button(panel, 'Delete issue')).toBeEnabled();
+  await button(panel, 'More actions').click();
+  await expect(page.getByRole('menuitem', { name: 'Delete issue', exact: true })).toBeEnabled();
+  await page.keyboard.press('Escape');
   await expect(button(page, 'Confirm delete')).toHaveCount(0);
 });
 

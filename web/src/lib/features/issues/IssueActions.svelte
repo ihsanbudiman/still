@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
-  import { Copy, Trash2 } from '@lucide/svelte';
+  import { Copy, Ellipsis, Trash2 } from '@lucide/svelte';
+  import ActionMenu from '../board/ActionMenu.svelte';
   import { duplicateIssue, type BatchResult, type Issue } from '$lib/api/client';
   import { useDeleteIssues } from '$lib/state/delete-issues';
   import { useSession } from '$lib/state/session';
-  import { Button } from '$lib/components/ui/button';
+  import { Button, buttonVariants } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
   import { failure } from '$lib/state/requests';
   import { useWrite } from './write';
@@ -56,26 +57,23 @@
   }
 </script>
 
-<Button
-  size="icon"
-  variant="ghost"
-  disabled={pending}
-  aria-label="Duplicate"
-  title="Duplicate"
-  onclick={() => (draft.value = 'duplicate')}
+<ActionMenu
+  label="More actions"
+  class={buttonVariants({ variant: 'ghost', size: 'icon' })}
+  items={[
+    { name: 'Duplicate', icon: Copy, disabled: pending, run: () => (draft.value = 'duplicate') },
+    {
+      name: 'Delete issue',
+      icon: Trash2,
+      disabled: pending || reserved,
+      destructive: true,
+      divider: true,
+      run: () => (deleting = true)
+    }
+  ]}
 >
-  <Copy />
-</Button>
-<Button
-  size="icon"
-  variant="ghost"
-  disabled={pending || reserved}
-  aria-label="Delete issue"
-  title="Delete issue"
-  onclick={() => (deleting = true)}
->
-  <Trash2 />
-</Button>
+  <Ellipsis />
+</ActionMenu>
 <Dialog.Root
   open={deleting || !!draft.value}
   onOpenChange={(value) => {

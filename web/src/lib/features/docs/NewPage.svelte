@@ -1,7 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { onDestroy, untrack } from 'svelte';
-  import { FilePlus, Plus } from '@lucide/svelte';
+  import { BadgeCheck, File, ListChecks, Plus, RotateCcw, Users } from '@lucide/svelte';
   import type { DocSummary, IssueOptions } from '$lib/api/client';
   import { buttonVariants } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -10,13 +10,27 @@
   import { templates } from './templates';
   import { pagePath } from './pages';
 
+  const icons: Record<string, typeof File> = {
+    'Meeting notes': Users,
+    Decision: BadgeCheck,
+    'Product requirements': ListChecks,
+    Retrospective: RotateCcw
+  };
+
   let {
     options,
     refresh,
-    parent
-  }: { options: IssueOptions; refresh: () => Promise<void>; parent?: DocSummary } = $props();
+    parent,
+    open = $bindable(false),
+    launcher = false
+  }: {
+    options: IssueOptions;
+    refresh: () => Promise<void>;
+    parent?: DocSummary;
+    open?: boolean;
+    launcher?: boolean;
+  } = $props();
   const write = untrack(() => usePageWrite(options.project.id, 'new', parent?.id ?? 'root'));
-  let open = $state(false);
   let active = true;
   onDestroy(() => {
     active = false;
@@ -29,18 +43,39 @@
 </script>
 
 <Dialog.Root bind:open>
-  <Dialog.Trigger class={buttonVariants({ variant: parent ? 'ghost' : 'default' })}>
-    <Plus />{parent ? 'Add child page' : 'New page'}
-    {#if write.draft.value}<span aria-hidden="true" title="Draft available">•</span>{/if}
-  </Dialog.Trigger>
-  <Dialog.Content class="max-w-[min(780px,100%_-_24px)] p-4 wrap-anywhere">
-    <Dialog.Header class="pr-7">
-      <Dialog.Title>{parent ? 'Add child page' : 'New page'}</Dialog.Title>
-      <Dialog.Description class="truncate">
-        {parent ? 'Under ' + parent.title : 'At the top of ' + options.project.name}
+  {#if !launcher}
+    <Dialog.Trigger
+      class={parent
+        ? 'inline-flex items-center gap-2 rounded-md py-1 hover:text-foreground pointer-coarse:min-h-9'
+        : buttonVariants()}
+    >
+      <Plus />{parent ? 'Add child page' : 'New page'}
+      {#if write.draft.value}<span aria-hidden="true" title="Draft available">•</span>{/if}
+    </Dialog.Trigger>
+  {/if}
+  <Dialog.Content
+    class={[
+      'wrap-anywhere',
+      write.draft.value ? 'max-w-[min(780px,100%_-_24px)]' : 'max-w-[min(640px,100%_-_24px)]'
+    ]}
+  >
+    <Dialog.Header class="gap-1 pt-5 pl-[22px] pr-12">
+      <Dialog.Title class="font-semibold leading-6">
+        {parent ? 'Add child page' : 'New page'}
+      </Dialog.Title>
+      <Dialog.Description class="truncate text-[13px] leading-[1.45]">
+        {#if parent}
+          Under {parent.title}
+        {:else if write.draft.value}
+          At the top of {options.project.name}
+        {:else}
+          Start blank, or from a template.<span class="sr-only">
+            At the top of {options.project.name}
+          </span>
+        {/if}
       </Dialog.Description>
     </Dialog.Header>
-    <div class="mt-4 min-h-0 overflow-y-auto p-1">
+    <div class="min-h-0 overflow-y-auto px-[22px] py-5">
       {#if write.draft.value}
         <PageEditor
           {write}
@@ -51,12 +86,11 @@
           close={() => (open = false)}
         />
       {:else}
-        <h2 class="mb-2 text-sm font-medium">Choose a template</h2>
-        <div class="grid gap-2 sm:grid-cols-2">
+        <div class="grid grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] gap-2.5">
           {#each templates as template}
+            {const Icon = $derived(icons[template.name] ?? File)}
             <button
-              class="flex items-center gap-3 rounded-lg border p-3 hover:bg-hover"
-              aria-label={template.name}
+              class="flex items-center gap-[13px] rounded-[10px] px-3.5 py-[13px] shadow-raised hover:shadow-control"
               onclick={() => {
                 write.draft.value = {
                   title: template.name === 'Blank page' ? '' : template.name,
@@ -65,10 +99,12 @@
                 };
               }}
             >
-              <FilePlus class="text-accent-foreground" />
+              <span class="grid size-9 shrink-0 place-items-center rounded-[9px] shadow-raised">
+                <Icon class="size-[17px]" />
+              </span>
               <span>
                 <strong class="block font-medium">{template.name}</strong><span
-                  class="text-xs text-muted-foreground"
+                  class="text-muted-foreground"
                 >
                   {template.hint}
                 </span>
@@ -78,5 +114,10 @@
         </div>
       {/if}
     </div>
+    {#if !write.draft.value}
+      <footer class="dialog-footer">
+        <Dialog.Close class={buttonVariants({ variant: 'outline' })}>Cancel</Dialog.Close>
+      </footer>
+    {/if}
   </Dialog.Content>
 </Dialog.Root>

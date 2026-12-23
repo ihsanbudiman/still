@@ -61,7 +61,8 @@ test('the start date locks across a scheduled transition without stranding a dra
   const effective = Date.parse(active.baselineAt!);
   await page.clock.install({ time: new Date(effective - 60000) });
   await page.goto('/p/' + p.key + '/backlog');
-  await button(group(page, sp), 'Edit sprint').click();
+  await button(group(page, sp), 'Sprint actions').click();
+  await page.getByRole('menuitem', { name: 'Edit sprint', exact: true }).click();
   const form = dialog(page);
   const start = form.getByLabel('Start date', { exact: true });
   const goal = form.getByLabel('Goal', { exact: true });
@@ -251,7 +252,8 @@ test('rename conflicts show the stored name beside a literal lookalike draft', a
   const p = await newProject(page.request);
   const sp = await createSprint(page.request, p, 'First');
   await page.goto('/p/' + p.key + '/backlog');
-  await button(group(page, sp), 'Edit sprint').click();
+  await button(group(page, sp), 'Sprint actions').click();
+  await page.getByRole('menuitem', { name: 'Edit sprint', exact: true }).click();
   const panel = dialog(page);
   const input = panel.getByLabel('Name', { exact: true });
   const draft = 'Sprint “Backlog”';

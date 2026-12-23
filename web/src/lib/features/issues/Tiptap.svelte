@@ -13,6 +13,11 @@
   import { onMount, tick, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import {
+    Baseline,
+    ChevronDown,
+    Plus,
+    Smile,
+    Pilcrow,
     Bold,
     Italic,
     Underline,
@@ -38,6 +43,7 @@
   import { passage, highlightsFor, nextThread } from './projection';
   import { editorClipboard } from './editor-clipboard';
   import { canInsertTable, contentGuard, contentProblem } from './editor-rules';
+  import EditorMenu from './EditorMenu.svelte';
   import type { DocumentProps } from './editor';
 
   let {
@@ -50,6 +56,7 @@
     submit,
     source,
     pageMode = false,
+    composer = false,
     highlights = [],
     activeHighlight,
     selection,
@@ -408,6 +415,65 @@
     ],
     ['horizontalRule', 'Divider', Minus, (e: Editor) => e.chain().focus().setHorizontalRule().run()]
   ] as const;
+  const blockStyle = $derived(
+    active.includes('h1')
+      ? 'Heading 1'
+      : active.includes('h2')
+        ? 'Heading 2'
+        : active.includes('h3')
+          ? 'Heading 3'
+          : active.includes('codeBlock')
+            ? 'Code block'
+            : active.includes('blockquote')
+              ? 'Quote'
+              : 'Text'
+  );
+  const unavailable = $derived(disabled || !editor || uploading);
+  function menuActions(keys: string[]) {
+    return actions
+      .filter(([key]) => keys.includes(key))
+      .map(([key, name, icon, command]) => ({
+        name,
+        icon,
+        active: key === 'horizontalRule' ? undefined : active.includes(key),
+        run: () => {
+          if (editor && !unavailable) command(editor);
+        }
+      }));
+  }
+  const styles = $derived([
+    {
+      name: 'Text',
+      icon: Pilcrow,
+      active: blockStyle === 'Text',
+      run: () => editor?.chain().focus().setParagraph().run()
+    },
+    ...(pageMode
+      ? [
+          {
+            name: 'Heading 1',
+            icon: Heading1,
+            active: active.includes('h1'),
+            run: () => editor?.chain().focus().toggleHeading({ level: 1 }).run()
+          }
+        ]
+      : []),
+    ...menuActions(['h2', 'h3', 'blockquote', 'codeBlock'])
+  ]);
+  const formats = $derived(menuActions(['underline', 'strike', 'code']));
+  const insertions = $derived([
+    ...menuActions(['blockquote', 'codeBlock', 'horizontalRule']),
+    ...(pageMode && source
+      ? [{ name: 'Insert issue', icon: SquareCheck, run: () => insertTrigger('#') }]
+      : [])
+  ]);
+  const emoji = ['👍', '👎', '❤️', '🎉', '😄', '🙏', '✅', '🚀', '👀', '🔥', '⭐', '🤔'].map(
+    (name) => ({
+      name,
+      run: () => editor?.chain().focus().insertContent(name).run()
+    })
+  );
+
   function applyLink() {
     if (disabled || !editor || !link || !safeLink(link)) return;
     const chain = editor.chain().focus().extendMarkRange('link');
@@ -529,7 +595,8 @@
           if (editor.isDestroyed || !update) return;
           inTable = editor.isActive('table');
           allowTable = canInsertTable(editor.state.selection);
-          if (transaction.docChanged || transaction.selectionSet) suggestAt(editor);
+          if (transaction.docChanged || (transaction.selectionSet && editor.isFocused))
+            suggestAt(editor);
           active = actions
             .filter(([name]) =>
               name === 'h2' || name === 'h3'
@@ -537,6 +604,8 @@
                 : editor.isActive(name)
             )
             .map(([name]) => name);
+          if (pageMode && editor.isActive('heading', { level: 1 })) active = [...active, 'h1'];
+          if (pageMode && editor.isActive('taskList')) active = [...active, 'taskList'];
         });
       },
       onUpdate: ({ editor }) => {
@@ -616,93 +685,95 @@
   }
 </script>
 
+{#snippet tool(action: (typeof actions)[number])}
+  {const [key, name, Icon, run] = $derived(action)}
+  <Button
+    size="icon-sm"
+    variant="ghost"
+    class="w-[25px] aria-pressed:bg-accent aria-pressed:text-accent-foreground"
+    aria-label={name}
+    title={name}
+    disabled={unavailable}
+    aria-pressed={active.includes(key)}
+    onmousedown={(event) => event.preventDefault()}
+    onclick={() => editor && run(editor)}
+  >
+    <Icon />
+  </Button>
+{/snippet}
+
 {#if update}
-  <div class="rounded-lg border border-input focus-within:border-ring">
-    <div role="group" aria-label="Text formatting" class="flex flex-wrap gap-px border-b p-1">
-      {#each actions as [key, name, Icon, run]}
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          class="aria-pressed:bg-accent aria-pressed:text-accent-foreground"
-          aria-label={name}
-          title={name}
-          disabled={disabled || !editor}
-          aria-pressed={active.includes(key)}
-          onmousedown={(event) => event.preventDefault()}
-          onclick={() => editor && run(editor)}
-        >
-          <Icon />
-        </Button>
+  <div
+    data-rich-editor
+    class={['editor', { composer, 'page-editor': pageMode }]}
+    onfocusout={() => {
+      // WebKit may not supply relatedTarget when tabbing from contenteditable to a choice.
+      if (!suggest) return;
+      requestAnimationFrame(() => {
+        const next = document.activeElement;
+        if (!list?.contains(next) && !root?.contains(next)) suggest = undefined;
+      });
+    }}
+  >
+    <div role="group" aria-label="Text formatting" class="formatting">
+      <EditorMenu
+        label={blockStyle === 'Text' ? 'Text style' : 'Text style · ' + blockStyle}
+        text
+        items={styles}
+        disabled={unavailable}
+      >
+        {blockStyle}<ChevronDown class="size-3" />
+      </EditorMenu>
+      <span class="separator"></span>
+      {#each actions as action}
+        {#if ['bold', 'italic'].includes(action[0])}{@render tool(action)}{/if}
+      {/each}
+      <EditorMenu label="More formatting" items={formats} disabled={unavailable}>
+        <Baseline />
+      </EditorMenu>
+      <span class="separator"></span>
+      {#each actions as action}
+        {#if ['bulletList', 'orderedList'].includes(action[0])}{@render tool(action)}{/if}
       {/each}
       {#if pageMode}
         <Button
           size="icon-sm"
           variant="ghost"
-          aria-label="Heading 1"
-          title="Heading 1"
-          disabled={disabled || !editor}
-          onmousedown={(e) => e.preventDefault()}
-          onclick={() => editor?.chain().focus().toggleHeading({ level: 1 }).run()}
-        >
-          <Heading1 />
-        </Button>
-        <Button
-          size="icon-sm"
-          variant="ghost"
           aria-label="Checklist"
           title="Checklist"
-          disabled={disabled || !editor}
+          disabled={unavailable}
+          aria-pressed={active.includes('taskList')}
           onmousedown={(e) => e.preventDefault()}
           onclick={() => editor?.chain().focus().toggleTaskList().run()}
         >
           <ListChecks />
         </Button>
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          aria-label="Insert table"
-          title="Insert table"
-          disabled={disabled || !editor || !allowTable}
-          onmousedown={(e) => e.preventDefault()}
-          onclick={() =>
-            editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
-        >
-          <Table2 />
-        </Button>
-        {#if source}
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label="Insert issue"
-            title="Insert issue"
-            disabled={disabled || !editor}
-            onmousedown={(e) => e.preventDefault()}
-            onclick={() => insertTrigger('#')}
-          >
-            <SquareCheck />
-          </Button>
-        {/if}
       {/if}
+      <span class="separator"></span>
+      {#each actions as action}
+        {#if action[0] === 'link'}{@render tool(action)}{/if}
+      {/each}
       {#if source}
         <Button
           size="icon-sm"
           variant="ghost"
           aria-label="Mention someone"
           title="Mention someone"
-          disabled={disabled || !editor}
+          disabled={unavailable}
           onmousedown={(e) => e.preventDefault()}
           onclick={() => insertTrigger('@')}
         >
           <AtSign />
         </Button>
       {/if}
+      <EditorMenu label="Emoji" items={emoji} disabled={unavailable}><Smile /></EditorMenu>
       {#if imageAllowed}
         <Button
           size="icon-sm"
           variant="ghost"
           aria-label="Insert image"
           title="Insert image"
-          disabled={disabled || !editor || uploading}
+          disabled={unavailable}
           onmousedown={(e) => e.preventDefault()}
           onclick={() => fileInput?.click()}
         >
@@ -721,6 +792,21 @@
           }}
         />
       {/if}
+      {#if pageMode}
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Insert table"
+          title="Insert table"
+          disabled={unavailable || !allowTable}
+          onmousedown={(e) => e.preventDefault()}
+          onclick={() =>
+            editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
+        >
+          <Table2 />
+        </Button>
+      {/if}
+      <EditorMenu label="Insert" items={insertions} disabled={unavailable}><Plus /></EditorMenu>
     </div>
     {#if pageMode && inTable}
       <div class="flex flex-wrap gap-0.5 p-1 border-b" role="group" aria-label="Table controls">
@@ -864,6 +950,27 @@
               type="button"
               class={{ selected: i === selected }}
               aria-current={i === selected ? 'true' : undefined}
+              onkeydown={(event) => {
+                if (event.isComposing) return;
+                // WebKit can still type into the preceding contenteditable while a
+                // suggestion button has focus. Leave Space and Enter for activation.
+                if (
+                  event.key.length === 1 &&
+                  event.key !== ' ' &&
+                  !event.altKey &&
+                  !event.metaKey &&
+                  !event.ctrlKey
+                ) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  return;
+                }
+                if (event.key !== 'Escape') return;
+                event.preventDefault();
+                event.stopPropagation();
+                suggest = undefined;
+                editor?.commands.focus();
+              }}
               onmousedown={(e) => e.preventDefault()}
               onclick={() => choose(choice)}
             >
@@ -905,6 +1012,64 @@
 {/if}
 
 <style>
+  .editor {
+    border-radius: 9px;
+    box-shadow:
+      0 0 0 1px var(--input),
+      var(--soft);
+    background: var(--card);
+    transition: box-shadow 0.12s;
+  }
+  .editor:focus-within {
+    box-shadow: var(--focus-field);
+  }
+  .formatting {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1px;
+    padding: 4px;
+    border-bottom: 1px solid var(--border);
+  }
+  .formatting :global(button[aria-label]:not([aria-label^='Text style'])) {
+    width: 25px;
+  }
+  .separator {
+    height: 18px;
+    width: 1px;
+    margin: 0 3px;
+    background: var(--border);
+  }
+  .editor.composer,
+  .editor.page-editor {
+    box-shadow: none;
+    background: transparent;
+  }
+  .composer {
+    margin: 6px 0 14px;
+  }
+  .composer .formatting {
+    border: 0;
+    padding: 0;
+    margin-left: -6px;
+  }
+  .composer .rich :global(.tiptap) {
+    min-height: 96px;
+    max-height: 34dvh;
+    padding: 6px 0;
+  }
+  .page-editor .formatting {
+    width: fit-content;
+    max-width: 100%;
+    border: 0;
+    border-radius: 9px;
+    background: var(--card);
+    box-shadow: var(--raised);
+    margin-block: 12px;
+    z-index: 1;
+    position: sticky;
+    top: 4px;
+  }
   .rich {
     font-size: 13.5px;
     line-height: 1.6;
@@ -912,10 +1077,10 @@
     white-space: pre-wrap;
   }
   .rich :global(.tiptap) {
-    padding: 10px 12px;
-    min-height: 76px;
-    outline: none;
-    max-height: 40dvh;
+    padding: 10px 13px;
+    min-height: 88px;
+    outline: 0;
+    max-height: 46dvh;
     overflow: auto;
   }
   .rich :global(.tiptap p.is-editor-empty:first-child::before) {
@@ -971,7 +1136,26 @@
     color: var(--accent-foreground);
     text-decoration: underline;
   }
+  .rich.page {
+    font-size: 15.5px;
+    line-height: 1.7;
+  }
+  .rich.page :global(h2) {
+    font-size: 20px;
+    margin: 32px 0 8px;
+  }
+  .rich.page :global(h3) {
+    font-size: 17px;
+    margin: 24px 0 6px;
+  }
+  .rich :global(.tiptap > :first-child) {
+    margin-top: 0;
+  }
+  .rich :global(.tiptap > :last-child) {
+    margin-bottom: 0;
+  }
   .rich.page :global(.tiptap) {
+    padding: 6px 0;
     max-height: none;
     min-height: 240px;
   }
@@ -981,7 +1165,7 @@
     cursor: text;
   }
   .rich.reader :global(.tiptap:focus-visible) {
-    outline: 2px solid var(--ring);
+    outline: 2px solid var(--focus-outline);
     outline-offset: 3px;
   }
   .rich :global(h1) {

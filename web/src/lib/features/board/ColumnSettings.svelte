@@ -37,7 +37,7 @@
     refresh,
     close
   }: {
-    board: Board;
+    board: Pick<Board, 'project' | 'columns' | 'workflowVersion'>;
     column?: Column;
     action: ColumnAction;
     refresh: () => Promise<void>;

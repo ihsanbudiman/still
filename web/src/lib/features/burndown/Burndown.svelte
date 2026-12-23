@@ -2,7 +2,15 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { createQuery } from '@tanstack/svelte-query';
-  import { Calendar, ChartLine, ChevronLeft, ChevronRight } from '@lucide/svelte';
+  import {
+    Calendar,
+    ChartLine,
+    ChevronLeft,
+    ChevronRight,
+    ChevronsUpDown,
+    RefreshCw
+  } from '@lucide/svelte';
+  import ProjectToolbar from '$lib/components/ProjectToolbar.svelte';
   import { tick } from 'svelte';
   import { getBurndown, type IssueOptions } from '$lib/api/client';
   import { Button } from '$lib/components/ui/button';
@@ -12,7 +20,7 @@
   import { failure, retryable } from '$lib/state/requests';
   import { useSession } from '$lib/state/session';
   import { today } from '../sprints/lifecycle';
-  import { dayLabel, rangeLabel } from '../timeline/calendar';
+  import { dayLabel, rangeLabel, ordinal } from '../timeline/calendar';
   import { metrics, reportUrl, selection } from './report';
   import Changes from './Changes.svelte';
   import Plot from './Plot.svelte';
@@ -53,6 +61,14 @@
   const range = $derived(
     sprint?.startDate && sprint.endDate ? rangeLabel(sprint.startDate, sprint.endDate) : ''
   );
+  const compactRange = $derived(
+    sprint?.startDate &&
+      sprint.endDate &&
+      sprint.startDate.slice(0, 4) === sprint.endDate.slice(0, 4)
+      ? dayLabel(sprint.startDate, false) +
+          (sprint.startDate === sprint.endDate ? '' : ' – ' + dayLabel(sprint.endDate, false))
+      : range
+  );
   const older = $derived(page.url.searchParams.has('beforeSeq'));
   const windowed = $derived(
     report?.previousFrom || report?.nextFrom || page.url.searchParams.has('from')
@@ -60,6 +76,7 @@
   const end = $derived(sprint?.endDate);
   const overdue = $derived(sprintState === 'active' && end && report && report.asOf > end);
   const early = $derived(sprintState === 'completed' && end && report && report.asOf < end);
+  const daysLeft = $derived(report && end ? ordinal(end) - ordinal(report.asOf) : 0);
   let viewport: HTMLDivElement;
   let destination = $state<'changes' | 'chart'>();
 
@@ -121,6 +138,53 @@
   </div>
 {/snippet}
 
+<ProjectToolbar view="burndown" projectKey={options.project.key}>
+  {#if options.sprints.length}
+    <div class="controls">
+      <label>
+        <span class="name">Sprint</span>
+        <span class="choice">
+          <RefreshCw aria-hidden="true" />
+          <select
+            class="control sprint"
+            aria-label="Sprint"
+            value={choice.unavailable ? '' : choice.sprint?.id}
+            title={choice.sprint?.name}
+            onchange={(e) =>
+              update({
+                sprint: e.currentTarget.value,
+                from: undefined,
+                beforeSeq: undefined,
+                unit: choice.invalid ? undefined : choice.unit
+              })}
+          >
+            {#if choice.unavailable}<option value="" disabled>Unavailable sprint</option>{/if}
+            {#each options.sprints as item (item.id)}<option value={item.id}>
+                {sprintLabel(item.name)}
+              </option>{/each}
+          </select>
+          <ChevronsUpDown aria-hidden="true" />
+        </span>
+      </label>
+      <label>
+        <span class="name">Estimate by</span>
+        <span class="choice">
+          <select
+            class="control"
+            aria-label="Estimate by"
+            value={choice.unit}
+            onchange={(e) => update({ unit: e.currentTarget.value })}
+          >
+            <option value="points">Story points</option>
+            <option value="issues">Issue count</option>
+          </select>
+          <ChevronsUpDown aria-hidden="true" />
+        </span>
+      </label>
+    </div>
+  {/if}
+</ProjectToolbar>
+
 <div
   class="viewport"
   bind:this={viewport}
@@ -136,42 +200,31 @@
         >
           {sprintState[0].toUpperCase() + sprintState.slice(1)}
         </span>{/if}
-      {#if options.sprints.length}
-        <div class="controls">
-          <label>
-            Sprint
-            <select
-              aria-label="Sprint"
-              value={choice.unavailable ? '' : choice.sprint?.id}
-              title={choice.sprint?.name}
-              onchange={(e) =>
-                update({
-                  sprint: e.currentTarget.value,
-                  from: undefined,
-                  beforeSeq: undefined,
-                  unit: choice.invalid ? undefined : choice.unit
-                })}
-            >
-              {#if choice.unavailable}<option value="" disabled>Unavailable sprint</option>{/if}
-              {#each options.sprints as item (item.id)}<option value={item.id}>
-                  {sprintLabel(item.name)}
-                </option>{/each}
-            </select>
-          </label>
-          <div class="units" role="group" aria-label="Estimate by">
-            <button
-              aria-pressed={choice.unit === 'points'}
-              onclick={() => update({ unit: 'points' })}
-            >
-              Story points
-            </button>
-            <button
-              aria-pressed={choice.unit === 'issues'}
-              onclick={() => update({ unit: 'issues' })}
-            >
-              Issues
-            </button>
-          </div>
+      {#if report && sprint && range}
+        <div class="calendar" title={range + ' · ' + sprint.timezone}>
+          <Calendar aria-hidden="true" />
+          <span>
+            <span aria-hidden="true">{compactRange}</span>
+            <span class="sr-only">{range} · {sprint.timezone}</span>
+            {#if report.state === 'ready'}
+              {#if sprintState === 'completed'}
+                · Closed {dayLabel(report.asOf, report.asOf.slice(0, 4) !== end?.slice(0, 4))}{early
+                  ? ' · Finished early'
+                  : ''}
+              {:else}
+                <span title={'As of ' + dayLabel(report.asOf)} class={{ overdue }}>
+                  · {overdue
+                    ? 'Overdue'
+                    : daysLeft === 0
+                      ? 'Ends today'
+                      : daysLeft === 1
+                        ? '1 day left'
+                        : daysLeft + ' days left'}
+                  <span class="sr-only">As of {dayLabel(report.asOf)}</span>
+                </span>
+              {/if}
+            {/if}
+          </span>
         </div>
       {/if}
     </header>
@@ -199,19 +252,6 @@
         </div>
       {/if}
       {#if report}
-        {#if range}
-          <div class="calendar">
-            <Calendar aria-hidden="true" />{range} · {sprint.timezone}
-            {#if report.state === 'ready'}
-              {#if sprintState === 'completed'}<span>
-                  Closed {dayLabel(report.asOf)}{early ? ' · Finished early' : ''}
-                </span>
-              {:else}<span class={{ overdue }}>
-                  {overdue ? 'Overdue · ' : ''}As of {dayLabel(report.asOf)}
-                </span>{/if}
-            {/if}
-          </div>
-        {/if}
         {#if report.state === 'untracked'}
           {@render empty(
             'No burndown history',
@@ -310,10 +350,11 @@
   }
   .report {
     display: grid;
-    gap: 16px;
-    max-width: 1320px;
+    gap: 14px;
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 1180px;
     margin: auto;
-    padding: 20px 24px 36px;
+    padding: 16px 16px 40px;
     overflow-wrap: anywhere;
     font-variant-numeric: tabular-nums;
   }
@@ -322,8 +363,7 @@
   .calendar,
   .window,
   .notice,
-  label,
-  .units {
+  label {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -331,11 +371,12 @@
   }
   h2 {
     font-size: 17px;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.015em;
     font-weight: 600;
   }
   .badge {
-    padding: 2px 7px;
+    line-height: 20px;
+    padding: 0 7px;
     border-radius: 6px;
     background: var(--muted);
     color: var(--secondary-foreground);
@@ -346,61 +387,54 @@
     background: color-mix(in oklab, var(--green) 12%, var(--card));
     color: color-mix(in oklab, var(--green) 68%, var(--foreground));
   }
+  header {
+    row-gap: 6px;
+  }
   .controls {
     margin-left: auto;
-    gap: 12px;
+    flex-wrap: nowrap;
   }
   label,
   .calendar,
   .window {
     color: var(--muted-foreground);
-    font-size: 12px;
   }
   label {
     flex-wrap: nowrap;
+    gap: 8px;
+    white-space: nowrap;
   }
-  select {
-    max-width: 230px;
-    min-width: min(140px, 55vw);
+  .choice {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .choice :global(svg) {
+    position: absolute;
+    width: 13px;
+    height: 13px;
+    right: 8px;
+    pointer-events: none;
+  }
+  .choice :global(svg:first-child) {
+    left: 10px;
+  }
+  select.control {
+    appearance: none;
     height: 30px;
     color: var(--foreground);
-    font-size: 13px;
+    padding-inline: 10px 29px;
     text-overflow: ellipsis;
-    border-radius: 7px;
-    background: var(--card);
-    box-shadow:
-      0 0 0 1px var(--input),
-      var(--soft);
-    padding-inline: 8px;
+    max-width: 200px;
   }
-  .units {
-    padding: 2px;
-    gap: 2px;
-    background: var(--muted);
-    border-radius: 8px;
-  }
-  .units button {
-    font-size: 12.5px;
-    font-weight: 500;
-    border-radius: 6px;
-    min-height: 26px;
-    padding: 3px 10px;
-    color: var(--muted-foreground);
-  }
-  .units button:hover {
-    color: var(--foreground);
-  }
-  .units button[aria-pressed='true'] {
-    color: var(--foreground);
-    background: var(--card);
-    box-shadow: var(--raised);
+  select.sprint {
+    padding-left: 29px;
+    min-width: min(113px, 100%);
   }
   .calendar {
-    gap: 6px;
-    margin-top: -6px;
-  }
-  .calendar span {
     margin-left: auto;
+    gap: 6px;
+    flex-wrap: nowrap;
   }
   .window {
     padding: 12px 20px 0;
@@ -462,36 +496,46 @@
   .overdue {
     color: var(--destructive);
   }
-  @container (max-width:780px) {
-    .controls {
-      width: 100%;
+  @container (max-width:1060px) {
+    .name {
+      display: none;
     }
-    label {
-      flex: 1 1 180px;
-    }
-    select {
-      flex: 1;
-      max-width: 100%;
-      width: 0;
-      min-width: 0;
+    select.control {
+      max-width: 155px;
     }
   }
-  @container (max-width:600px) {
+  @container (max-width:760px) {
+    select.control {
+      max-width: 114px;
+    }
+    dl div {
+      padding-inline: 12px;
+    }
+  }
+  @container (max-width:560px) {
+    .controls,
+    label,
+    .choice,
+    select.control {
+      flex: 1;
+      max-width: none;
+      min-width: 0;
+    }
     .report {
-      padding: 14px 12px 28px;
-      gap: 14px;
+      padding: 12px 10px 28px;
     }
     dl {
       grid-template-columns: repeat(2, 1fr);
-      row-gap: 16px;
+      row-gap: 12px;
+      padding: 12px 0;
     }
-    dl div {
-      padding-inline: 14px;
+    dd strong {
+      font-size: 20px;
     }
     dl div:nth-child(odd) {
       border-left: none;
     }
-    .calendar span {
+    .calendar {
       margin-left: 0;
       flex-basis: 100%;
     }

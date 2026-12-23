@@ -7,14 +7,11 @@
     ChevronRight,
     CircleDot,
     CircleUserRound,
-    Code,
-    Copy,
     Flag,
     Layers,
     ListFilter,
     Package,
     RefreshCw,
-    Search,
     SlidersHorizontal,
     SquareCheck,
     Tag,
@@ -26,7 +23,8 @@
   import Avatar from '$lib/components/Avatar.svelte';
   import { Button } from '$lib/components/ui/button';
   import Menu from '$lib/components/Menu.svelte';
-  import ExportCsv from '../transfer/ExportCsv.svelte';
+  import ProjectToolbar from '$lib/components/ProjectToolbar.svelte';
+  import BoardFilterBar from '../board/BoardFilterBar.svelte';
   import Popup from './Popup.svelte';
   import {
     choices,
@@ -36,7 +34,6 @@
     filterKeys,
     filterNames,
     groups,
-    jql,
     patch,
     presetName,
     presets,
@@ -52,7 +49,6 @@
   let {
     options,
     userId,
-    exportIds,
     params,
     update,
     hidden,
@@ -61,7 +57,6 @@
   }: {
     options: IssueOptions;
     userId: string;
-    exportIds?: string[];
     params: URLSearchParams;
     update: (params: URLSearchParams) => void;
     hidden: ListColumn[];
@@ -96,14 +91,12 @@
       ? (params.get('sort') as keyof typeof sorts)
       : 'rank'
   );
-  const query = $derived(jql(options.project.key, params, items));
   const text = $derived(params.get('q') ?? '');
   let anchor = $state<HTMLButtonElement>();
-  let panel = $state<'Filter' | 'Display' | 'JQL'>('Filter');
+  let panel = $state<'Filter' | 'Display'>('Filter');
   let field = $state<Filter>();
   let search = $state('');
   let searchInput = $state<HTMLInputElement>();
-  let copyStatus = $state('');
   let picker = $state<HTMLButtonElement | null>(null);
   const visible = $derived(
     field
@@ -117,7 +110,7 @@
     panel = view;
     field = key;
     anchor = button;
-    search = copyStatus = '';
+    search = '';
   }
   function close() {
     const previous = anchor;
@@ -142,127 +135,76 @@
     update(withPreset(params, 'Default view'));
     input?.focus();
   }
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(query);
-      copyStatus = 'Copied';
-    } catch {
-      copyStatus = 'Select the query and copy it manually.';
-    }
-  }
 </script>
 
-<div class="controls">
-  <Menu
-    items={(Object.keys(presets) as Preset[]).map((name) => ({
-      name,
-      icon: views[name],
-      selected: activeView === name,
-      run: () => update(withPreset(params, name))
-    }))}
+<ProjectToolbar view="issues" projectKey={options.project.key}>
+  <BoardFilterBar
+    bind:input
+    value={text}
+    maxlength={200}
+    search={(q) => update(patch(params, { q }))}
   >
-    <ViewIcon /><span class="wide">{activeView}</span><span class="compact sr-only">
-      {activeView}
-    </span><ChevronDown />
-  </Menu>
-  <span class="grow spacer"></span>
-  <div role="group" aria-label="Filter by person" class="flex items-center shrink-0">
-    {#each people as item (item.id)}
-      {#if item.person}
-        <button
-          class="face"
-          title={item.person.name}
-          aria-pressed={params.has('assignee', item.id) || params.has('assignee', item.person.id)}
-          onclick={() => change('assignee', item.id)}
-        >
-          <Avatar person={item.person} size={26} /><span class="sr-only">{item.person.name}</span>
-        </button>
-      {/if}
-    {/each}
-    <Button
-      variant="ghost"
-      class="px-1.5"
-      title="Filter by assignee"
-      aria-label="Filter by assignee"
-      aria-haspopup="dialog"
-      onclick={(e) => open(e.currentTarget, 'Filter', 'assignee')}
-    >
-      {#if options.people.length > people.length}<span class="wide text-xs">
-          +{options.people.length - people.length}
-        </span>{/if}<Users />
-    </Button>
-  </div>
-  <div class="relative search text-muted-foreground">
-    <Search class="absolute left-2 top-2 size-3.5 pointer-events-none" />
-    <input
-      bind:this={input}
-      value={text}
-      maxlength={200}
-      class="h-[30px] w-full rounded-[7px] px-7 bg-card text-foreground shadow-control"
-      placeholder="Filter by text or name"
-      aria-label="Filter by text or name"
-      oninput={(e) => update(patch(params, { q: e.currentTarget.value }))}
-      onkeydown={(e) => {
-        if (e.key === 'Escape' && !e.isComposing) {
-          e.preventDefault();
-          e.currentTarget.blur();
-        }
-      }}
-    />
-    {#if text}
+    {#snippet preset()}
+      <Menu
+        items={(Object.keys(presets) as Preset[]).map((name) => ({
+          name,
+          icon: views[name],
+          selected: activeView === name,
+          run: () => update(withPreset(params, name))
+        }))}
+      >
+        <ViewIcon /><span class="preset-label">{activeView}</span><ChevronDown />
+      </Menu>
+    {/snippet}
+    {#snippet faces()}
+      {#each people as item (item.id)}
+        {#if item.person}
+          <button
+            class="face"
+            title={item.person.name}
+            aria-pressed={params.has('assignee', item.id) || params.has('assignee', item.person.id)}
+            onclick={() => change('assignee', item.id)}
+          >
+            <Avatar person={item.person} size={26} /><span class="sr-only">{item.person.name}</span>
+          </button>
+        {/if}
+      {/each}
       <Button
         variant="ghost"
-        size="icon-sm"
-        class="absolute right-0.5 top-0.5"
-        aria-label="Clear text filter"
-        onclick={() => {
-          update(patch(params, { q: undefined }));
-          input?.focus();
-        }}
+        class="more-people"
+        title="Filter by assignee"
+        aria-haspopup="dialog"
+        onclick={(e) => open(e.currentTarget, 'Filter', 'assignee')}
       >
-        <X />
+        <span class="sr-only">Filter by assignee</span>
+        {#if options.people.length > people.length}<span class="extra">
+            +{options.people.length - people.length}
+          </span>{/if}<Users />
       </Button>
-    {/if}
-  </div>
-  <Button
-    bind:ref={picker}
-    variant="ghost"
-    class="px-2"
-    aria-label="Filter"
-    title="Filter"
-    aria-haspopup="dialog"
-    onclick={(e) => open(e.currentTarget, 'Filter')}
-  >
-    <ListFilter /><span class="wide">Filter</span>
-  </Button>
-  <Button
-    variant="ghost"
-    class="px-2"
-    aria-label="Display"
-    title="Display"
-    aria-haspopup="dialog"
-    onclick={(e) => open(e.currentTarget, 'Display')}
-  >
-    <SlidersHorizontal /><span class="wide">Display</span>
-  </Button>
-  <Button
-    variant="ghost"
-    class="px-2"
-    aria-label="JQL"
-    title="JQL"
-    aria-haspopup="dialog"
-    onclick={(e) => open(e.currentTarget, 'JQL')}
-  >
-    <Code /><span class="wide">JQL</span>
-  </Button>
-  {#if exportIds}
-    <ExportCsv
-      project={options.project}
-      ids={exportIds}
-      filters={text || active.length ? params.toString() : ''}
-    />
-  {/if}
-</div>
+    {/snippet}
+    <Button
+      bind:ref={picker}
+      variant="ghost"
+      class="toolbar-action"
+      aria-label="Filter"
+      title="Filter"
+      aria-haspopup="dialog"
+      onclick={(e) => open(e.currentTarget, 'Filter')}
+    >
+      <ListFilter /><span class="action-label">Filter</span>
+    </Button>
+    <Button
+      variant="ghost"
+      class="toolbar-action"
+      aria-label="Display"
+      title="Display"
+      aria-haspopup="dialog"
+      onclick={(e) => open(e.currentTarget, 'Display')}
+    >
+      <SlidersHorizontal /><span class="action-label">Display</span>
+    </Button>
+  </BoardFilterBar>
+</ProjectToolbar>
 {#if active.length || text || group !== 'parent' || sort !== 'rank' || params.get('direction') === 'desc'}
   <div class="chips flex flex-wrap items-center gap-1.5 px-3 py-2 border-b overflow-auto">
     {#each active as key (key)}
@@ -322,7 +264,7 @@
         type="search"
         bind:this={searchInput}
         bind:value={search}
-        class="w-full rounded-md px-2 h-8 bg-muted mb-1"
+        class="control h-8 mb-1"
         placeholder={key === 'assignee' || key === 'reporter'
           ? 'Search people'
           : 'Search ' + filterNames[key].toLowerCase()}
@@ -363,7 +305,7 @@
           </span><ChevronRight />
         </button>
       {/each}
-    {:else if panel === 'Display'}
+    {:else}
       <div class="grid gap-3 p-2">
         <fieldset>
           <legend>Group by</legend>
@@ -427,53 +369,11 @@
           </select>
         </label>
       </div>
-    {:else}
-      <div class="grid gap-2 p-2">
-        <label class="field">
-          These filters as a Jira query
-          <textarea
-            readonly
-            value={query}
-            rows={6}
-            class="bg-muted p-2 rounded-md font-mono font-normal text-xs resize-y"
-            onfocus={(e) => e.currentTarget.select()}></textarea>
-        </label>
-        <Button variant="outline" onclick={copy}><Copy />Copy JQL</Button>
-        {#if copyStatus}<span role="status">{copyStatus}</span>{/if}
-      </div>
     {/if}
   </Popup>
 {/if}
 
 <style>
-  .controls {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex: none;
-    padding: 7px 12px;
-    border-bottom: 1px solid var(--border);
-  }
-  .compact {
-    display: none;
-  }
-  .search {
-    width: 200px;
-  }
-  .search:focus-within {
-    width: 250px;
-  }
-  .face {
-    border-radius: 50%;
-    margin-left: -1px;
-    outline: 2px solid var(--background);
-  }
-  .face:hover,
-  .face:focus-visible,
-  .face[aria-pressed='true'] {
-    outline-color: var(--accent-foreground);
-    z-index: 1;
-  }
   .chips {
     max-height: 25%;
     flex: none;
@@ -502,7 +402,7 @@
     align-items: center;
     gap: 9px;
     width: 100%;
-    min-height: 32px;
+    min-height: 30px;
     padding: 4px 8px;
     cursor: pointer;
     border-radius: 6px;
@@ -512,57 +412,24 @@
     flex: none;
   }
   legend {
+    font-size: 11.5px;
+    color: var(--muted-foreground);
     font-weight: 500;
     margin-bottom: 5px;
   }
   .pill {
     margin: 0 4px 4px 0;
-    padding: 4px 7px;
+    padding: 4px 8px;
+    font-size: 12px;
     box-shadow: inset 0 0 0 1px var(--input);
     border-radius: 6px;
     color: var(--muted-foreground);
   }
   .pill[aria-pressed='true'] {
     background: var(--accent);
-    color: var(--foreground);
-    box-shadow: inset 0 0 0 1px var(--accent-foreground);
-  }
-  @container (max-width:980px) {
-    .search,
-    .search:focus-within {
-      flex: 1;
-      width: auto;
-    }
-    .spacer {
-      display: none;
-    }
-  }
-  @container (max-width:800px) {
-    .face {
-      display: none;
-    }
-  }
-  @container (max-width:610px) {
-    .wide {
-      display: none;
-    }
-    .compact {
-      display: inline;
-    }
-    .controls {
-      gap: 3px;
-      padding: 7px 6px;
-    }
-  }
-  @container (max-width:400px) {
-    .controls {
-      flex-wrap: wrap;
-      justify-content: space-between;
-    }
-    .search {
-      order: -1;
-      flex-basis: 100%;
-    }
+    font-weight: 500;
+    color: var(--accent-foreground);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent-foreground) 50%, transparent);
   }
   @media (min-width: 1250px) {
     .narrow {

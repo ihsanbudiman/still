@@ -31,10 +31,13 @@
   const { draft, save } = untrack(() =>
     useWrite<string, Release | Label>(project.id, owner, 'new', kind)
   );
-  const queryKey = [...session.scope, 'issueOptions', untrack(() => project.id)];
+  const projectId = untrack(() => project.id);
+  const queryKey = [...session.scope, 'issueOptions', projectId];
+  const settingsKey = [...session.scope, 'projectSettings', projectId];
+  let refreshing = $state(false);
   let input = $state<HTMLInputElement>();
   $effect(() => {
-    busy = draft.pending;
+    busy = draft.pending || refreshing;
   });
   async function create() {
     const name = draft.value?.trim();
@@ -47,6 +50,15 @@
     if (result) {
       add(result);
       void client.invalidateQueries({ queryKey });
+      // The label or release persists even if the enclosing composer is cancelled.
+      refreshing = true;
+      try {
+        // Create can open before the initial settings request has returned.
+        await client.cancelQueries({ queryKey: settingsKey });
+        await client.invalidateQueries({ queryKey: settingsKey });
+      } finally {
+        refreshing = false;
+      }
     }
   }
 </script>

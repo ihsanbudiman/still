@@ -1,5 +1,6 @@
 import type { Timeline, TimelineIssue, TimelineSprint } from '$lib/api/client';
 import { dayLabel, iso, localDay, ordinal, rangeLabel } from './calendar';
+import type { Filters } from '../board/filters';
 import { today as sprintDay } from '../sprints/lifecycle';
 
 export type Row = {
@@ -55,6 +56,32 @@ export function rows(data: Timeline) {
   }
   for (const issue of standalone) add(issue);
   return result;
+}
+
+// Keep context (and full, unfiltered epic schedules) for matching children.
+export function filterRows(all: Row[], filters: Filters, userId: string) {
+  const { status, type, assignee } = filters;
+  const owner = assignee === 'me' ? userId : assignee;
+  const query = filters.q?.trim().toLowerCase();
+  if (!status && !type && !owner && !query) return all;
+  const matches = new Set<string>();
+  for (const { issue, parent } of all) {
+    if (!issue || (type && type !== issue.type)) continue;
+    if (status && (status === 'open' ? issue.category === 'done' : status !== issue.columnId))
+      continue;
+    if (owner && (issue.assignee?.id ?? 'none') !== owner) continue;
+    if (
+      query &&
+      ![issue.key, issue.title, issue.assignee?.name ?? 'Unassigned', parent?.key, parent?.title]
+        .join(' ')
+        .toLowerCase()
+        .includes(query)
+    )
+      continue;
+    matches.add(issue.id);
+    if (parent) matches.add(parent.id);
+  }
+  return matches.size ? all.filter((row) => row.sprint || matches.has(row.id)) : [];
 }
 
 export function epicPage(all: Row[], collapsed: ReadonlySet<string>, id: string) {
@@ -136,27 +163,33 @@ export function extent(all: Row[], today: string, weekStart = 'monday') {
     first = Math.min(first, ordinal(row.start ?? row.end!));
     last = Math.max(last, ordinal(row.end ?? row.start!));
   }
-  const left = Math.max(minimum, week(first) - 7);
-  const right = Math.min(maximum, week(last) + 13);
-  const span = Math.min(12, Math.max(4, Math.ceil((right - left + 1) / 7))) * 7;
-  const earliest = Math.min(left, maximum - span + 1);
-  const latest = Math.max(earliest, right - span + 1);
+  // Open on two weeks of context and ten weeks of upcoming work. Old archives
+  // and distant due dates extend navigation, not the default window.
+  const span = 12 * 7;
+  const initial = Math.min(maximum - span + 1, Math.max(minimum, week(now) - 14));
+  const earliest = Math.min(initial, Math.max(minimum, week(first) - 7));
+  const latest = Math.max(initial, Math.min(maximum, week(last) + 13) - span + 1);
   const center = (n: number) =>
     Math.max(earliest, Math.min(latest, week(n) - 7 * Math.floor(span / 14)));
-  return { now, span, earliest, latest, center };
+  return { now, span, earliest, latest, initial, center };
 }
 
 export function viewport(range: ReturnType<typeof extent>, from?: string) {
-  const { earliest, latest, span, now, center } = range;
-  const start = from ? Math.min(latest, Math.max(earliest, ordinal(from))) : center(now);
+  const { earliest, latest, span, now, initial } = range;
+  const start = from ? Math.min(latest, Math.max(earliest, ordinal(from))) : initial;
   const end = start + span - 1;
   const weeks = Array.from({ length: span / 7 }, (_, i) => iso(start + 7 * i));
   const months: { label: string; days: number }[] = [];
-  for (let n = start; n <= end; n++) {
-    const label = dayLabel(iso(n)).split(' ').slice(1).join(' ');
-    const last = months.at(-1);
-    if (last?.label === label) last.days++;
-    else months.push({ label, days: 1 });
+  for (let n = start; n <= end;) {
+    const day = new Date(n * 86_400_000);
+    const year = day.getUTCFullYear();
+    const label =
+      day.toLocaleDateString('en', { month: 'long', timeZone: 'UTC' }) +
+      (!months.length || day.getUTCMonth() === 0 ? ' ' + year : '');
+    day.setUTCMonth(day.getUTCMonth() + 1, 1);
+    const days = Math.min(end + 1, day.getTime() / 86_400_000) - n;
+    months.push({ label, days });
+    n += days;
   }
   return {
     start,
@@ -169,6 +202,23 @@ export function viewport(range: ReturnType<typeof extent>, from?: string) {
     next: start === latest ? undefined : iso(Math.min(latest, start + span)),
     marker: now >= start && now <= end ? (100 * (now - start + 0.5)) / span : undefined
   };
+}
+
+// Sprints need extra lanes only when their dates actually overlap.
+export function sprintBand(current: Row[], view: ReturnType<typeof viewport>) {
+  const ends: string[] = [];
+  const bars = [];
+  for (const row of current.toSorted((a, b) =>
+    (a.start ?? a.end!).localeCompare(b.start ?? b.end!)
+  )) {
+    const bar = position(row, view);
+    if (!bar || bar.outside !== undefined) continue;
+    const free = ends.findIndex((end) => end < (row.start ?? row.end!));
+    const lane = free < 0 ? ends.length : free;
+    ends[lane] = row.end ?? row.start!;
+    bars.push({ row, bar, lane });
+  }
+  return { bars, lanes: Math.max(1, ends.length) };
 }
 
 export function position(

@@ -20,6 +20,159 @@ async function holdSave(page: Page, path: string) {
   return { status: captured.promise, release: gate.resolve };
 }
 
+test('finishing a delayed title save leaves the caret in a new comment', async ({ page }) => {
+  const project = await newProject(page.request);
+  const issue = await project.create('Current title');
+  await project.create('Following issue');
+  await page.goto('/p/' + project.key + '/issues');
+  await page.locator('[data-issue-key="' + issue.key + '"]').click();
+  const panel = page.getByRole('dialog');
+  await panel.getByRole('button', { name: 'Edit title: Current title' }).click();
+  await panel.getByRole('textbox', { name: 'Issue title' }).fill('Updated title');
+  const delayed = await holdSave(page, '/issues/' + issue.id);
+  const comment = panel.getByRole('textbox', { name: 'Comment', exact: true });
+  try {
+    await panel.getByRole('button', { name: 'Save title' }).click();
+    expect(await delayed.status).toBe(200);
+    await comment.fill('Writing a comment');
+  } finally {
+    delayed.release();
+  }
+  await expect(panel.getByRole('button', { name: 'Edit title: Updated title' })).toBeVisible();
+  await expect(comment).toBeFocused();
+  await page.keyboard.type(' jk');
+  await expect(comment).toContainText('Writing a comment jk');
+});
+
+test('a delayed comment leaves History open and keeps the edited title in view', async ({
+  page
+}) => {
+  const project = await newProject(page.request);
+  const issue = await project.create('Plan the delivery', {
+    body: body('Coordinate the delivery with the warehouse. '.repeat(100))
+  });
+  await page.goto('/p/' + project.key + '/board?issue=' + issue.key);
+  const panel = page.getByRole('dialog', { name: issue.title });
+  await expect(panel.getByText('No comments yet.')).toBeVisible();
+  const history = panel.getByRole('tab', { name: 'History' });
+  const comments = panel.getByRole('tab', { name: 'Comments' });
+  const title = panel.getByRole('textbox', { name: 'Issue title' });
+  const delayed = await holdSave(page, '/issues/' + issue.id + '/comments');
+  try {
+    await panel.getByRole('textbox', { name: 'Comment', exact: true }).fill('Confirmed the date.');
+    await panel.getByRole('button', { name: 'Post comment' }).click();
+    expect(await delayed.status).toBe(201);
+    await history.click();
+    await panel.getByRole('button', { name: 'Edit title: ' + issue.title }).click();
+    await expect(title).toBeFocused();
+  } finally {
+    delayed.release();
+  }
+  await expect(comments).toContainText('1');
+  await expect(history).toHaveAttribute('aria-selected', 'true');
+  await expect(title).toBeFocused();
+  await expect(title).toBeInViewport({ ratio: 0.95 });
+  await comments.click();
+  await expect(panel.getByText('Confirmed the date.')).toBeVisible();
+});
+
+test('a delayed reply leaves the new comment draft focused', async ({ page }) => {
+  const project = await newProject(page.request);
+  const issue = await project.create('Reconcile orders');
+  const path = '/issues/' + issue.id + '/comments';
+  await write<IssueComment>(page.request, 'POST', path, { body: body('Have these shipped?') }, 201);
+  await page.goto('/p/' + project.key + '/board?issue=' + issue.key);
+  const panel = page.getByRole('dialog', { name: issue.title });
+  await panel.getByRole('button', { name: 'Reply', exact: true }).click();
+  await panel.getByRole('textbox', { name: 'Reply', exact: true }).fill('On the way');
+  const delayed = await holdSave(page, path);
+  const next = panel.getByRole('textbox', { name: 'Comment', exact: true });
+  try {
+    await panel.getByRole('button', { name: 'Post reply' }).click();
+    expect(await delayed.status).toBe(201);
+    await next.fill('Another question');
+  } finally {
+    delayed.release();
+  }
+  await expect(panel.getByText('On the way', { exact: true })).toBeVisible();
+  await expect(next).toBeFocused();
+  await page.keyboard.type(' for tomorrow');
+  await expect(next).toHaveText('Another question for tomorrow');
+});
+
+for (const moveOn of [false, true]) {
+  test(`loading a posted reply ${moveOn ? 'respects the next task' : 'keeps keyboard focus in the thread'}`, async ({
+    page
+  }) => {
+    const project = await newProject(page.request);
+    const issue = await project.create('Check the shipment');
+    const root = await write<IssueComment>(
+      page.request,
+      'POST',
+      '/issues/' + issue.id + '/comments',
+      { body: body('Any tracking details?') },
+      201
+    );
+    await page.goto('/p/' + project.key + '/board?issue=' + issue.key);
+    const panel = page.getByRole('dialog', { name: issue.title });
+    await panel.getByRole('button', { name: 'Reply', exact: true }).click();
+    const reply = panel.getByRole('textbox', { name: 'Reply', exact: true });
+    await reply.fill('In transit');
+    const firstRead = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    await page.route('**/api/v1/comments/' + root.id + '/replies?*', async (route) => {
+      firstRead.resolve();
+      await finish.promise;
+      await route.continue();
+    });
+    const next = panel.getByRole('textbox', { name: 'Comment', exact: true });
+    try {
+      await reply.press('ControlOrMeta+Enter');
+      await firstRead.promise;
+      await expect(panel.getByRole('group', { name: 'Replies', exact: true })).toBeFocused();
+      if (moveOn) await next.fill('Thanks for checking');
+    } finally {
+      finish.resolve();
+    }
+    const result = panel.getByRole('group', { name: /^Reply by / });
+    await expect(result).toContainText('In transit');
+    await expect(moveOn ? next : result).toBeFocused();
+    await expect(moveOn ? next : result).toBeInViewport();
+  });
+}
+
+test('posting with replies collapsed returns focus to Show replies', async ({ page }) => {
+  const project = await newProject(page.request);
+  const issue = await project.create('Schedule a pickup');
+  const path = '/issues/' + issue.id + '/comments';
+  const root = await write<IssueComment>(
+    page.request,
+    'POST',
+    path,
+    { body: body('Is there space?') },
+    201
+  );
+  await write<IssueComment>(
+    page.request,
+    'POST',
+    path,
+    { parentId: root.id, body: body('Yes') },
+    201
+  );
+  await page.goto('/p/' + project.key + '/board?issue=' + issue.key);
+  const panel = page.getByRole('dialog', { name: issue.title });
+  await panel.getByRole('button', { name: 'Reply', exact: true }).click();
+  const editor = panel.getByRole('textbox', { name: 'Reply', exact: true });
+  await editor.fill('Booked');
+  await panel.getByRole('button', { name: 'Hide 1 reply' }).click();
+  await editor.press('ControlOrMeta+Enter');
+  const toggle = panel.getByRole('button', { name: 'Show 2 replies' });
+  await expect(toggle).toBeFocused();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.press('Enter');
+  await expect(panel.getByText('Booked', { exact: true })).toBeVisible();
+});
+
 const editors = [
   { field: 'title', label: 'Issue title', edit: /^Edit title:/ },
   { field: 'points', label: 'Points', edit: null },
@@ -54,7 +207,7 @@ for (const { field, label, edit } of editors) {
       const revised = field === 'points' ? '4' : 'Revised draft';
       const detail = page.getByRole('article', { name: 'Issue' });
       const button = (name: string | RegExp) => detail.getByRole('button', { name, exact: true });
-      const input = detail.getByRole(field === 'points' ? 'spinbutton' : 'textbox', {
+      const input = detail.getByRole('textbox', {
         name: label,
         exact: true
       });

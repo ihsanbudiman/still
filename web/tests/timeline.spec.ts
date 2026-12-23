@@ -5,6 +5,25 @@ import { createSprint, activate } from './sprint-fixtures';
 import type { Timeline } from '../src/lib/api/client';
 import { date, reportSample, auditReport } from './reports-fixtures';
 
+test('Timeline displays an applied filter and removes it without leaving the view', async ({
+  page
+}) => {
+  const p = await newProject(page.request);
+  const first = await p.create('Visible bug', { type: 'bug' });
+  const second = await p.create('Other work');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/p/' + p.key + '/timeline?type=bug');
+  await expect(card(page, first.key)).toBeVisible();
+  await expect(card(page, second.key)).toHaveCount(0);
+  const chip = page.getByRole('button', { name: /Remove filter.*Type.*Bug/ });
+  await expect(chip).toBeInViewport();
+  await chip.click();
+  await expect(page).toHaveURL(
+    (url) => url.pathname.endsWith('/timeline') && !url.searchParams.has('type')
+  );
+  await expect(card(page, second.key)).toBeVisible();
+});
+
 for (const [width, theme] of [
   [1440, 'light'],
   [390, 'dark']

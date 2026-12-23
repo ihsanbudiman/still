@@ -80,6 +80,7 @@ test('conflict reapply keeps concurrent labels and a reverted priority until an 
   const button = (name: string) => detail.getByRole('button', { name, exact: true });
   const priority = detail.getByRole('combobox', { name: 'Priority' });
   const points = detail.getByLabel('Points', { exact: true });
+  await detail.getByRole('button', { name: /^Edit labels/ }).click();
   await button(b.name).click();
   await points.fill('2');
   await priority.selectOption('high');

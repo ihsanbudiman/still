@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack, type Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import { Pencil, Trash2 } from '@lucide/svelte';
   import {
     createComment,
@@ -31,6 +31,7 @@
     parentId,
     refresh,
     saved,
+    posting,
     posted,
     cancelled,
     actions
@@ -42,6 +43,7 @@
     parentId?: string;
     refresh: () => Promise<void>;
     saved?: (issue: Issue) => Promise<void>;
+    posting?: () => void;
     posted?: (comment: IssueComment) => void;
     cancelled?: () => void;
     actions?: Snippet;
@@ -89,6 +91,25 @@
   const length = $derived(Array.from(text).length);
   const invalid = $derived(length > limit || (!description && !text.trim()));
   let generation = $state(0);
+  const footer = $derived(composing && !parentId);
+  let editButton = $state<HTMLButtonElement | null>(null);
+  function edit() {
+    draft.value = { version, body };
+  }
+  async function restoreEditFocus() {
+    await tick();
+    if (document.activeElement === document.body) editButton?.focus();
+  }
+  function editText(event: MouseEvent) {
+    if (
+      !editable ||
+      event.button !== 0 ||
+      (event.target instanceof Element &&
+        event.target.closest('a, button, input, img, [data-issue]'))
+    )
+      return;
+    if (window.getSelection()?.isCollapsed) edit();
+  }
   async function submit() {
     if (!draft.value || !editable || draft.pending || uploading || changed || invalid) return;
     const { id, kind } = target;
@@ -105,12 +126,14 @@
     } else {
       const input = parentId ? { body, parentId } : { body };
       const create = kind === 'doc' ? createDocComment : createComment;
+      posting?.();
       result = await save(input, (key) => create(id, input, key));
     }
     if (!result) {
       if (draft.conflict) await reload();
       return;
     }
+    if (!composing) void restoreEditFocus();
     if ('bodyVersion' in result) await saved?.(result);
     else {
       generation++;
@@ -135,7 +158,8 @@
         variant="ghost"
         aria-label="Edit description"
         title="Edit description"
-        onclick={() => (draft.value = { version, body })}
+        bind:ref={editButton}
+        onclick={edit}
       >
         <Pencil />
       </Button>
@@ -143,73 +167,92 @@
   </div>
 {/if}
 {#if editable && (draft.value || composing)}
-  {#key generation}
-    <Document
-      body={content}
-      {source}
-      busy={(value) => (uploading = value)}
-      label={description
-        ? 'Description'
-        : parentId
-          ? 'Reply'
-          : composing
-            ? 'Comment'
-            : 'Edit comment'}
-      focus={!composing || !!parentId}
-      placeholder={description
-        ? 'Describe the work'
-        : parentId
-          ? 'Write a reply…'
-          : 'Add a comment…'}
-      disabled={draft.pending}
-      {submit}
-      update={(body) => {
-        if (!draft.pending) draft.value = { body, version: draft.value?.version ?? version };
-      }}
-    />
-  {/key}
-  {#if length > limit}<p role="alert" class="text-destructive">
-      Use at most {limit.toLocaleString()} characters.
-    </p>{/if}
-  <Conflict
-    pending={draft.pending}
-    {refresh}
-    {changed}
-    error={draft.error}
-    conflict={draft.conflict}
-    reapply={() => draft.reapply({ version, body: content })}
-  >
-    <p class="font-medium">Current {name}</p>
-    <Document {body} {source} />
-  </Conflict>
-  <div class="mt-2 flex items-center gap-1 justify-end">
-    {#if !composing || draft.value || parentId}
-      <Button
-        variant="ghost"
-        size="sm"
-        disabled={draft.pending || uploading}
-        onclick={() => {
-          draft.reset();
-          generation++;
-          cancelled?.();
+  <div class={{ footer, compact: footer && !draft.value && !uploading }}>
+    {#if footer && target.kind === 'issue' && !draft.value}<kbd aria-hidden="true">M</kbd>{/if}
+    {#key generation}
+      <Document
+        body={content}
+        {source}
+        busy={(value) => (uploading = value)}
+        label={description
+          ? 'Description'
+          : parentId
+            ? 'Reply'
+            : composing
+              ? 'Comment'
+              : 'Edit comment'}
+        focus={!composing || !!parentId}
+        placeholder={description
+          ? 'Describe the work'
+          : parentId
+            ? 'Write a reply…'
+            : 'Add a comment…'}
+        disabled={draft.pending}
+        {submit}
+        update={(body) => {
+          if (!draft.pending) draft.value = { body, version: draft.value?.version ?? version };
         }}
+      />
+    {/key}
+    {#if length > limit}<p role="alert" class="text-destructive">
+        Use at most {limit.toLocaleString()} characters.
+      </p>{/if}
+    <Conflict
+      pending={draft.pending}
+      {refresh}
+      {changed}
+      error={draft.error}
+      conflict={draft.conflict}
+      reapply={() => draft.reapply({ version, body: content })}
+    >
+      <p class="font-medium">Current {name}</p>
+      <Document {body} {source} />
+    </Conflict>
+    <div class="actions mt-2 flex items-center gap-1 justify-end">
+      {#if !composing || draft.value || parentId}
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={draft.pending || uploading}
+          onclick={() => {
+            draft.reset();
+            generation++;
+            if (!composing) void restoreEditFocus();
+            cancelled?.();
+          }}
+        >
+          {composing && !parentId ? 'Discard' : 'Cancel'}
+        </Button>
+      {/if}
+      <Button
+        size="sm"
+        disabled={invalid || draft.pending || changed || uploading}
+        onclick={submit}
       >
-        {composing && !parentId ? 'Discard' : 'Cancel'}
+        {draft.pending
+          ? 'Saving…'
+          : parentId
+            ? 'Post reply'
+            : composing
+              ? 'Post comment'
+              : 'Save ' + name}
       </Button>
-    {/if}
-    <Button size="sm" disabled={invalid || draft.pending || changed || uploading} onclick={submit}>
-      {draft.pending
-        ? 'Saving…'
-        : parentId
-          ? 'Post reply'
-          : composing
-            ? 'Post comment'
-            : 'Save ' + name}
-    </Button>
+    </div>
   </div>
 {:else if !composing}
   {#if description && emptyDocument(body)}
-    <p class="text-muted-foreground">No description.</p>
+    {#if editable}
+      <button type="button" class="description text-muted-foreground" onclick={edit}>
+        Add a description
+      </button>
+    {:else}
+      <p class="text-muted-foreground">No description.</p>
+    {/if}
+  {:else if description && editable}
+    <!-- The pencil is the keyboard control. Leave links and text selection in the rich document intact. -->
+    <div class="description" role="presentation" onmouseup={editText}>
+      <Document {body} {source} />
+    </div>
   {:else}
     <Document {body} {source} />
   {/if}
@@ -245,14 +288,15 @@
         </Button>
       </div>
     {:else}
-      <div class="flex items-center flex-wrap gap-1 mt-1">
+      <div class="comment-actions flex items-center flex-wrap gap-0.5 mt-1 -ml-1.5">
         {@render actions?.()}
         {#if editable}
           <Button
             variant="ghost"
             size="sm"
             aria-label="Edit comment"
-            onclick={() => (draft.value = { version, body })}
+            bind:ref={editButton}
+            onclick={edit}
           >
             <Pencil />Edit
           </Button>
@@ -269,3 +313,50 @@
     {/if}
   {/if}
 {/if}
+
+<style>
+  .description {
+    display: block;
+    padding: 6px;
+    width: calc(100% + 12px);
+    margin: -6px;
+    border-radius: 7px;
+    font-size: 13.5px;
+    line-height: 1.6;
+  }
+  .description:hover {
+    cursor: text;
+    background: var(--hover);
+  }
+  .footer {
+    position: relative;
+  }
+  .footer :global(.rich .tiptap) {
+    max-height: min(210px, 28dvh);
+  }
+  .footer kbd {
+    display: none;
+  }
+  .compact:not(:focus-within, :has(:global([data-formatting-menu])))
+    :global([aria-label='Text formatting']),
+  .compact:not(:focus-within, :has(:global([data-formatting-menu]))) .actions {
+    display: none;
+  }
+  .compact:not(:focus-within, :has(:global([data-formatting-menu]))) :global(.rich .tiptap) {
+    min-height: 34px;
+    padding: 6px 36px 6px 12px;
+    font-size: 13px;
+    line-height: 22px;
+  }
+  .compact:not(:focus-within, :has(:global([data-formatting-menu]))) kbd {
+    display: inline-grid;
+    position: absolute;
+    right: 9px;
+    top: 9px;
+    pointer-events: none;
+  }
+  .comment-actions :global(button:not([aria-pressed='true'])) {
+    color: var(--muted-foreground);
+    font-weight: 400;
+  }
+</style>

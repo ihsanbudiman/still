@@ -1,12 +1,14 @@
 import type { Board, Issue, IssueOptions } from '$lib/api/client';
-import { types } from './options';
+import { priorities, types } from './options';
 
 export type BoardGroup = 'none' | 'assignee' | 'epic';
 
 export type Filters = {
   sprint?: string;
   assignee?: string;
-  status?: 'open';
+  status?: string; // 'open' or an exact column ID
+  priority?: Issue['priority'];
+  label?: string;
   type?: Board['cards'][number]['type'];
   q?: string;
 };
@@ -36,22 +38,38 @@ export function effectiveSprint(
   return 'all';
 }
 
+function id(value: string | null) {
+  return value && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value)
+    ? value.toLowerCase()
+    : undefined;
+}
+
 export function parseFilters(params: URLSearchParams): Filters {
   const assignee = params.get('assignee');
   const sprint = params.get('sprint')?.toLowerCase();
+  const status = params.get('status');
+  const label = params.get('label');
   return {
-    sprint:
-      sprint && /^(?:all|none|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/.test(sprint)
-        ? sprint
-        : undefined,
-    assignee:
-      assignee && /^(?:me|none|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i.test(assignee)
-        ? assignee
-        : undefined,
-    status: params.get('status') === 'open' ? 'open' : undefined,
+    sprint: sprint === 'all' || sprint === 'none' ? sprint : id(sprint ?? null),
+    assignee: assignee === 'me' || assignee === 'none' ? assignee : id(assignee),
+    status: status === 'open' ? status : id(status),
+    priority: priorities.find((priority) => priority === params.get('priority')),
+    label: label === 'none' ? label : id(label),
     type: types.find((type) => type === params.get('type')),
     q: params.get('q') || undefined
   };
+}
+
+// A sprint changes the board's scope, not the active filter preset.
+export function hasIssueFilters(filters: Filters) {
+  return !!(
+    filters.q?.trim() ||
+    filters.assignee ||
+    filters.type ||
+    filters.status ||
+    filters.priority ||
+    filters.label
+  );
 }
 
 export function filterQuery(filters: Filters) {
@@ -86,7 +104,7 @@ export function filterIssues(
   filters: Filters,
   userId: string
 ) {
-  const { assignee, status, type, q, sprint } = filters;
+  const { assignee, status, type, q, sprint, priority, label } = filters;
   const scope = {
     scope: board.scope ?? { kind: 'all' as const },
     scopeAvailable: board.scopeAvailable ?? true
@@ -103,7 +121,10 @@ export function filterIssues(
         sprint === 'all' ||
         (sprint === 'none' ? issue.sprintId === null : issue.sprintId === sprint)) &&
       (!owner || (issue.assignee?.id ?? 'none') === owner) &&
-      (!status || !done.has(issue.columnId)) &&
+      (!status || (status === 'open' ? !done.has(issue.columnId) : issue.columnId === status)) &&
+      (!priority || issue.priority === priority) &&
+      (!label ||
+        (label === 'none' ? !issue.labels.length : issue.labels.some((l) => l.id === label))) &&
       (!type || type === issue.type) &&
       (!query ||
         [

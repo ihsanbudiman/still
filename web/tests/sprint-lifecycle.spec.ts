@@ -46,7 +46,8 @@ test('create, schedule, edit, start, finish and remove a plan through Backlog', 
   const sprint: Sprint = await reply.json();
   const main = section(page, sprint);
   await expect(main).toContainText('Receipt');
-  await button(main, 'Edit sprint').click();
+  await button(main, 'Sprint actions').click();
+  await page.getByRole('menuitem', { name: 'Edit sprint', exact: true }).click();
   await expect(dialog.getByLabel('Goal', { exact: true })).toHaveValue('Improve accuracy');
   await dialog.getByLabel('Name', { exact: true }).fill('Receipt fixes');
   const times = schedule('Receipt fixes');
@@ -77,10 +78,12 @@ test('create, schedule, edit, start, finish and remove a plan through Backlog', 
   expect((await p.get(task.number)).sprintId).toBe(carry.id);
   expect((await p.get(done.number)).sprintId).toBe(sprint.id);
   await page.locator('[data-backlog-filter]').fill('');
-  await button(next, 'Delete sprint').click();
+  await button(next, 'Sprint actions').click();
+  await page.getByRole('menuitem', { name: 'Delete sprint', exact: true }).click();
   await button(dialog, 'Cancel').click();
   await expect(next).toBeVisible();
-  await button(next, 'Delete sprint').click();
+  await button(next, 'Sprint actions').click();
+  await page.getByRole('menuitem', { name: 'Delete sprint', exact: true }).click();
   await submitDialog(page, 'Delete sprint');
   await expect(next).toHaveCount(0);
   await expect.poll(() => order(section(page))).toEqual([task.key]);
@@ -219,7 +222,9 @@ test('a confirmed move with failed reads cannot be repeated from the stale group
   await expect(page.getByRole('alert').filter({ hasText: /Couldn’t refresh/ })).toBeVisible();
   expect((await p.get(task.number)).sprintId).toBe(sp.id);
   await expect(button(page, 'Move ' + task.key)).toBeDisabled();
-  await expect(button(section(page, sp), 'Delete sprint')).toBeDisabled();
+  await button(section(page, sp), 'Sprint actions').click();
+  await expect(page.getByRole('menuitem', { name: 'Delete sprint', exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape');
   for (const path of ['**/boards/*/cards', '**/issue-options']) await page.unroute(path);
   await button(page.getByRole('alert').filter({ hasText: /Couldn’t refresh/ }), 'Refresh').click();
   await expect.poll(() => order(section(page, sp))).toEqual([task.key]);
@@ -247,7 +252,7 @@ test('touch planning adds a card to the intended sprint then moves it to Backlog
     const group = section(phone, sp);
     await button(group, 'Add issue').tap();
     const dialog = panel(phone);
-    await expect(combo(dialog, 'Sprint')).toHaveValue(sp.id);
+    await expect(button(dialog, 'Sprint: ' + sp.name)).toBeVisible();
     await dialog.getByLabel('Issue title').fill('Confirm totals');
     const create = phone.waitForResponse(
       (r) => r.url().endsWith('/issues') && r.request().method() === 'POST'

@@ -6,6 +6,7 @@
     Check,
     ChevronLeft,
     ChevronRight,
+    CircleDot,
     FileText,
     Mail,
     MailOpen,
@@ -15,6 +16,7 @@
   import { ApiError, getInbox, readAll, updateInbox, type InboxItem } from '$lib/api/client';
   import { Button } from '$lib/components/ui/button';
   import Avatar from '$lib/components/Avatar.svelte';
+  import { relativeTime } from '$lib/relative-time';
   import { dated } from '$lib/features/issues/fields';
   import { useSession } from '$lib/state/session';
   import { failure, newRetryKey, retryable } from '$lib/state/requests';
@@ -141,57 +143,58 @@
 </script>
 
 <div class="relative min-h-0 flex-1 overflow-auto">
-  <div class="mx-auto max-w-[760px] px-3 py-5 sm:px-5 sm:py-8 wrap-anywhere">
-    <header class="mb-5 flex flex-wrap items-center justify-between gap-3">
-      <div>
+  <div class="mx-auto max-w-[760px] px-5 py-8 wrap-anywhere">
+    <header class="mb-5 flex flex-wrap items-end gap-3">
+      <div class="flex-[1_1_280px]">
         <h1
           bind:this={heading}
           tabindex="-1"
-          class="text-xl font-semibold tracking-tight scroll-mt-5"
+          class="scroll-mt-5 text-[20px] font-semibold tracking-[-0.02em]"
         >
           Inbox
         </h1>
-        {#if data}<p class="text-muted-foreground" aria-live="polite">
+        {#if data}<p class="mt-[3px] text-muted-foreground" aria-live="polite">
             {data.unread ? data.unread + ' unread' : 'You are all caught up.'}
           </p>{/if}
       </div>
-      <Button
-        variant="outline"
-        disabled={locked || !data?.unread}
-        onclick={() => data && send({ action: 'all', through: data.through })}
-      >
-        <Check />Mark all as read
-      </Button>
-    </header>
-    <div class="flex items-center justify-between gap-2 mb-3">
       <div
-        role="group"
-        aria-label="Filter notifications"
-        class="inline-flex rounded-lg bg-muted p-0.5"
+        class="flex flex-wrap items-center gap-3 @max-[600px]:w-full @max-[600px]:flex-row-reverse @max-[600px]:justify-between"
       >
-        {#each ['All', 'Unread'] as label}
-          <button
-            type="button"
-            aria-pressed={unread === (label === 'Unread')}
-            disabled={locked}
-            class="rounded-md px-3 py-1 text-muted-foreground aria-pressed:text-foreground aria-pressed:bg-card aria-pressed:shadow-raised"
-            onclick={() => filter(label === 'Unread')}
+        <div class="flex items-center gap-1">
+          <div role="group" aria-label="Filter notifications" class="inline-flex items-center">
+            {#each ['All', 'Unread'] as label}
+              <button
+                type="button"
+                aria-pressed={unread === (label === 'Unread')}
+                disabled={locked}
+                class="min-h-[28px] rounded-md px-2 text-xs text-muted-foreground hover:bg-hover aria-pressed:bg-hover aria-pressed:font-medium aria-pressed:text-foreground pointer-coarse:min-h-9"
+                onclick={() => filter(label === 'Unread')}
+              >
+                {label}
+              </button>
+            {/each}
+          </div>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            class="text-muted-foreground pointer-coarse:size-9"
+            title="Refresh inbox"
+            aria-label="Refresh inbox"
+            disabled={pending || inbox.isFetching}
+            onclick={refresh}
           >
-            {label}
-          </button>
-        {/each}
+            <RefreshCw />
+          </Button>
+        </div>
+        <Button
+          variant="outline"
+          disabled={locked || !data?.unread}
+          onclick={() => data && send({ action: 'all', through: data.through })}
+        >
+          <Check />Mark all as read
+        </Button>
       </div>
-      <Button
-        variant="ghost"
-        size="icon"
-        title="Refresh inbox"
-        aria-label="Refresh inbox"
-        disabled={pending || inbox.isFetching}
-        onclick={refresh}
-      >
-        <RefreshCw />
-      </Button>
-    </div>
+    </header>
     {#if dismissed && data}
       <div class="flex flex-wrap items-center gap-2 mb-3 rounded-lg bg-muted px-3 py-2">
         <span role="status">Notification dismissed.</span>
@@ -242,29 +245,28 @@
       <p role="status" class="text-muted-foreground">Loading inbox…</p>
     {:else if data}
       {#if !data.items.length}
-        <p
-          role="status"
-          class="rounded-lg bg-card p-5 text-center text-muted-foreground shadow-raised"
-        >
+        <p role="status" class="rounded-[9px] p-5 text-center text-muted-foreground shadow-raised">
           {unread ? 'No unread notifications.' : 'No notifications yet.'}
         </p>
       {:else}
         <ul
           aria-label="Notifications"
           bind:this={list}
-          class="divide-y rounded-xl bg-card shadow-raised"
+          class="divide-y divide-border/70 rounded-[9px] shadow-raised"
         >
           {#each data.items as item (item.id)}
-            <li class="flex items-start gap-1 rounded-lg pr-2 hover:bg-hover">
+            <li
+              class="notice relative flex items-start pr-2 first:rounded-t-[9px] last:rounded-b-[9px] hover:bg-hover"
+            >
               <a
                 href={destination(item)}
-                class="flex grow items-start gap-2.5 rounded-lg py-3 pl-3 sm:pl-4"
+                class="flex flex-1 items-start gap-[9px] rounded-lg py-3 pr-1 pl-3.5"
                 aria-disabled={locked}
                 onclick={(e) => open(e, item)}
                 onauxclick={(e) => open(e, item)}
               >
                 <Avatar person={item.actor} size={28} />
-                <span class="grow">
+                <span class="flex-1">
                   <span class={{ 'font-medium': !item.read }}>
                     {#if !item.read}<span class="sr-only">Unread: </span>{/if}
                     {item.actor.name}
@@ -272,41 +274,52 @@
                     {item.issueKey ?? item.projectKey + ' Docs'}
                   </span>
                   <time
-                    class="inline-block text-xs text-muted-foreground"
+                    class="text-muted-foreground"
                     datetime={item.createdAt}
+                    title={dated(item.createdAt)}
                   >
-                    {dated(item.createdAt)}
+                    · {relativeTime(item.createdAt)}
                   </time>
-                  <span class="mt-1 flex items-start gap-1.5 text-secondary-foreground">
-                    {#if item.docId}<FileText class="mt-0.5 text-muted-foreground" />{/if}
+                  <span class="mt-1 flex items-start gap-[7px]">
+                    <span
+                      class="mt-px grid size-4 shrink-0 place-items-center rounded bg-muted text-secondary-foreground"
+                    >
+                      {#if item.docId}<FileText class="size-[11px]" />{:else}<CircleDot
+                          class="size-[11px]"
+                        />{/if}
+                    </span>
                     <span>{item.title}</span>
                   </span>
                 </span>
-                {#if !item.read}<span
-                    class="mt-1.5 size-2 shrink-0 rounded-full bg-accent-foreground"
-                  ></span>{/if}
               </a>
-              <div class="mt-2 flex flex-col sm:flex-row">
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  title={item.read ? 'Mark as unread' : 'Mark as read'}
-                  aria-label={item.read ? 'Mark as unread' : 'Mark as read'}
-                  disabled={locked}
-                  onclick={() => send({ action: item.read ? 'unread' : 'read', id: item.id })}
-                >
-                  {#if item.read}<Mail />{:else}<MailOpen />{/if}
-                </Button>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  title="Dismiss"
-                  aria-label="Dismiss"
-                  disabled={locked}
-                  onclick={() => send({ action: 'dismiss', id: item.id })}
-                >
-                  <X />
-                </Button>
+              <div class="flex shrink-0 flex-col items-end pt-[18px]">
+                <span
+                  class={['mr-1.5 size-[7px] rounded-full', { 'bg-accent-foreground': !item.read }]}
+                ></span>
+                <div class="row-actions mt-1 flex">
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    class="text-muted-foreground pointer-coarse:size-9"
+                    title={item.read ? 'Mark as unread' : 'Mark as read'}
+                    aria-label={item.read ? 'Mark as unread' : 'Mark as read'}
+                    disabled={locked}
+                    onclick={() => send({ action: item.read ? 'unread' : 'read', id: item.id })}
+                  >
+                    {#if item.read}<Mail />{:else}<MailOpen />{/if}
+                  </Button>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    class="text-muted-foreground pointer-coarse:size-9"
+                    title="Dismiss"
+                    aria-label="Dismiss"
+                    disabled={locked}
+                    onclick={() => send({ action: 'dismiss', id: item.id })}
+                  >
+                    <X />
+                  </Button>
+                </div>
               </div>
             </li>
           {/each}
@@ -335,3 +348,11 @@
     {/if}
   </div>
 </div>
+
+<style>
+  @media (hover: hover) and (pointer: fine) {
+    .notice:not(:hover, :focus-within) .row-actions {
+      opacity: 0;
+    }
+  }
+</style>

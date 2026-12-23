@@ -17,9 +17,17 @@
     options,
     issueKey,
     issueId,
+    footer,
+    timeCell,
     refresh
-  }: { options: IssueOptions; issueKey: string; issueId: string; refresh: () => Promise<void> } =
-    $props();
+  }: {
+    options: IssueOptions;
+    issueKey: string;
+    issueId: string;
+    footer?: HTMLElement;
+    timeCell?: HTMLElement;
+    refresh: () => Promise<void>;
+  } = $props();
   const session = useSession();
   const projectId = $derived(options.project.id);
   const tabs = ['All', 'Comments', 'History', 'Time'] as const;
@@ -46,11 +54,12 @@
     'link.create': 'added a link',
     'link.delete': 'removed a link'
   };
-  let tab = $state<(typeof tabs)[number]>('All');
+  let tab = $state<(typeof tabs)[number]>('Comments');
   $effect(() => {
     if (route.url.searchParams.has('comment') && untrack(() => tab === 'History' || tab === 'Time'))
       tab = 'Comments';
   });
+  let commentCount = $state(0);
   let historyPage = $state(1);
   let direction = $state<'asc' | 'desc'>('desc');
   const params = (page: number, order: string) =>
@@ -100,7 +109,7 @@
     if (
       !(target instanceof HTMLElement) ||
       target.isContentEditable ||
-      target.closest('input,textarea,select,[role="menu"],[role="combobox"]') ||
+      target.closest('input,textarea,select,[role="menu"],[role="combobox"],[data-rich-editor]') ||
       target.closest('[role="dialog"]') !== group.closest('[role="dialog"]')
     )
       return;
@@ -114,9 +123,7 @@
       // Document displays its own loading error.
       return;
     }
-    const composer = document
-      .getElementById(id + '-stream')
-      ?.querySelector<HTMLElement>('[role="textbox"][aria-label="Comment"]');
+    const composer = footer?.querySelector<HTMLElement>('[role="textbox"][aria-label="Comment"]');
     if (
       composer?.isContentEditable &&
       (document.activeElement === target || document.activeElement === document.body)
@@ -129,11 +136,11 @@
 
 <svelte:window onkeydown={commentShortcut} />
 
-<div class="mt-6 flex flex-wrap items-center justify-between gap-2 mb-2">
+<div class="mt-[26px] flex flex-wrap items-center justify-between gap-2 mb-2">
   <div
     role="tablist"
     aria-label="Activity"
-    class="inline-flex bg-muted rounded-lg p-0.5"
+    class="inline-flex bg-muted rounded-lg p-0.5 font-medium"
     bind:this={group}
   >
     {#each tabs as item, index}
@@ -149,6 +156,9 @@
         class="rounded-md py-1 px-2 text-muted-foreground aria-selected:text-foreground aria-selected:bg-card aria-selected:shadow-raised"
       >
         {item}
+        {#if item === 'Comments' && commentCount}
+          <span aria-hidden="true" class="tabular-nums">{commentCount}</span>
+        {/if}
       </button>
     {/each}
   </div>
@@ -166,18 +176,34 @@
   {/if}
 </div>
 <div role="tabpanel" id={id + '-stream'} aria-labelledby={id + tab}>
-  {#if tab === 'All' || tab === 'Comments'}
+  <!-- Keep the footer composer and property summary mounted across tab changes. -->
+  <div hidden={tab !== 'All' && tab !== 'Comments'}>
     <Discussion
       {options}
       {issueKey}
+      {footer}
+      bind:count={commentCount}
+      onPosting={async () => {
+        if (tab === 'History' || tab === 'Time') tab = 'Comments';
+        await tick();
+        group?.scrollIntoView({ block: 'nearest' });
+      }}
       target={{ kind: 'issue', id: issueId }}
       {refresh}
       bind:direction
     />
-  {/if}
-  {#if tab === 'All' || tab === 'Time'}
-    <Time {projectId} {issueId} {refresh} compact={tab === 'All'} />
-  {/if}
+  </div>
+  <div hidden={tab !== 'All' && tab !== 'Time'}>
+    <Time
+      {issueKey}
+      {projectId}
+      {issueId}
+      {refresh}
+      {timeCell}
+      showTime={() => (tab = 'Time')}
+      compact={tab === 'All'}
+    />
+  </div>
   {#if tab === 'All' || tab === 'History'}
     {#if history.isError}
       <p role="alert">
@@ -187,9 +213,9 @@
     {/if}
     {#if history.isPending}<p role="status">Loading history…</p>
     {:else if history.data && (!history.isError || retryable(history.error))}
-      <h4 class="font-medium text-muted-foreground mt-4">History ({history.data.total})</h4>
+      <h4 class="sr-only">History ({history.data.total})</h4>
       {#each history.data.items as entry (entry.id)}
-        <div class="flex items-start gap-2 py-2 text-muted-foreground">
+        <div class="flex items-start gap-2.5 py-1.5 text-muted-foreground">
           <Avatar person={entry.actor} />
           <div class="grow">
             <div class="flex flex-wrap items-baseline gap-x-2">

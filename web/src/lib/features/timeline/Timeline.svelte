@@ -7,7 +7,9 @@
     ChevronRight,
     ChevronsLeft,
     ChevronsRight,
-    Flag,
+    CalendarDays,
+    RefreshCw,
+    ChevronDown,
     ChartGantt
   } from '@lucide/svelte';
   import { tick } from 'svelte';
@@ -16,18 +18,25 @@
   import { failure, retryable } from '$lib/state/requests';
   import { Button } from '$lib/components/ui/button';
   import Avatar from '$lib/components/Avatar.svelte';
+  import Menu from '$lib/components/Menu.svelte';
+  import ProjectToolbar from '$lib/components/ProjectToolbar.svelte';
+  import BoardFilters from '../board/BoardFilters.svelte';
+  import BoardFilterChips from '../board/BoardFilterChips.svelte';
+  import { parseFilters, type Filters } from '../board/filters';
   import { focusWhenScrollable } from '$lib/scrollable';
   import IssueType from '../board/IssueType.svelte';
   import { preserveFocus } from '../board/focus';
-  import { dayLabel, iso, validDate } from './calendar';
+  import { dayLabel, iso, ordinal, validDate } from './calendar';
   import {
     dates,
     epicPage,
     extent,
+    filterRows,
     overdue,
     position,
     rowPage,
     rows,
+    sprintBand,
     sprintStatus,
     viewport,
     workspaceDay,
@@ -63,6 +72,21 @@
     new Set(page.state.timeline?.project === project.id ? page.state.timeline.collapsed : [])
   );
   const params = $derived(page.url.searchParams);
+  const userId = $derived(session.me.user.id);
+  const filters = $derived.by(() => {
+    const { q, assignee, status, type } = parseFilters(params);
+    return { q, assignee, status, type };
+  });
+  const filtered = $derived(filterRows(all, filters, userId));
+  const parents = $derived(new Set(filtered.map((row) => row.parent?.id)));
+  const colors = ['violet', 'blue', 'green', 'orange'];
+  const epicColors = $derived(
+    new Map(
+      all
+        .filter((row) => row.issue?.type === 'epic')
+        .map((row, i) => [row.id, 'var(--' + colors[i % colors.length] + ')'])
+    )
+  );
   const from = $derived(params.get('from'));
   const requested = $derived(params.get('page') ?? '1');
   const invalid = $derived(
@@ -72,7 +96,9 @@
       !/^[1-9]\d*$/.test(requested) ||
       !Number.isSafeInteger(+requested)
   );
-  const list = $derived(rowPage(all, collapsed, invalid ? 1 : +requested));
+  const list = $derived(rowPage(filtered, collapsed, invalid ? 1 : +requested));
+  const sprints = $derived(list.current.filter((row) => row.sprint));
+  const issues = $derived(list.current.filter((row) => row.issue));
   let instant = $state.raw(new Date());
   const today = $derived(workspaceDay(instant, session.me.timezone));
   $effect(() => {
@@ -81,6 +107,7 @@
   });
   const range = $derived(extent(all, today, session.me.weekStart));
   const view = $derived(viewport(range, !invalid && from ? from : undefined));
+  const band = $derived(sprintBand(sprints, view));
   const unavailable = $derived(
     invalid || +requested !== list.index || (from && from !== iso(view.start))
   );
@@ -88,28 +115,33 @@
   let axis = $state<HTMLDivElement>();
   let width = $state(0);
   let labelWidth = $state(0);
-  // Show whole week columns behind the frozen labels, even on a narrow screen.
-  const available = $derived(width - labelWidth);
-  const visibleWeeks = $derived(Math.max(1, Math.floor(available / 56)));
-  const weekWidth = $derived(Math.max(56, available / visibleWeeks));
-  const compact = $derived(view.weeks.length > visibleWeeks);
+  const canNavigate = $derived(range.earliest !== range.latest);
   function scrollToDay(percent: number) {
     if (!grid || !axis) return;
-    const trackWidth = axis.clientWidth;
-    const offset = (trackWidth * percent) / 100 - available / 2;
-    grid.scrollLeft = Math.round(offset / weekWidth) * weekWidth;
+    const available = width - labelWidth;
+    grid.scrollLeft = (axis.clientWidth * percent) / 100 - available / 2;
   }
-  // Preserve the horizontal scroll position on refetch if the window did not move.
+  // Keep the left edge stable on the default view and on data refreshes.
   const firstDay = $derived(view.start);
-  const markerPosition = $derived(view.marker);
   $effect(() => {
     void firstDay;
-    if (grid && axis) scrollToDay(markerPosition ?? 50);
+    if (grid) grid.scrollLeft = 0;
   });
   $effect.pre(() => {
     void list.current;
     if (grid) void preserveFocus(grid);
   });
+  function update(next: Filters) {
+    const url = new URL(page.url);
+    for (const field of ['q', 'assignee', 'status', 'type'] as const) {
+      const value = next[field];
+      if (value) url.searchParams.set(field, value);
+      else url.searchParams.delete(field);
+    }
+    url.searchParams.delete('page');
+    if (grid) grid.scrollTop = 0;
+    void goto(url, { keepFocus: true, noScroll: true, replaceState: true, state: page.state });
+  }
   function navigate(
     start: string | undefined,
     index: number = list.index,
@@ -141,7 +173,7 @@
     else next.add(id);
     // A page can start with a repeated parent whose only visible children
     // just disappeared. Keep its actual row and the URL in sync.
-    const target = epicPage(all, next, id);
+    const target = epicPage(filtered, next, id);
     const state = { ...page.state, timeline: { project: project.id, collapsed: [...next] } };
     if (target === +requested) replaceState(page.url, state);
     else {
@@ -150,6 +182,9 @@
       if (document.activeElement === document.body)
         grid?.querySelector<HTMLElement>('[data-epic-toggle="' + CSS.escape(id) + '"]')?.focus();
     }
+  }
+  function sprintLabel(row: Row) {
+    return [row.sprint!.name, status(row), dates(row), row.sprint!.timezone].join(' · ');
   }
   function status(row: Row) {
     if (row.sprint) return sprintStatus(row.sprint, instant);
@@ -169,42 +204,12 @@
     ></span>{/if}
 {/snippet}
 
-{#snippet track(row: Row)}
-  {const bar = $derived(position(row, view))}
-  {const issue = $derived(row.issue)}
-  {const epic = $derived(issue?.type === 'epic')}
-  <span class="track" aria-hidden="true">
-    {@render marker()}
-    {#if bar && bar.outside === undefined}
-      <span
-        data-timeline-bar={issue?.key ?? row.sprint?.id}
-        class={[
-          'bar',
-          {
-            epic,
-            sprint: !!row.sprint,
-            active: row.sprint?.state === 'active' && status(row) !== 'Scheduled',
-            earlier: bar.earlier,
-            later: bar.later
-          }
-        ]}
-        style:--tone={epic
-          ? 'var(--violet)'
-          : issue
-            ? (columns.get(issue.columnId)?.color ?? 'var(--blue)')
-            : 'var(--gray)'}
-        style:left={bar.left + '%'}
-        style:width={bar.width + '%'}
-      >
-        {#if row.sprint}<span>{row.sprint.name}</span>
-        {:else if epic && issue && issue.childCount}<i
-            style:width={(100 * issue.childDone) / issue.childCount + '%'}
-          ></i>{/if}
-      </span>
-    {:else if !bar}
-      <span class="undated">No dates yet</span>{/if}
-  </span>
-{/snippet}
+<ProjectToolbar view="timeline" projectKey={options.project.key}>
+  {#if data && all.some((row) => row.issue)}
+    <BoardFilters people={options.people} columns={options.columns} {userId} {filters} {update} />
+  {/if}
+</ProjectToolbar>
+<BoardFilterChips board={options} labels={options.labels} {filters} {update} />
 
 <div class="timeline">
   {#if query.isError || mismatch || stale}
@@ -227,6 +232,11 @@
       <h2>No work to show</h2>
       <p>Epics, issues and scheduled sprints will appear here.</p>
     </div>
+  {:else if data && !filtered.length}
+    <div class="empty" role="status">
+      <h2>No matching issues</h2>
+      <Button variant="outline" onclick={() => update({})}>Clear filters</Button>
+    </div>
   {:else if data}
     {#if unavailable}
       <div class="message" role="alert">
@@ -238,79 +248,6 @@
         </Button>
       </div>
     {/if}
-    <header>
-      <h2 aria-live="polite">{view.label}</h2>
-      <div class="controls" role="group" aria-label="Timeline dates">
-        {#if range.earliest !== range.latest}
-          <Button
-            variant="ghost"
-            size="icon"
-            title="First dates"
-            aria-label="First dates"
-            disabled={!view.previous}
-            onclick={() => navigate(iso(range.earliest))}
-          >
-            <ChevronsLeft />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            title="Previous dates"
-            aria-label="Previous dates"
-            disabled={!view.previous}
-            onclick={() => navigate(view.previous)}
-          >
-            <ChevronLeft />
-          </Button>
-        {/if}
-        <Button variant="outline" data-center onclick={() => jump()}>Today</Button>
-        {#if range.earliest !== range.latest}
-          <Button
-            variant="ghost"
-            size="icon"
-            title="Next dates"
-            aria-label="Next dates"
-            disabled={!view.next}
-            onclick={() => navigate(view.next)}
-          >
-            <ChevronRight />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            title="Last dates"
-            aria-label="Last dates"
-            disabled={!view.next}
-            onclick={() => navigate(iso(range.latest))}
-          >
-            <ChevronsRight />
-          </Button>
-        {/if}
-      </div>
-      {#if list.count > 1}
-        <div class="controls" role="group" aria-label="Timeline pages">
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Previous page"
-            disabled={list.index === 1}
-            onclick={() => turn(list.index - 1)}
-          >
-            <ChevronLeft />
-          </Button>
-          <span aria-live="polite">Page {list.index} of {list.count}</span>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Next page"
-            disabled={list.index === list.count}
-            onclick={() => turn(list.index + 1)}
-          >
-            <ChevronRight />
-          </Button>
-        </div>
-      {/if}
-    </header>
     <div
       class="gridview"
       role="region"
@@ -319,45 +256,131 @@
       bind:this={grid}
       bind:clientWidth={width}
     >
-      <div
-        class={['sheet', { compact }]}
-        style:--weeks={view.weeks.length}
-        style:--week={weekWidth + 'px'}
-      >
+      <div class="sheet" style:--weeks={view.weeks.length}>
         <div class="axis">
-          <div class="corner" bind:offsetWidth={labelWidth}>Issue <span>Read only</span></div>
+          <div class="corner" bind:offsetWidth={labelWidth}>
+            Issue
+            <h2 class="sr-only" aria-live="polite">{view.label}</h2>
+            {#if canNavigate || (grid && grid.scrollWidth > width)}
+              <div class="dates" role="group" aria-label="Timeline dates" title={view.label}>
+                {#if canNavigate}
+                  <button
+                    title="First dates"
+                    aria-label="First dates"
+                    disabled={!view.previous}
+                    onclick={() => navigate(iso(range.earliest))}
+                  >
+                    <ChevronsLeft />
+                  </button>
+                  <button
+                    title="Previous dates"
+                    aria-label="Previous dates"
+                    disabled={!view.previous}
+                    onclick={() => navigate(view.previous)}
+                  >
+                    <ChevronLeft />
+                  </button>
+                {/if}
+                <button
+                  class="center"
+                  data-center
+                  aria-label="Today"
+                  title={'Today · ' + dayLabel(today)}
+                  onclick={() => jump()}
+                >
+                  <span>Today</span><CalendarDays />
+                </button>
+                {#if canNavigate}
+                  <button
+                    title="Next dates"
+                    aria-label="Next dates"
+                    disabled={!view.next}
+                    onclick={() => navigate(view.next)}
+                  >
+                    <ChevronRight />
+                  </button>
+                  <button
+                    title="Last dates"
+                    aria-label="Last dates"
+                    disabled={!view.next}
+                    onclick={() => navigate(iso(range.latest))}
+                  >
+                    <ChevronsRight />
+                  </button>
+                {/if}
+              </div>
+            {/if}
+          </div>
           <div class="scale" bind:this={axis}>
             <div class="months">
               {#each view.months as month}
-                <span style:width={(100 * month.days) / view.span + '%'}>
-                  {month.days >= 12 ? month.label : month.days >= 7 ? month.label.slice(0, 3) : ''}
+                <span style:width={(100 * month.days) / view.span + '%'} title={month.label}>
+                  {month.days >= 14 ? month.label : month.days >= 5 ? month.label.slice(0, 3) : ''}
                 </span>
               {/each}
             </div>
             <div class="weeks">
-              {#each view.weeks as week}<span title={dayLabel(week)}>
-                  {dayLabel(week, false)}
-                </span>{/each}
+              {#each view.weeks as week}
+                <span title={dayLabel(week)}>{+week.slice(-2)}</span>
+              {/each}
             </div>
-            {#if view.marker !== undefined}<span
+            {#if view.marker !== undefined}
+              <span
                 data-today
                 class="today"
-                style:left={view.marker + '%'}
-                style:translate={-view.marker + '% 0'}
+                style:left={'clamp(22px, ' + view.marker + '%, 100% - 22px)'}
                 title={dayLabel(today)}
               >
                 Today
-              </span>{/if}
+              </span>
+            {/if}
           </div>
         </div>
-        {#each list.current as row (row.id)}
-          {const issue = $derived(row.issue)}
+        {#if sprints.length}
+          <div class="sprints" style:height={38 + (band.lanes - 1) * 26 + 'px'}>
+            <div class="corner">
+              <Menu
+                class="sprint-menu"
+                items={sprints.map((row) => ({
+                  name: sprintLabel(row),
+                  run: () => void jump(ordinal(row.start ?? row.end!))
+                }))}
+              >
+                <RefreshCw class="size-3.5" />Sprints<ChevronDown class="size-3" />
+              </Menu>
+              {#if sprints.length === 1}<span class="state">{status(sprints[0])}</span>{/if}
+            </div>
+            <div class="track">
+              {@render marker()}
+              {#each band.bars as { row, bar, lane } (row.id)}
+                <span
+                  class={[
+                    'bar',
+                    'sprint',
+                    { active: status(row) === 'Active', earlier: bar.earlier, later: bar.later }
+                  ]}
+                  data-timeline-bar={row.sprint?.id}
+                  title={sprintLabel(row)}
+                  style:top={8 + lane * 26 + 'px'}
+                  style:left={bar.left + '%'}
+                  style:width={bar.width + '%'}
+                >
+                  <span>{row.sprint?.name}</span>
+                  <span class="sr-only">{status(row)} · {dates(row)} · {row.sprint?.timezone}</span>
+                </span>
+              {/each}
+            </div>
+          </div>
+        {/if}
+        {#each issues as row (row.id)}
+          {const issue = $derived(row.issue!)}
+          {const epic = $derived(issue.type === 'epic')}
           {const label = $derived(dates(row))}
-          {const late = $derived(row.sprint ? status(row) === 'Overdue' : overdue(row, today))}
+          {const late = $derived(overdue(row, today))}
           {const bar = $derived(position(row, view))}
           <div class={['row', { child: !!row.parent }]}>
             <div class="lead">
-              {#if issue?.type === 'epic' && issue.childCount > 0}
+              {#if epic && parents.has(issue.id)}
                 <button
                   class="toggle"
                   data-epic-toggle={issue.id}
@@ -367,67 +390,74 @@
                 >
                   <ChevronRight />
                 </button>
-              {:else if row.parent}<span class="branch"></span>{/if}
+              {/if}
             </div>
-            {#if issue}
-              <button
-                class="item"
-                data-issue-key={issue.key}
-                onclick={(event) => open(issue.key, event.currentTarget)}
-                title={[
-                  issue.key,
-                  issue.title,
-                  status(row),
-                  issue.assignee?.name ?? 'Unassigned',
-                  label
-                ].join(' · ')}
-              >
-                <span class="identity">
-                  <IssueType type={issue.type} />
-                  <span class="copy">
-                    <span class={['title', { epic: issue.type === 'epic' }]}>{issue.title}</span>
-                    <span class="meta">
-                      <span>{issue.key}</span><span class={{ late }}>
-                        {late ? 'Overdue' : status(row)}
-                      </span>
-                      {#if issue.type === 'epic' && issue.childCount}<span>
-                          {issue.childDone}/{issue.childCount} done
-                        </span>{/if}
-                    </span>
-                    <span class={bar ? 'schedule' : 'sr-only'}>{label}</span>
-                  </span>
-                  <Avatar person={issue.assignee} />
-                  <span class="sr-only">
-                    {issue.type}, {issue.assignee?.name ?? 'Unassigned'}{row.parent
-                      ? ', child of ' + row.parent.key
-                      : ''}
-                  </span>
+            <button
+              class="item"
+              data-issue-key={issue.key}
+              onclick={(event) => open(issue.key, event.currentTarget)}
+              title={[
+                issue.key,
+                issue.title,
+                status(row),
+                issue.assignee?.name ?? 'Unassigned',
+                label,
+                ...(epic && issue.childCount
+                  ? [issue.childDone + '/' + issue.childCount + ' done']
+                  : [])
+              ].join(' · ')}
+            >
+              <span class="identity">
+                <IssueType type={issue.type} />
+                <span class={['title', { epic }]}>{issue.title}</span>
+                <span class="key">{issue.key}</span>
+                <span class="sr-only">
+                  {issue.type}, {status(row)}{late ? ', Overdue' : ''},
+                  {issue.assignee?.name ?? 'Unassigned'}, {label}
+                  {row.parent ? ', child of ' + row.parent.key : ''}
+                  {#if epic && issue.childCount}, {issue.childDone}/{issue.childCount} done{/if}
                 </span>
-                {@render track(row)}
-              </button>
-            {:else if row.sprint}
-              <div
-                class="item"
-                title={row.sprint.name + ' · ' + label + ' · ' + row.sprint.timezone}
-              >
-                <span class="identity">
-                  <Flag aria-hidden="true" /><span class="copy">
-                    <span class="title epic">{row.sprint.name}</span>
-                    <span class="meta">
-                      <span>Sprint</span><span class={{ late }}>
-                        {late ? 'Overdue' : status(row)}
-                      </span>
-                    </span>
-                    <span class="schedule">{label}</span>
+              </span>
+              <span class="track" aria-hidden="true">
+                {@render marker()}
+                {#if bar && bar.outside === undefined}
+                  <span
+                    data-timeline-bar={issue.key}
+                    class={['bar', { epic, earlier: bar.earlier, later: bar.later }]}
+                    style:--tone={epic
+                      ? epicColors.get(issue.id)
+                      : (columns.get(issue.columnId)?.color ?? 'var(--gray)')}
+                    style:left={bar.left + '%'}
+                    style:width={bar.width + '%'}
+                  >
+                    {#if epic && issue.childCount}<i
+                        style:width={(100 * issue.childDone) / issue.childCount + '%'}
+                      ></i>{/if}
                   </span>
-                </span>
-                {@render track(row)}
-              </div>
-            {/if}
+                  {#if !epic}
+                    <span
+                      class={['bar-label', { inset: bar.left + bar.width > 85 }]}
+                      style:--start={bar.left + '%'}
+                      style:--end={bar.left + bar.width + '%'}
+                    >
+                      <Avatar person={issue.assignee} size={18} />
+                      <span class={{ late }}>{late ? 'Overdue' : status(row)}</span>
+                    </span>
+                  {/if}
+                {:else if !bar}
+                  <span
+                    class="bar-label"
+                    style:--end={Math.min(85, (view.marker ?? 0) + 0.4) + '%'}
+                  >
+                    <span>No dates yet</span>
+                  </span>
+                {/if}
+              </span>
+            </button>
             {#if bar?.outside !== undefined}
               <button
                 class="jump"
-                aria-label={'Show dates for ' + (issue?.key ?? row.sprint?.name)}
+                aria-label={'Show dates for ' + issue.key}
                 onclick={(event) => jump(bar.outside, event.currentTarget)}
               >
                 {#if bar.earlier}<ChevronLeft />{/if}{dayLabel(
@@ -439,6 +469,29 @@
         {/each}
       </div>
     </div>
+    {#if list.count > 1}
+      <div class="pages" role="group" aria-label="Timeline pages">
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Previous page"
+          disabled={list.index === 1}
+          onclick={() => turn(list.index - 1)}
+        >
+          <ChevronLeft />
+        </Button>
+        <span aria-live="polite">Page {list.index} of {list.count}</span>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Next page"
+          disabled={list.index === list.count}
+          onclick={() => turn(list.index + 1)}
+        >
+          <ChevronRight />
+        </Button>
+      </div>
+    {/if}
   {/if}
 </div>
 
@@ -452,12 +505,11 @@
     font-variant-numeric: tabular-nums;
   }
   .message,
-  header,
-  .controls,
+  .pages,
+  .dates,
   .corner,
   .lead,
   .identity,
-  .meta,
   .jump,
   .months,
   .weeks,
@@ -465,27 +517,20 @@
     display: flex;
     align-items: center;
   }
-  .message,
-  header {
+  .message {
     gap: 8px 12px;
     padding: 10px 16px;
     border-bottom: 1px solid var(--border);
     flex-wrap: wrap;
-    flex: none;
-  }
-  .message {
     background: var(--muted);
   }
-  h2 {
-    font-size: 14px;
-    font-weight: 600;
-    letter-spacing: -0.01em;
-    margin-inline-end: auto;
-  }
-  .controls {
-    gap: 4px;
+  .pages {
+    border-top: 1px solid var(--border);
+    justify-content: flex-end;
+    padding: 4px 12px;
+    gap: 6px;
     font-size: 12px;
-    color: var(--secondary-foreground);
+    color: var(--muted-foreground);
   }
   .empty {
     padding: 72px 16px;
@@ -496,33 +541,36 @@
   }
   .empty h2 {
     font-size: 16px;
+    font-weight: 600;
     color: var(--foreground);
-    margin: 0;
   }
   .gridview {
-    --label: clamp(265px, 28cqw, 340px);
-    --lead: 30px;
+    --label: 300px;
+    --lead: 34px;
+    --rule: color-mix(in oklab, var(--border) 65%, transparent);
     flex: 1;
     min-height: 140px;
     overflow: auto;
     outline-offset: -3px;
-    scroll-padding: 72px 0 0 var(--label);
+    scroll-padding: 52px 0 0 var(--label);
   }
   .sheet {
-    min-width: calc(var(--label) + var(--weeks) * var(--week));
+    min-width: 1000px;
+    padding-bottom: 24px;
   }
   .axis,
+  .sprints,
   .row,
   .item {
     display: grid;
-    grid-template-columns: var(--label) 1fr;
+    grid-template-columns: var(--label) minmax(0, 1fr);
     position: relative;
   }
   .axis {
     position: sticky;
     top: 0;
     z-index: 5;
-    height: 56px;
+    height: 52px;
     border-bottom: 1px solid var(--border);
     background: var(--background);
   }
@@ -537,15 +585,47 @@
   }
   .corner {
     justify-content: space-between;
-    gap: 4px;
-    padding: 0 16px;
-    font-weight: 500;
-    color: var(--secondary-foreground);
-  }
-  .corner span {
-    font-size: 11px;
+    padding: 0 12px 0 16px;
     color: var(--muted-foreground);
-    font-weight: 400;
+  }
+  .corner :global(.sprint-menu) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: -6px;
+    padding: 5px 6px;
+    border-radius: 6px;
+  }
+  .state {
+    font-size: 11.5px;
+  }
+  .dates button,
+  .toggle {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+  }
+  .dates button:enabled:hover,
+  .toggle:hover,
+  .corner :global(.sprint-menu:hover) {
+    background: var(--hover-strong);
+  }
+  .dates button:disabled {
+    opacity: 0.42;
+    cursor: default;
+  }
+  .dates .center {
+    width: 50px;
+    font-size: 12px;
+  }
+  .dates :global(svg) {
+    width: 13px;
+    height: 13px;
+  }
+  .dates .center :global(svg) {
+    display: none;
   }
   .scale {
     position: relative;
@@ -554,16 +634,6 @@
   .weeks {
     height: 50%;
   }
-  .compact .months,
-  .compact .bar.sprint span {
-    display: none;
-  }
-  .compact .axis {
-    height: 40px;
-  }
-  .compact .weeks {
-    height: 100%;
-  }
   .months span,
   .weeks span {
     height: 100%;
@@ -571,151 +641,132 @@
     align-items: center;
     overflow: hidden;
     white-space: nowrap;
-    text-indent: 7px;
-    border-left: 1px solid var(--border);
-    font-size: 12px;
-    font-weight: 500;
+    text-indent: 8px;
   }
-  .months span:first-child,
-  .weeks span:first-child {
-    border: none;
+  .months span {
+    font-weight: 500;
+    flex: none;
+  }
+  .months span + span {
+    border-left: 1px solid var(--border);
   }
   .weeks span {
     flex: 1;
+    font-size: 11.5px;
     color: var(--muted-foreground);
-    font-size: 11px;
-    font-weight: 400;
   }
   .today,
   .line,
-  .bar {
+  .bar,
+  .bar-label {
     position: absolute;
   }
   .today {
-    bottom: -11px;
-    padding: 2px 7px;
-    pointer-events: none;
+    bottom: 3px;
+    translate: -50% 0;
+    padding: 1px 6px;
     border-radius: 5px;
-    color: var(--accent-foreground);
-    background: var(--accent);
-    box-shadow: 0 0 0 2px var(--background);
-    font-weight: 600;
-    font-size: 11.5px;
+    color: light-dark(white, #111);
+    background: var(--accent-foreground);
+    font-weight: 500;
+    font-size: 11px;
   }
   .line {
     top: 0;
-    bottom: 0;
-    border-left: 1px dashed var(--accent-foreground);
+    bottom: -1px;
+    z-index: 1;
+    width: 1.5px;
+    background: var(--accent-foreground);
+    opacity: 0.7;
+    pointer-events: none;
+  }
+  .row,
+  .sprints {
+    height: 38px;
+    border-bottom: 1px solid var(--rule);
   }
   .row {
-    grid-template-columns: var(--lead) 1fr;
-    min-height: 52px;
-    border-bottom: 1px solid var(--border);
+    grid-template-columns: var(--lead) minmax(0, 1fr);
   }
   .row:hover,
   .row:focus-within {
-    --surface: color-mix(in oklab, var(--foreground) 3%, var(--background));
-    background: var(--surface);
+    --surface: color-mix(in oklab, var(--foreground) 2.5%, var(--background));
   }
   .lead {
     border-right: none;
     justify-content: center;
   }
-  .branch {
-    width: 9px;
-    height: 10px;
-    border-left: 1px solid var(--input);
-    border-bottom: 1px solid var(--input);
-    border-bottom-left-radius: 3px;
-    margin-left: 10px;
-  }
-  .toggle {
-    display: grid;
-    place-items: center;
-    width: 26px;
-    height: 28px;
-    border-radius: 6px;
-  }
-  .toggle:hover {
-    background: var(--hover-strong);
+  .toggle :global(svg) {
+    width: 12px;
+    height: 12px;
+    color: var(--muted-foreground);
   }
   .toggle[aria-expanded='true'] :global(svg) {
     rotate: 90deg;
   }
   .item {
     grid-area: 1/2;
-    grid-template-columns: calc(var(--label) - var(--lead)) 1fr;
+    grid-template-columns: calc(var(--label) - var(--lead)) minmax(0, 1fr);
     text-align: left;
-    outline-offset: -3px;
   }
   .identity {
     left: var(--lead);
-    gap: 9px;
-    padding: 6px 12px 6px 2px;
-  }
-  .item:focus-visible .identity {
-    outline: 2px solid var(--accent-foreground);
-    outline-offset: -3px;
+    gap: 8px;
+    padding-right: 12px;
   }
   .child .identity {
-    padding-left: 10px;
+    padding-left: 2px;
   }
-  .copy {
-    display: grid;
-    gap: 2px;
-    flex: 1;
+  .item:focus-visible {
+    outline: none;
+  }
+  .item:focus-visible .identity {
+    outline: 2px solid var(--focus-outline);
+    outline-offset: -3px;
   }
   .title,
-  .meta span,
-  .bar span {
+  .key,
+  .bar.sprint > span:first-child,
+  .bar-label > span:last-child {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .title {
+    flex: 1;
+  }
   .title.epic {
     font-weight: 600;
   }
-  button.item:hover .title {
+  .key {
+    color: var(--muted-foreground);
+    font-size: 12px;
+    max-width: 40%;
+  }
+  .item:hover .title {
     color: var(--accent-foreground);
     text-decoration: underline;
   }
-  .meta {
-    flex-wrap: wrap;
-    gap: 2px 8px;
-    font-size: 11px;
-    color: var(--muted-foreground);
-  }
-  .meta span:first-child {
-    max-width: 100%;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .late {
-    color: var(--destructive);
-    font-weight: 500;
-  }
   .track {
     position: relative;
-    display: flex;
-    align-items: center;
     background: repeating-linear-gradient(
       90deg,
-      transparent 0 calc(100% / var(--weeks) - 1px),
-      var(--border) calc(100% / var(--weeks) - 1px) calc(100% / var(--weeks))
+      var(--rule) 0 1px,
+      transparent 1px calc(100% / var(--weeks))
     );
   }
   .bar {
-    top: 50%;
-    translate: 0 -50%;
+    top: 9px;
     height: 20px;
     border-radius: 6px;
     overflow: hidden;
     background: color-mix(in oklab, var(--tone) 26%, var(--background));
-    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tone) 48%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tone) 40%, transparent);
   }
   .bar.epic {
+    top: 12px;
     height: 14px;
-    border-radius: 8px;
+    border-radius: 7px;
   }
   .bar i {
     display: block;
@@ -723,15 +774,17 @@
     background: color-mix(in oklab, var(--tone) 75%, transparent);
   }
   .bar.sprint {
+    display: flex;
+    align-items: center;
     background: var(--muted);
+    box-shadow: none;
     color: var(--secondary-foreground);
-    height: 24px;
+    height: 22px;
     font-weight: 500;
-    font-size: 12px;
+    font-size: 11.5px;
   }
-  .bar span {
-    display: block;
-    padding: 3px 8px;
+  .bar.sprint > span:first-child {
+    margin-inline: 8px;
   }
   .bar.active {
     background: var(--accent);
@@ -745,25 +798,37 @@
     border-start-end-radius: 0;
     border-end-end-radius: 0;
   }
-  .undated,
-  .jump,
-  .schedule {
+  .bar-label,
+  .jump {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     font-size: 11.5px;
     color: var(--muted-foreground);
   }
-  .schedule {
-    letter-spacing: 0;
-    font-size: 11px;
-    line-height: 1.3;
+  .bar-label {
+    top: 9px;
+    height: 20px;
+    z-index: 2;
+    left: var(--end);
+    max-width: calc(100% - var(--end));
+    padding-left: 7px;
   }
-  .undated {
-    position: sticky;
-    display: block;
-    width: fit-content;
-    left: calc(var(--label) + 10px);
-    margin-left: 10px;
-    background: var(--surface, var(--background));
-    padding: 2px 4px;
+  .bar-label.inset {
+    left: auto;
+    right: calc(100% - max(var(--start), 42%) + 4px);
+    max-width: 40%;
+  }
+  .bar-label :global(.avatar) {
+    font-size: 8px !important;
+  }
+  .bar-label > span:last-child {
+    background: var(--background);
+    border-radius: 4px;
+    padding-right: 4px;
+  }
+  .late {
+    color: var(--destructive);
   }
   .jump {
     position: sticky;
@@ -775,42 +840,47 @@
     color: var(--accent-foreground);
     min-height: 30px;
     padding: 2px 6px;
-    background: var(--surface, var(--background));
-    gap: 4px;
+    background: var(--background);
     border-radius: 6px;
   }
   .jump:hover {
     background: var(--accent);
   }
-
-  @container (max-width:720px) {
+  @container (max-width:560px) {
     .gridview {
-      --label: clamp(145px, 46cqw, 220px);
-      --lead: 26px;
+      --label: 158px;
     }
-    .identity {
-      gap: 6px;
-      padding-inline: 2px 7px;
+    .sheet {
+      min-width: 760px;
     }
-    .child .identity {
-      padding-left: 4px;
-    }
-    .identity :global(.avatar),
-    .corner span {
-      display: none;
-    }
-    .meta {
-      gap: 2px 6px;
-    }
-    .meta span {
-      white-space: normal;
-      overflow-wrap: anywhere;
+    .key {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
     }
     .corner {
-      padding-inline: 10px;
+      padding-inline: 8px 4px;
+      font-size: 12px;
     }
-    header {
-      padding: 8px 10px;
+    .dates button,
+    .dates .center {
+      width: 23px;
+    }
+    .dates .center span {
+      display: none;
+    }
+    .dates .center :global(svg) {
+      display: block;
+    }
+    .sprints .corner {
+      padding-inline: 10px 6px;
+    }
+    .corner :global(.sprint-menu) {
+      gap: 4px;
+    }
+    .state {
+      font-size: 11px;
     }
   }
 </style>

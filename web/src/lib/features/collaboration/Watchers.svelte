@@ -1,9 +1,9 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { Eye, EyeOff } from '@lucide/svelte';
+  import { Eye } from '@lucide/svelte';
+  import { Popover } from 'bits-ui';
   import { createQuery } from '@tanstack/svelte-query';
   import { getWatchers, setWatching, type IssueWatchers } from '$lib/api/client';
-  import { Button } from '$lib/components/ui/button';
   import { useSession } from '$lib/state/session';
   import { failure, retryable } from '$lib/state/requests';
   import { useWrite } from '../issues/write';
@@ -38,27 +38,77 @@
   }
 </script>
 
-<div class="mt-3">
-  {#if watchers.isError}
-    <ReadError error={watchers.error} retry={() => watchers.refetch()} />
-  {/if}
-  {#if data}
-    <div class="flex items-baseline flex-wrap gap-2">
-      <Button size="sm" variant="outline" disabled={draft.pending || refreshing} onclick={toggle}>
-        {#if data.watching}<EyeOff />Unwatch{:else}<Eye />Watch{/if}
-      </Button>
-      <details class="min-w-0 flex-1">
-        <summary class="cursor-pointer text-muted-foreground py-1">
-          {data.count}
-          {data.count === 1 ? 'watcher' : 'watchers'}
-        </summary>
-        <p>
-          {data.people.map((p) => p.name).join(', ') || 'No watchers yet.'}
-          {#if data.count > data.people.length}
-            and {data.count - data.people.length} more{/if}
-        </p>
-      </details>
-    </div>
-    {#if draft.error}<p role="alert">{failure(draft.error)}</p>{/if}
-  {/if}
-</div>
+{#if data}
+  <div class={['watchers', { watching: data.watching }]}>
+    <button
+      type="button"
+      title={data.watching ? 'Unwatch' : 'Watch'}
+      aria-label={data.watching ? 'Unwatch' : 'Watch'}
+      disabled={draft.pending || refreshing}
+      onclick={toggle}
+    >
+      <Eye />
+    </button>
+    <Popover.Root>
+      <Popover.Trigger
+        class="h-[30px] pr-[7px] pl-1.5 rounded-md hover:bg-hover-strong"
+        aria-label={data.count + (data.count === 1 ? ' watcher' : ' watchers')}
+        title="Watchers"
+      >
+        {data.count}
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          align="end"
+          sideOffset={4}
+          collisionPadding={8}
+          aria-label="Watchers"
+          class="z-[60] w-56 max-h-52 overflow-auto rounded-lg p-3 bg-popover shadow-popup wrap-anywhere"
+        >
+          <p class="font-medium mb-1">{data.count} {data.count === 1 ? 'watcher' : 'watchers'}</p>
+          <p class="text-secondary-foreground">
+            {data.people.map((p) => p.name).join(', ') || 'No watchers yet.'}
+            {#if data.count > data.people.length}
+              and {data.count - data.people.length} more{/if}
+          </p>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  </div>
+{/if}
+{#if watchers.isError || draft.error}
+  <div class="watch-error order-last basis-full">
+    {#if watchers.isError}
+      <ReadError error={watchers.error} retry={() => watchers.refetch()} />
+    {/if}
+    {#if draft.error}
+      <p role="alert">
+        {failure(draft.error)}
+        <button type="button" class="underline" onclick={() => draft.reset()}>Dismiss</button>
+      </p>
+    {/if}
+  </div>
+{/if}
+
+<style>
+  .watchers {
+    display: flex;
+    flex: none;
+    align-items: center;
+    color: var(--secondary-foreground);
+    border-radius: 7px;
+    font-weight: 500;
+  }
+  .watchers.watching {
+    color: var(--accent-foreground);
+    background: var(--accent);
+  }
+  .watchers button {
+    padding: 0 2px 0 7px;
+    height: 30px;
+    border-radius: 6px;
+  }
+  .watchers button:hover {
+    background: var(--hover-strong);
+  }
+</style>

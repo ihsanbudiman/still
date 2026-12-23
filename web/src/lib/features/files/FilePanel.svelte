@@ -1,7 +1,15 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { createMutation, createQuery } from '@tanstack/svelte-query';
-  import { ChevronLeft, ChevronRight, Download, Eye, Paperclip, Trash2 } from '@lucide/svelte';
+  import {
+    ChevronLeft,
+    ChevronRight,
+    Download,
+    Eye,
+    Paperclip,
+    Plus,
+    Trash2
+  } from '@lucide/svelte';
   import {
     ApiError,
     getDocAttachments,
@@ -57,6 +65,7 @@
   const uid = $props.id();
   let chooser = $state<HTMLInputElement>();
   let browse = $state<HTMLButtonElement>();
+  let attach = $state<HTMLButtonElement | null>(null);
   let dragging = $state(false);
   let pending = $state(false);
   let retry = $state.raw<Attempt>();
@@ -145,11 +154,28 @@
   }
 </script>
 
-<section class="my-5 grid gap-2 wrap-anywhere" aria-label="Attachments">
-  <h3 id={uid} tabindex="-1" class="font-medium">
-    Attachments
-    {#if data}<span class="ml-1 font-normal text-muted-foreground">{data.total}</span>{/if}
-  </h3>
+<section class="grid gap-2 wrap-anywhere my-[22px]" aria-label="Attachments">
+  <div class="flex items-center gap-2">
+    <h3 id={uid} tabindex="-1" class="font-semibold grow">
+      Attachments
+      {#if data?.total}<span class="ml-1 font-normal text-muted-foreground">
+          {data.total}
+        </span>{/if}
+    </h3>
+    {#if writable && data}
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        aria-label="Attach a file"
+        title="Attach a file"
+        disabled={locked}
+        bind:ref={attach}
+        onclick={() => chooser?.click()}
+      >
+        <Plus />
+      </Button>
+    {/if}
+  </div>
   {#if files.isError}
     <p role="alert">
       {failure(files.error)}
@@ -184,6 +210,7 @@
       bind:this={browse}
       class={[
         'flex items-center justify-center gap-2 rounded-lg border border-dashed border-input p-3 hover:bg-hover aria-disabled:opacity-50',
+        'drop-zone',
         { dragging }
       ]}
       aria-disabled={locked}
@@ -201,11 +228,9 @@
       }}
     >
       <Paperclip />
-      <span>
-        <span class="font-medium">Attach a file</span>
-      </span>
+      Drop files here, or browse
     </button>
-    <p id={uid + '-hint'} class="text-xs text-muted-foreground">
+    <p id={uid + '-hint'} class="sr-only">
       Drop here or browse for a PNG, JPEG, PDF or text file (.txt) up to 25 MiB.
     </p>
   {/if}
@@ -339,7 +364,10 @@
     interactOutsideBehavior={pending ? 'ignore' : 'close'}
     onCloseAutoFocus={(e) => {
       e.preventDefault();
-      (removeButton?.isConnected && !removeButton.disabled ? removeButton : browse)?.focus();
+      (removeButton?.isConnected && !removeButton.disabled
+        ? removeButton
+        : (attach ?? browse)
+      )?.focus();
     }}
   >
     <div class="p-5 wrap-anywhere">
@@ -365,6 +393,16 @@
 </Dialog.Root>
 
 <style>
+  .drop-zone {
+    height: 52px;
+    border-radius: 9px;
+    color: var(--muted-foreground);
+  }
+  .drop-zone:hover,
+  .drop-zone.dragging {
+    border-color: var(--accent-foreground);
+    color: var(--accent-foreground);
+  }
   .dragging {
     background: var(--accent);
     border-color: var(--accent-foreground);

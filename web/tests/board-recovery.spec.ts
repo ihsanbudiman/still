@@ -246,10 +246,17 @@ for (const initialStatus of ['retained', 'removed']) {
       await expect(switcher(page, 'Board')).toBeVisible();
       const dialog = page.getByRole('dialog');
       const title = dialog.getByLabel('Issue title');
-      const status = combo(dialog, 'Status');
+      const status = dialog.getByRole('button', { name: /^Status: / });
+      async function selectStatus() {
+        await status.click();
+        await button(
+          page.getByRole('dialog', { name: 'Status', exact: true }),
+          p.options.columns[2].name
+        ).click();
+      }
       await page.keyboard.press('c');
       await title.fill('Draft for later');
-      if (initialStatus === 'retained') await status.selectOption(p.options.columns[2].id);
+      if (initialStatus === 'retained') await selectStatus();
       await page.keyboard.press('Escape');
       await columnAction(page, 'To do', 'Delete column');
       await expect(dialog).toContainText('0 live · 0 deleted');
@@ -260,9 +267,9 @@ for (const initialStatus of ['retained', 'removed']) {
       if (initialStatus === 'removed') {
         await expect(dialog.getByRole('alert')).toContainText('Choose a new status');
         await expect(button(dialog, 'Create issue')).toBeDisabled();
-        await status.selectOption(p.options.columns[2].id);
+        await selectStatus();
       }
-      await expect(status).toHaveValue(p.options.columns[2].id);
+      await expect(status).toHaveAccessibleName('Status: ' + p.options.columns[2].name);
       await submitDialog(page, 'Create issue');
       expect(await p.get(1)).toMatchObject({
         title: 'Draft for later',

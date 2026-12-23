@@ -136,6 +136,7 @@
 
 <BoardDialog
   {title}
+  width={action === 'complete' || action === 'delete' ? 440 : 480}
   locked={busy}
   {disabled}
   {submit}
@@ -200,7 +201,6 @@
       <textarea
         rows="2"
         maxlength="2000"
-        class="resize-y rounded-lg bg-card shadow-control font-normal px-2 py-1.5"
         placeholder="What should be true when the sprint ends?"
         value={fields.goal}
         oninput={(e) => update({ goal: e.currentTarget.value })}></textarea>

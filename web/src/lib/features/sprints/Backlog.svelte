@@ -2,9 +2,16 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { tick, untrack } from 'svelte';
-  import { ChevronRight, Flag, Pencil, Plus, Search, Trash2 } from '@lucide/svelte';
+  import { ChevronRight, Flag, Plus } from '@lucide/svelte';
   import { planIssue, type Board, type Issue, type IssueOptions } from '$lib/api/client';
   import { Button } from '$lib/components/ui/button';
+  import ProjectToolbar from '$lib/components/ProjectToolbar.svelte';
+  import BoardFilters from '../board/BoardFilters.svelte';
+  import BoardFilterChips from '../board/BoardFilterChips.svelte';
+  import { filterQuery, hasIssueFilters, parseFilters, type Filters } from '../board/filters';
+  import SprintActions from './SprintActions.svelte';
+  import SprintDates from './SprintDates.svelte';
+  import { sprintClock } from './schedule.svelte';
   import { focusWhenScrollable } from '$lib/scrollable';
   import { retryable } from '$lib/state/requests';
   import { useSession } from '$lib/state/session';
@@ -52,36 +59,35 @@
   const revision = $derived(board.project.revision);
   const split = $derived(snapshot.incomplete || revision !== options.project.revision);
   const active = $derived(options.sprints.find((s) => s.state === 'active'));
-  let now = $state(Date.now());
-  const baseline = $derived(active?.baselineAt ? Date.parse(active.baselineAt) : 0);
-  const scheduled = $derived(baseline > now);
-  $effect(() => {
-    if (baseline <= now) return;
-    const timer = setTimeout(
-      () => (now = Date.now()),
-      Math.min(Math.max(baseline - Date.now(), 0), 2_000_000_000)
-    );
-    return () => clearTimeout(timer);
-  });
+  const clock = sprintClock(() => active);
+  const scheduled = $derived(clock.scheduled);
 
   let viewport: HTMLDivElement;
-  const query = $derived(page.url.searchParams.get('q') ?? '');
+  // Sprint planning always includes every open sprint as a drop target.
+  const filters = $derived({ ...parseFilters(page.url.searchParams), sprint: undefined });
+  const query = $derived(filterQuery(filters));
   let collapsed = $state<Record<string, boolean>>({});
   let expanded = $state<Record<string, number>>({});
   $effect.pre(() => {
     void query;
     expanded = {};
   });
-  function search(value: string) {
-    void goto(backlogSearchUrl(page.url, value), {
+  function update(next: Filters) {
+    const url = backlogSearchUrl(page.url, next.q ?? '');
+    for (const key of ['type', 'label', 'priority', 'status', 'assignee'] as const) {
+      const value = next[key];
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    }
+    void goto(url, {
       replaceState: true,
       keepFocus: true,
       noScroll: true,
       state: page.state
     });
   }
-  const results = $derived(searchGroups(board, snapshot, query));
-  const filtering = $derived(!!query.trim());
+  const results = $derived(searchGroups(board, snapshot, filters, session.me.user.id));
+  const filtering = $derived(hasIssueFilters(filters));
   let refreshing = $state(false);
   const blocked = $derived(stale || split || refreshing);
   const { draft, save } = useWrite<Plan, Issue>(projectId, 'backlog-move');
@@ -146,10 +152,10 @@
     if (!viewport?.isConnected || document.querySelector('[role="dialog"],[role="menu"]')) return;
     reveal((id && groupButton(id)) || (trigger?.isConnected && trigger) || groupButton(null));
   }
-  function lifecycle(event: MouseEvent, action: Action, group?: Group) {
-    if (!manage || saving) return;
-    now = Date.now();
-    origin = event.currentTarget as HTMLElement;
+  function lifecycle(trigger: HTMLElement, action: Action, group?: Group) {
+    if (!manage || saving || (action === 'delete' && blocked)) return;
+    clock.update();
+    origin = trigger;
     sprint =
       outstanding.find(
         (item) => item.value.action === action && item.value.original?.id === group?.sprint?.id
@@ -212,6 +218,19 @@
   }
 </script>
 
+<ProjectToolbar view="backlog" projectKey={options.project.key}>
+  <BoardFilters
+    backlog
+    people={board.people}
+    columns={board.columns}
+    labels={options.labels}
+    userId={session.me.user.id}
+    {filters}
+    {update}
+  />
+</ProjectToolbar>
+<BoardFilterChips {board} labels={options.labels} {filters} {update} />
+
 <div
   class="viewport flex-1 overflow-auto"
   bind:this={viewport}
@@ -219,35 +238,21 @@
   role="region"
   aria-label="Sprint planning"
 >
-  <div class="mx-auto max-w-[1180px] grid grid-cols-1 gap-3.5 p-3 sm:p-4 pb-10">
-    <div class="summary flex flex-wrap items-center gap-3">
+  <div class="plan mx-auto max-w-[1180px] grid grid-cols-1 gap-3.5">
+    <div class="flex items-center gap-3">
       <div class="mr-auto">
-        <h2 class="text-base font-semibold">Plan your sprints</h2>
+        <h2 class="text-[17px] font-semibold tracking-[-0.015em]">Plan your sprints</h2>
         <p class="text-muted-foreground">
           {writable
-            ? 'Drag issues or use Move to choose a sprint and position.'
+            ? 'Drag issues from the backlog into a sprint.'
             : 'Explore planned work and the backlog.'}
+          {#if writable}<span class="sr-only">
+              Or use Move to choose a sprint and position.
+            </span>{/if}
         </p>
       </div>
-      <label
-        class="flex items-center gap-2 rounded-lg px-2 shadow-control bg-card text-muted-foreground"
-      >
-        <Search />
-        <input
-          aria-label="Search backlog"
-          type="search"
-          data-backlog-filter
-          placeholder="Search backlog"
-          class="h-8 text-foreground w-40"
-          value={query}
-          oninput={(e) => search(e.currentTarget.value)}
-          onkeydown={(e) => {
-            if (e.key === 'Escape' && !query) e.currentTarget.blur();
-          }}
-        />
-      </label>
       {#if manage}
-        <Button disabled={saving} onclick={(event) => lifecycle(event, 'create')}>
+        <Button disabled={saving} onclick={(event) => lifecycle(event.currentTarget, 'create')}>
           <Plus />Create sprint
         </Button>
       {/if}
@@ -283,7 +288,7 @@
               variant="outline"
               class="justify-self-start max-w-full"
               onclick={(e) => {
-                now = Date.now();
+                clock.update();
                 origin = e.currentTarget;
                 sprint = item.value;
               }}
@@ -314,50 +319,51 @@
         <header>
           <h3 class="max-w-full">
             <button
-              class="flex items-center gap-1.5 font-semibold max-w-full rounded-md py-1 pr-1"
+              class="flex items-center gap-2.5 font-semibold max-w-full rounded-md py-1"
               aria-label={'Toggle ' + group.name}
               aria-expanded={!folded}
               onclick={() => (collapsed[key] = !folded)}
             >
-              <ChevronRight class={folded ? '' : 'rotate-90'} /><span
-                class="truncate"
-                title={group.name}
-              >
+              <ChevronRight
+                class={['size-3.5 ml-0.5 text-muted-foreground', { 'rotate-90': !folded }]}
+              /><span class="truncate" title={group.name}>
                 {group.name}
               </span>
             </button>
           </h3>
           {#if item}
-            <span class={['badge', { active: item.state === 'active' }]}>
-              {item.state === 'planned' ? 'Planned' : scheduled ? 'Scheduled' : 'Active'}
-            </span>
+            {#if item.state === 'active'}
+              <span class="badge active">{scheduled ? 'Scheduled' : 'Active'}</span>
+            {:else}
+              <span class="sr-only">Planned</span>
+            {/if}
             {#if item.startDate}
-              <span class="text-muted-foreground text-xs" title={item.timezone}>
-                {item.startDate} – {item.endDate}
-              </span>
+              <span class="dates"><SprintDates sprint={item} /></span>
             {/if}
           {/if}
           <span class="text-muted-foreground tabular-nums">
             {#if filtering}{items.length} of
             {/if}{group.cards.length}
-            {group.cards.length === 1 ? 'issue' : 'issues'} · {group.points}
-            {group.points === 1 ? 'point' : 'points'}
+            {group.cards.length === 1 ? 'issue' : 'issues'}
+            <span class="sr-only"> · {group.points} {group.points === 1 ? 'point' : 'points'}</span>
           </span>
-          <div class="flex gap-1 ml-auto tabular-nums">
-            {#each ['todo', 'active', 'done'] as category, i}
-              {const points = $derived(group.estimates[category as keyof typeof group.estimates])}
-              {const label = $derived(['Not started', 'In progress', 'Done'][i])}
-              <span
-                class="badge"
-                style:--tone={['var(--gray)', 'var(--amber)', 'var(--green)'][i]}
-                title={label + ': ' + points + ' points'}
-              >
-                <span class="sr-only">{label} points: </span>{points}
-              </span>
-            {/each}
+          <div class="flex gap-[3px] ml-auto tabular-nums" title={group.points + ' points'}>
+            {#if group.points}
+              {#each ['todo', 'active', 'done'] as category, i}
+                {const points = $derived(group.estimates[category as keyof typeof group.estimates])}
+                {const label = $derived(['Not started', 'In progress', 'Done'][i])}
+                <span
+                  class="badge"
+                  style:--tone={['var(--gray)', 'var(--amber)', 'var(--green)'][i]}
+                  title={label + ': ' + points + ' points'}
+                >
+                  <span class="sr-only">{label} points: </span>{points}
+                </span>
+              {/each}
+            {/if}
           </div>
           {#if manage && item}
-            <div class="flex items-center gap-1">
+            <div class="flex items-center gap-[9px]">
               {#if item.state === 'active'}
                 <Button
                   size="sm"
@@ -366,7 +372,7 @@
                   title={scheduled
                     ? 'Scheduled for ' + item.startDate + ' · ' + item.timezone
                     : undefined}
-                  onclick={(e) => lifecycle(e, 'complete', group)}
+                  onclick={(e) => lifecycle(e.currentTarget, 'complete', group)}
                 >
                   Complete sprint
                 </Button>
@@ -380,40 +386,24 @@
                     : !group.cards.length
                       ? 'Add an issue first'
                       : undefined}
-                  onclick={(e) => lifecycle(e, 'start', group)}
+                  onclick={(e) => lifecycle(e.currentTarget, 'start', group)}
                 >
                   Start sprint
                 </Button>
               {/if}
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Edit sprint"
-                title="Edit sprint"
-                disabled={saving}
-                onclick={(e) => lifecycle(e, 'edit', group)}
-              >
-                <Pencil />
-              </Button>
-              {#if item.state === 'planned'}
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Delete sprint"
-                  title="Delete sprint"
-                  disabled={saving || blocked}
-                  onclick={(e) => lifecycle(e, 'delete', group)}
-                >
-                  <Trash2 />
-                </Button>
-              {/if}
+              <SprintActions
+                planned={item.state === 'planned'}
+                {saving}
+                {blocked}
+                run={(trigger, action) => lifecycle(trigger, action, group)}
+              />
             </div>
           {/if}
         </header>
         {#if !folded}
           {#if item?.goal}
             <p
-              class="border-t flex items-start gap-2 px-4 py-2 text-muted-foreground wrap-anywhere whitespace-pre-wrap"
+              class="border-t flex items-start gap-2 px-3.5 py-[9px] text-muted-foreground wrap-anywhere whitespace-pre-wrap"
             >
               <Flag class="mt-0.5" />{item.goal}
             </p>
@@ -452,7 +442,7 @@
           {/each}
           <div
             class={[
-              'relative flex flex-wrap items-center gap-2 border-t px-2 py-1 empty:hidden',
+              'relative flex flex-wrap items-center gap-2 border-t px-2 py-[5px] empty:hidden',
               { anchor: hovering && (!before || next?.id === before) }
             ]}
           >
@@ -520,15 +510,18 @@
   .viewport {
     outline-offset: -2px;
   }
+  .plan {
+    padding: 16px 16px 40px;
+  }
   header {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: 6px 9px;
-    padding: 7px 10px;
+    padding: 7px 12px 7px 8px;
     min-height: 46px;
     border-radius: inherit;
-    background: color-mix(in oklab, var(--muted) 60%, var(--card));
+    background: color-mix(in oklab, var(--muted) 55%, var(--card));
   }
   header:not(:last-child) {
     border-bottom-left-radius: 0;
@@ -538,7 +531,7 @@
     --tone: var(--gray);
     color: color-mix(in oklab, var(--tone) 42%, var(--foreground));
     background: color-mix(in oklab, var(--tone) 14%, transparent);
-    padding: 1px 6px;
+    padding: 1px 5px;
     min-width: 22px;
     text-align: center;
     border-radius: 5px;
@@ -547,6 +540,8 @@
   }
   .badge.active {
     --tone: var(--green);
+    padding: 2px 7px;
+    font-weight: 500;
   }
   .hovering {
     outline: 2px solid var(--accent-foreground);
@@ -562,14 +557,11 @@
     background: var(--accent-foreground);
   }
   @container (max-width:560px) {
-    .summary > div {
-      width: 100%;
+    .plan {
+      padding: 12px 10px;
     }
-    .summary label {
-      flex: 1;
-    }
-    .summary input {
-      width: 100%;
+    .dates {
+      display: none;
     }
   }
 </style>

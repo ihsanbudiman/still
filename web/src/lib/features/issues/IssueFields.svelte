@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { sprintLabel } from '$lib/sprint-name';
+  import type { Snippet } from 'svelte';
+  import { dayLabel } from '../timeline/calendar';
+  import { membershipLabel, sprintLabel } from '$lib/sprint-name';
   import {
     Calendar,
     CalendarRange,
@@ -12,7 +14,8 @@
     RefreshCw,
     Tag,
     User,
-    Workflow
+    ChevronRight,
+    Clock
   } from '@lucide/svelte';
   import type { IssueOptions, Issue, Label, IssueType, Priority } from '$lib/api/client';
   import Avatar from '$lib/components/Avatar.svelte';
@@ -20,9 +23,10 @@
   import PriorityMark from '../board/PriorityMark.svelte';
   import StatusMark from '../board/StatusMark.svelte';
   import { allTypes, priorities, label } from '../board/options';
-  import { overdue, type Fields } from './fields';
+  import { dated, overdue, type Fields } from './fields';
   import PlacementSelect from '../board/PlacementSelect.svelte';
   import ParentPicker from './ParentPicker.svelte';
+  import DateChoice from './DateChoice.svelte';
   import NewOption from './NewOption.svelte';
 
   let {
@@ -31,6 +35,9 @@
     issue,
     update,
     owner,
+    extrasOnly = false,
+    expanded = $bindable(false),
+    time,
     creating = $bindable(false)
   }: {
     options: IssueOptions;
@@ -38,6 +45,9 @@
     issue?: Issue;
     update?: (changes: Partial<Fields>) => void;
     owner: string;
+    extrasOnly?: boolean;
+    expanded?: boolean;
+    time?: Snippet;
     creating?: boolean;
   } = $props();
   const column = $derived(options.columns.find((x) => x.id === fields.columnId));
@@ -56,16 +66,7 @@
       ? issue.sprintId
       : undefined;
   });
-  const sprint = $derived(options.sprints.find((s) => s.id === membership));
-  const sprintName = $derived(
-    membership === undefined
-      ? 'From parent'
-      : membership === null
-        ? 'Backlog'
-        : sprint
-          ? sprintLabel(sprint.name) + (sprint.state === 'completed' ? ' · Completed' : '')
-          : 'Unavailable sprint'
-  );
+  const sprintName = $derived(membershipLabel(options.sprints, membership));
   const labels = $derived([
     ...options.labels,
     ...fields.labels.filter((x) => !options.labels.some((y) => x.id === y.id))
@@ -81,6 +82,12 @@
         : [...fields.labels, item]
     });
   }
+  const labelsId = $props.id();
+  let editingLabels = $state(false);
+  let searchLabels = $state('');
+  const matches = $derived(
+    labels.filter((item) => item.name.toLowerCase().includes(searchLabels.trim().toLowerCase()))
+  );
   let addingLabel = $state(false);
   let addingRelease = $state(false);
   $effect(() => {
@@ -88,100 +95,140 @@
   });
 </script>
 
+{#snippet personRow(name: 'Assignee' | 'Reporter')}
+  {const assignee = $derived(name === 'Assignee')}
+  {const id = $derived(assignee ? fields.assigneeId : fields.reporterId)}
+  {const current = $derived(assignee ? issue?.assignee : issue?.reporter)}
+  {const person = $derived(
+    options.people.find((x) => x.id === id) ?? (current?.id === id ? current : null)
+  )}
+  <div class="row">
+    <span>
+      {#if assignee}<User />{:else}<CircleUserRound />{/if}{name}
+    </span>
+    <div>
+      <Avatar person={id ? (person ?? null) : null} />
+      {#if update}
+        <select
+          aria-label={name}
+          value={id ?? ''}
+          onchange={(e) =>
+            update?.(
+              assignee
+                ? { assigneeId: e.currentTarget.value || null }
+                : { reporterId: e.currentTarget.value }
+            )}
+        >
+          {#if assignee}<option value="">Unassigned</option>{/if}
+          {#if id && !options.people.some((x) => x.id === id)}<option value={id} disabled>
+              {person?.name ?? 'Unavailable'}
+            </option>{/if}
+          {#each options.people as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+        </select>
+      {:else}{person?.name ?? 'Unassigned'}{/if}
+    </div>
+  </div>
+{/snippet}
+
+{#snippet dateRow(key: 'startDate' | 'dueDate')}
+  {const start = $derived(key === 'startDate')}
+  {const name = $derived(start ? 'Start date' : 'Due date')}
+  {const date = $derived(start ? fields.startDate : fields.dueDate)}
+  {const late = $derived(!start && overdue(date, column?.category === 'done'))}
+  <div class="row">
+    <span>
+      {#if start}<CalendarRange />{:else}<Calendar />{/if}{start ? 'Start' : 'Due'}
+    </span>
+    <div class={{ 'text-destructive': late, 'text-muted-foreground': !date }}>
+      {#if update}
+        <DateChoice
+          label={name}
+          value={date}
+          chip={false}
+          update={(value) => update?.({ [key]: value })}
+        />
+      {:else}
+        <span title={date || undefined}>{date ? dayLabel(date, false) : 'No date'}</span>
+      {/if}
+      {#if late}<span class="text-xs">Overdue</span>{/if}
+    </div>
+  </div>
+{/snippet}
+
 <div class={['fields', { 'new-issue': !issue }]}>
-  <div class="row">
-    <span><Layers />Type</span>
-    <div>
-      <IssueTypeIcon type={fields.type} />
-      {#if update}
-        <select
-          aria-label="Type"
-          value={fields.type}
-          onchange={(e) => update?.({ type: e.currentTarget.value as IssueType })}
-        >
-          {#each allTypes as value}<option {value}>{label(value)}</option>{/each}
-        </select>
-      {:else}{label(fields.type)}{/if}
-    </div>
-  </div>
-  <div class="row">
-    <span><CircleDot />Status</span>
-    <div>
-      {#if column}<StatusMark {column} />{/if}
-      {#if update}
-        <select
-          aria-label="Status"
-          value={column?.id ?? ''}
-          aria-invalid={!column}
-          onchange={(e) => update?.({ columnId: e.currentTarget.value })}
-        >
-          {#if !column}<option value="" disabled>Unavailable status</option>{/if}
-          {#each options.columns as value (value.id)}<option value={value.id}>
-              {value.name}
-            </option>{/each}
-        </select>
-      {:else}{column?.name ?? 'Unknown'}{/if}
-    </div>
-  </div>
-  {#each ['Assignee', 'Reporter'] as name}
-    {const assignee = $derived(name === 'Assignee')}
-    {const id = $derived(assignee ? fields.assigneeId : fields.reporterId)}
-    {const current = $derived(assignee ? issue?.assignee : issue?.reporter)}
-    {const person = $derived(
-      options.people.find((x) => x.id === id) ?? (current?.id === id ? current : null)
-    )}
+  {#if !extrasOnly}
     <div class="row">
-      <span>
-        {#if assignee}<User />{:else}<CircleUserRound />{/if}{name}
-      </span>
-      <div>
-        <Avatar person={id ? (person ?? null) : null} />
+      <span><CircleDot />Status</span>
+      <div class="status">
+        {#if column}<StatusMark {column} />{/if}
+        <span class="badge truncate" style:--tint={column?.color ?? 'var(--gray)'}>
+          {column?.name ?? 'Unavailable status'}
+        </span>
         {#if update}
           <select
-            aria-label={name}
-            value={id ?? ''}
-            onchange={(e) =>
-              update?.(
-                assignee
-                  ? { assigneeId: e.currentTarget.value || null }
-                  : { reporterId: e.currentTarget.value }
-              )}
+            aria-label="Status"
+            value={column?.id ?? ''}
+            aria-invalid={!column}
+            onchange={(e) => update?.({ columnId: e.currentTarget.value })}
           >
-            {#if assignee}<option value="">Unassigned</option>{/if}
-            {#if id && !options.people.some((x) => x.id === id)}<option value={id} disabled>
-                {person?.name ?? 'Unavailable'}
-              </option>{/if}
-            {#each options.people as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+            {#if !column}<option value="" disabled>Unavailable status</option>{/if}
+            {#each options.columns as value (value.id)}<option value={value.id}>
+                {value.name}
+              </option>{/each}
           </select>
-        {:else}{person?.name ?? 'Unassigned'}{/if}
+        {/if}
       </div>
     </div>
-  {/each}
-  <div class="row">
-    <span><Flag />Priority</span>
-    <div>
-      <PriorityMark priority={fields.priority} />
-      {#if update}
-        <select
-          aria-label="Priority"
-          value={fields.priority}
-          onchange={(e) => update?.({ priority: e.currentTarget.value as Priority })}
-        >
-          {#each priorities as value}<option {value}>{label(value)}</option>{/each}
-        </select>
-      {:else}{label(fields.priority)}{/if}
+
+    {@render personRow('Assignee')}
+    <div class="row">
+      <span><Flag />Priority</span>
+      <div>
+        <PriorityMark priority={fields.priority} />
+        {#if update}
+          <select
+            aria-label="Priority"
+            value={fields.priority}
+            onchange={(e) => update?.({ priority: e.currentTarget.value as Priority })}
+          >
+            {#each priorities as value}<option {value}>{label(value)}</option>{/each}
+          </select>
+        {:else}{label(fields.priority)}{/if}
+      </div>
     </div>
-  </div>
+
+    <div class="row wide">
+      <span><RefreshCw />Sprint</span>
+      <div class="sprint">
+        {#if fields.type === 'epic'}
+          <span class="text-muted-foreground">Not applicable</span>
+        {:else if fields.type === 'subtask'}
+          <span>{sprintName} · Inherited</span>
+        {:else if update}
+          <PlacementSelect
+            compact
+            label="Sprint"
+            options={candidates}
+            empty="Backlog"
+            unavailable={sprintName}
+            disabled={false}
+            value={fields.sprintId ?? ''}
+            choose={(id) => update?.({ sprintId: id || null })}
+          />
+        {:else}{sprintName}{/if}
+      </div>
+    </div>
+
+    {@render dateRow('dueDate')}
+  {/if}
   <div class="row">
     <span><Hash />Points</span>
     <div>
       {#if update}
         <input
-          type="number"
+          type="text"
+          inputmode="numeric"
           aria-label="Points"
-          min="0"
-          max="1000000"
-          step="1"
           placeholder="None"
           value={fields.points}
           oninput={(e) => update?.({ points: e.currentTarget.value })}
@@ -189,36 +236,92 @@
       {:else}{fields.points || 'None'}{/if}
     </div>
   </div>
-  {#each ['startDate', 'dueDate'] as key}
-    {const start = $derived(key === 'startDate')}
-    {const name = $derived(start ? 'Start date' : 'Due date')}
-    {const date = $derived(start ? fields.startDate : fields.dueDate)}
-    {const late = $derived(!start && overdue(date, column?.category === 'done'))}
-    <div class="row">
-      <span>
-        {#if start}<CalendarRange />{:else}<Calendar />{/if}{name}
-      </span>
-      <div class={{ 'text-destructive': late }}>
-        {#if update}
-          <input
-            type="date"
-            aria-label={name}
-            value={date}
-            max="9999-12-31"
-            min="0001-01-01"
-            onchange={(e) => update?.({ [key]: e.currentTarget.value })}
-          />
-        {:else}{date || 'None'}{/if}
-        {#if late}<span class="text-xs">Overdue</span>{/if}
-      </div>
+
+  {#if extrasOnly}{@render personRow('Reporter')}{/if}
+  <div class="row wide">
+    <span><Tag />Labels</span>
+    <div class="labels">
+      {#if update}
+        <button
+          type="button"
+          class="label-toggle"
+          aria-describedby={labelsId}
+          aria-expanded={editingLabels}
+          disabled={addingLabel}
+          onclick={() => {
+            editingLabels = !editingLabels;
+            searchLabels = '';
+          }}
+        >
+          <span class="sr-only">Edit labels · </span>
+          {#each fields.labels.slice(0, 2) as item (item.id)}
+            <span class="chip" title={item.name}>
+              <i style:background-color={item.color}></i><span class="truncate">{item.name}</span>
+            </span>
+          {:else}<span class="text-muted-foreground">Add label</span>{/each}
+          {#if fields.labels.length > 2}<span class="shrink-0 text-muted-foreground">
+              +{fields.labels.length - 2}
+            </span>{/if}
+        </button>
+      {/if}
+      {#if update}
+        <span id={labelsId} class="sr-only">
+          {fields.labels.map((item) => item.name).join(', ') || 'No labels'}
+        </span>
+      {/if}
+      {#if editingLabels || !update}
+        <div class="w-full">
+          {#if update && (labels.length > 10 || searchLabels)}
+            <input
+              type="search"
+              class="w-full"
+              aria-label="Find labels"
+              placeholder="Find labels…"
+              bind:value={searchLabels}
+              onkeydown={(e) => {
+                if (e.key === 'Enter') e.preventDefault();
+              }}
+            />
+          {/if}
+          <div class="choices">
+            {#each update ? matches : fields.labels as item (item.id)}
+              {#if update}
+                <button
+                  type="button"
+                  aria-pressed={selected(item)}
+                  class="chip"
+                  onclick={() => toggle(item)}
+                >
+                  <i style:background-color={item.color}></i>{item.name}
+                </button>
+              {:else}
+                <span class="chip"><i style:background-color={item.color}></i>{item.name}</span>
+              {/if}
+            {:else}<span class="text-muted-foreground">None</span>{/each}
+            {#if update}
+              <NewOption
+                {owner}
+                project={options.project}
+                kind="label"
+                add={(item) => {
+                  if ('color' in item) toggle(item);
+                }}
+                bind:busy={addingLabel}
+              />
+            {/if}
+          </div>
+        </div>
+      {/if}
     </div>
-  {/each}
-  {#if fields.type !== 'epic' || fields.parent}
+  </div>
+
+  {#if !extrasOnly && (fields.type !== 'epic' || fields.parent)}
     <div class="row wide">
-      <span><Workflow />Parent</span>
+      <span><Layers />Parent</span>
       <div>
         {#if update}
           <ParentPicker
+            compact={!!issue}
             project={options.project}
             current={issue?.id}
             type={fields.type}
@@ -229,105 +332,98 @@
       </div>
     </div>
   {/if}
-  <div class="row wide">
-    <span><RefreshCw />Sprint</span>
-    <div>
-      {#if fields.type === 'epic'}
-        <span class="text-muted-foreground">Not applicable</span>
-      {:else if fields.type === 'subtask'}
-        <span>{sprintName} · Inherited</span>
-      {:else if update}
-        <PlacementSelect
-          compact
-          label="Sprint"
-          options={candidates}
-          empty="Backlog"
-          unavailable={sprintName}
-          disabled={false}
-          value={fields.sprintId ?? ''}
-          choose={(id) => update?.({ sprintId: id || null })}
-        />
-      {:else}{sprintName}{/if}
-    </div>
-  </div>
-  <div class="row wide">
-    <span><Package />Release</span>
-    <div class="flex-wrap">
-      {#if update}
-        <select
-          class="basis-24"
-          aria-label="Release"
-          value={fields.release?.id ?? ''}
-          onchange={(e) =>
-            update?.({
-              release: options.releases.find((x) => x.id === e.currentTarget.value) ?? null
-            })}
-        >
-          <option value="">None</option>
-          {#if missingRelease && fields.release}
-            <option value={fields.release.id} disabled>{fields.release.name}</option>
-          {/if}
-          {#each options.releases as item (item.id)}<option value={item.id}>
-              {item.name}
-            </option>{/each}
-        </select>
-        <NewOption
-          {owner}
-          project={options.project}
-          kind="release"
-          add={(release) => update?.({ release })}
-          bind:busy={addingRelease}
-        />
-      {:else}{fields.release?.name ?? 'None'}{/if}
-    </div>
-  </div>
-  <div class="row wide">
-    <span><Tag />Labels</span>
-    <div class="flex-wrap py-1">
-      {#each update ? labels : fields.labels as item (item.id)}
-        {#if update}
-          <button
-            type="button"
-            aria-pressed={selected(item)}
-            class="chip"
-            onclick={() => toggle(item)}
-          >
-            <i style:background-color={item.color}></i>{item.name}
-          </button>
-        {:else}
-          <span class="chip"><i style:background-color={item.color}></i>{item.name}</span>
-        {/if}
-      {:else}<span class="text-muted-foreground">None</span>{/each}
-      {#if update}
-        <NewOption
-          {owner}
-          project={options.project}
-          kind="label"
-          add={(item) => {
-            if ('color' in item) toggle(item);
-          }}
-          bind:busy={addingLabel}
-        />
-      {/if}
-    </div>
-  </div>
-  {#if update || fields.flagged}
+  {@render time?.()}
+  {#if issue}
+    <button
+      type="button"
+      class="more"
+      aria-expanded={expanded}
+      disabled={addingRelease}
+      onclick={() => (expanded = !expanded)}
+    >
+      <ChevronRight />{expanded ? 'Fewer' : 'More'} fields
+    </button>
+  {/if}
+  {#if !issue || expanded}
+    {#if !extrasOnly}
+      <div class="row">
+        <span><Layers />Type</span>
+        <div>
+          <IssueTypeIcon type={fields.type} />
+          {#if update}
+            <select
+              aria-label="Type"
+              value={fields.type}
+              onchange={(e) => update?.({ type: e.currentTarget.value as IssueType })}
+            >
+              {#each allTypes as value}<option {value}>{label(value)}</option>{/each}
+            </select>
+          {:else}{label(fields.type)}{/if}
+        </div>
+      </div>
+    {/if}
+    {#if !extrasOnly}{@render personRow('Reporter')}{/if}
     <div class="row wide">
-      <span><Flag />Flagged</span>
-      <div>
+      <span><Package />Release</span>
+      <div class="flex-wrap">
         {#if update}
-          <label class="inline-flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              aria-label="Flagged"
-              checked={fields.flagged}
-              onchange={(e) => update?.({ flagged: e.currentTarget.checked })}
-            />
-            Needs attention
-          </label>
-        {:else}Needs attention{/if}
+          <select
+            class="basis-24"
+            aria-label="Release"
+            value={fields.release?.id ?? ''}
+            onchange={(e) =>
+              update?.({
+                release: options.releases.find((x) => x.id === e.currentTarget.value) ?? null
+              })}
+          >
+            <option value="">None</option>
+            {#if missingRelease && fields.release}
+              <option value={fields.release.id} disabled>{fields.release.name}</option>
+            {/if}
+            {#each options.releases as item (item.id)}<option value={item.id}>
+                {item.name}
+              </option>{/each}
+          </select>
+          <NewOption
+            {owner}
+            project={options.project}
+            kind="release"
+            add={(release) => update?.({ release })}
+            bind:busy={addingRelease}
+          />
+        {:else}{fields.release?.name ?? 'None'}{/if}
       </div>
     </div>
+
+    {@render dateRow('startDate')}
+    {#if update || fields.flagged}
+      <div class="row">
+        <span><Flag />Flagged</span>
+        <div>
+          {#if update}
+            <label class="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                aria-label="Flagged"
+                checked={fields.flagged}
+                onchange={(e) => update?.({ flagged: e.currentTarget.checked })}
+              />
+              Needs attention
+            </label>
+          {:else}Needs attention{/if}
+        </div>
+      </div>
+    {/if}
+    {#if issue}
+      <div class="row">
+        <span><Clock />Created</span>
+        <div class="text-muted-foreground">{dated(issue.createdAt)}</div>
+      </div>
+      <div class="row">
+        <span><Clock />Updated</span>
+        <div class="text-muted-foreground">{dated(issue.updatedAt)}</div>
+      </div>
+    {/if}
   {/if}
 </div>
 
@@ -335,21 +431,22 @@
   .fields {
     display: grid;
     align-items: start;
-    gap: 1px 22px;
+    column-gap: 22px;
   }
   .row {
     display: grid;
-    grid-template-columns: min(108px, 33%) minmax(0, 1fr);
+    grid-template-columns: min(112px, 34%) minmax(0, 1fr);
     align-items: start;
   }
   .row > span,
   .row > div {
     display: flex;
     align-items: center;
-    gap: 6px;
     min-height: 32px;
+    gap: 7px;
   }
   .row > span {
+    gap: 8px;
     color: var(--muted-foreground);
   }
   .row > span :global(svg) {
@@ -357,30 +454,105 @@
     height: 14px;
   }
   .row select,
-  .row input:not([type='checkbox']) {
-    flex-grow: 1;
-    min-height: 28px;
+  .sprint :global(select),
+  .row input:not([type='checkbox']),
+  .label-toggle {
+    max-width: 100%;
+    height: 26px;
+    padding: 0 6px;
+    margin-inline-start: -6px;
     border-radius: 6px;
-    padding: 2px 4px;
     text-overflow: ellipsis;
+    appearance: none;
+    box-shadow: none;
+    background: none;
+    color: inherit;
+  }
+  .row select,
+  .sprint :global(select) {
+    flex: 1;
+  }
+  .row input[inputmode='numeric'] {
+    width: 80px;
   }
   .row select:hover,
-  .row input:hover {
-    background: var(--hover);
+  .sprint :global(select:hover),
+  .label-toggle:hover,
+  .row input:not([type='checkbox']):focus,
+  .row input[inputmode='numeric']:hover {
+    background: var(--hover-strong);
+  }
+  .row input:not([type='checkbox']):focus {
+    outline: 0;
+    box-shadow: var(--focus-field);
+  }
+  .sprint :global(select:focus-visible) {
+    outline: 2px solid var(--focus-outline);
+    outline-offset: 1px;
   }
   .row option {
     background: var(--popover);
     color: var(--foreground);
   }
+  .row .status select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    margin: 0;
+    opacity: 0;
+    height: 100%;
+  }
+  .status {
+    position: relative;
+    width: fit-content;
+    max-width: 100%;
+    border-radius: 6px;
+  }
+  .status:has(select:hover) {
+    background: var(--hover-strong);
+  }
+  .status:has(select:focus-visible) {
+    outline: 2px solid var(--focus-outline);
+    outline-offset: 1px;
+  }
+  .badge,
   .chip {
     display: inline-flex;
     gap: 5px;
     align-items: center;
-    border: 1px solid var(--input);
+    box-shadow: inset 0 0 0 1px var(--border);
     border-radius: 6px;
-    padding: 3px 7px;
-    font-size: 12px;
+    padding: 0 7px;
+    min-height: 20px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--secondary-foreground);
     overflow-wrap: anywhere;
+  }
+  .badge {
+    display: block;
+    line-height: 20px;
+    color: color-mix(in oklab, var(--tint) 32%, var(--foreground));
+    background: color-mix(in oklab, var(--tint) 12%, transparent);
+    box-shadow: none;
+  }
+  .row > .labels {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+  }
+  .label-toggle,
+  .choices {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .choices {
+    flex-wrap: wrap;
+    max-height: 180px;
+    overflow-y: auto;
+    padding: 3px;
+    margin-inline: -3px;
   }
   .chip i {
     width: 7px;
@@ -388,10 +560,38 @@
     flex: none;
     border-radius: 50%;
   }
+  button.chip {
+    min-height: 26px;
+    font-size: 12px;
+  }
+  button.chip:hover {
+    background: var(--hover);
+  }
   .chip[aria-pressed='true'] {
     background: var(--accent);
     color: var(--accent-foreground);
-    border-color: currentColor;
+    box-shadow: inset 0 0 0 1px currentColor;
+  }
+  .more {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    margin-top: 2px;
+    color: var(--muted-foreground);
+    justify-self: start;
+    border-radius: 6px;
+  }
+  .more:hover {
+    color: var(--foreground);
+  }
+  .more :global(svg) {
+    width: 13px;
+    height: 13px;
+    transition: transform 0.14s;
+  }
+  .more[aria-expanded='true'] :global(svg) {
+    transform: rotate(90deg);
   }
   @media (min-width: 620px) {
     .new-issue {

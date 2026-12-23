@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { membershipLabel, sprintLabel } from '$lib/sprint-name';
 import type { IssueRef, IssueType } from '$lib/api/client';
 import {
   defaults,
@@ -25,6 +26,22 @@ const ref = (type: IssueType): IssueRef => ({
 });
 const initial = defaults('open', 'me');
 describe('issue creation and edits', () => {
+  it('keeps malformed points in the draft even if their numeric value matches', () => {
+    const current = { ...initial, points: '3' };
+    const changed = change(undefined, current, { priority: 'high' });
+    for (const points of ['3e0', '3.0', '+3', ' 3', '3 ']) {
+      const edited = change(changed, current, { points });
+      expect(edited.proposed).toMatchObject({ points, priority: 'high' });
+      expect(invalidFields(editedFields(current, edited))).toMatch(/whole points/);
+      expect(change(edited, current, { points: '3' })).toEqual(changed);
+    }
+  });
+  it('distinguishes generated completion labels from the names of open sprints', () => {
+    expect(sprintLabel('Alpha · Completed')).toBe('Sprint “Alpha · Completed”');
+    expect(membershipLabel([], null)).toBe('Backlog');
+    expect(membershipLabel([], undefined)).toBe('From parent');
+    expect(membershipLabel([], 'gone')).toBe('Unavailable sprint');
+  });
   it('selects the right defaults for each hierarchy level', () => {
     expect(scalars(initial)).toMatchObject({
       type: 'task',

@@ -108,7 +108,7 @@ test('confirmed board settings survive a failure of both follow-up reads', async
   await expect(card(page, out.key)).toHaveCount(0);
   await expect(card(page, inside.key)).toBeVisible();
   await button(page, 'Add issue to To do').click();
-  await expect(combo(dialog, 'Type')).toHaveValue('bug');
+  await expect(button(dialog, 'Type: Bug')).toBeVisible();
 });
 
 test('Assign to me removes an unassigned card and updates My work when cards cannot refresh', async ({

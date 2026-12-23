@@ -17,9 +17,10 @@
   import { useSession } from '$lib/state/session';
   import { failure } from '$lib/state/requests';
   import Document from '../issues/Document.svelte';
+  import CreateProperties from './CreateProperties.svelte';
   import IssueFields from '../issues/IssueFields.svelte';
   import { useWrite } from '../issues/write';
-  import { invalidFields, creationScalars, type Fields } from '../issues/fields';
+  import { invalidFields, invalidPoints, creationScalars, type Fields } from '../issues/fields';
   import {
     boardOptions,
     creationFields,
@@ -73,6 +74,15 @@
   let input: HTMLInputElement;
   let element: HTMLFormElement;
   let another = $state(false);
+  let expanded = $state(false);
+  let extraFields: HTMLDivElement;
+  const extraId = $props.id();
+  async function showExtras(show: boolean) {
+    expanded = show;
+    if (!show) return;
+    await tick();
+    extraFields?.scrollIntoView({ block: 'nearest' });
+  }
   let createdKey = $state('');
   let adding = $state(false);
   let finishing = $state(false);
@@ -84,7 +94,7 @@
     ...creationScalars(form.fields),
     labelIds: form.fields.labels.map((x) => x.id)
   });
-  const retry = $derived(draft.retrying(data));
+  const retry = $derived(!invalidPoints(form.fields.points) && draft.retrying(data));
   // An exact retry can recover a receipt even if the original destination
   // has since disappeared. Any edit must pass current validation again.
   const error = $derived(
@@ -96,6 +106,18 @@
             ? 'Use at most 20,000 description characters.'
             : '')
   );
+  // Invalid values in a saved draft must be reachable even on a fresh mount.
+  $effect(() => {
+    if (
+      error &&
+      (form.fields.startDate ||
+        form.fields.points ||
+        form.fields.release ||
+        form.fields.labels.length ||
+        !directory.people.some((p) => p.id === form.fields.reporterId))
+    )
+      expanded = true;
+  });
   const disabled = $derived(locked || currentParent === undefined || !form.title.trim() || !!error);
   function change(patch: Partial<Form>) {
     if (!pending) draft.value = { ...form, ...patch };
@@ -140,49 +162,80 @@
   showCloseButton={!locked}
   escapeKeydownBehavior={locked ? 'ignore' : 'close'}
   interactOutsideBehavior={locked ? 'ignore' : 'close'}
-  class="top-[min(7dvh,70px)] max-h-[86dvh] max-w-[min(640px,100%_-_24px)] translate-y-0"
+  class="composer max-w-[min(640px,100%_-_32px)] translate-y-0"
 >
-  <header class="flex items-center gap-2 pl-[18px] pr-11 pt-3.5 pb-1.5">
+  <header class="flex shrink-0 items-center gap-2 pl-[18px] pr-11 pt-3.5 pb-1.5">
     <span class="project-mark" style:--project={project.color} aria-hidden="true">
       {project.key[0]}
     </span>
     <span class="truncate text-muted-foreground">{project.name}</span><ChevronRight />
     <Dialog.Title class="shrink-0 text-[13px]">New issue</Dialog.Title>
   </header>
-  <form class="flex min-h-0 flex-col" bind:this={element} onsubmit={submit}>
-    <fieldset disabled={pending} class="overflow-auto px-[18px] pt-1.5 pb-4 wrap-anywhere">
-      <input
-        bind:this={input}
-        value={form.title}
-        oninput={(e) => change({ title: e.currentTarget.value })}
-        required
-        maxlength="255"
-        class="w-full py-1 mb-2 text-[18px] font-semibold tracking-[-.015em] rounded-sm"
-        placeholder="Issue title"
-        aria-label="Issue title"
-        autocomplete="off"
-      />
-      {#key createdKey}
-        <Document
-          body={form.body}
-          source={{ options: directory }}
-          label="Description"
-          placeholder="Add a description"
-          disabled={pending}
-          update={(body) => change({ body })}
-          submit={() => element.requestSubmit()}
+  <form
+    class="flex min-h-0 flex-col"
+    bind:this={element}
+    onsubmit={submit}
+    onkeydowncapture={(event) => {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.key !== 'Enter' ||
+        (!event.metaKey && !event.ctrlKey) ||
+        (event.target instanceof HTMLElement && event.target.isContentEditable)
+      )
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      element.requestSubmit();
+    }}
+  >
+    <div class="min-h-0 overflow-auto overscroll-contain scroll-py-2">
+      <fieldset disabled={pending} class="px-[18px] pt-1.5 pb-4 wrap-anywhere">
+        <input
+          bind:this={input}
+          value={form.title}
+          oninput={(e) => change({ title: e.currentTarget.value })}
+          required
+          maxlength="255"
+          class="inline-title block w-full py-1 text-[18px] font-semibold tracking-[-.015em]"
+          placeholder="Issue title"
+          aria-label="Issue title"
+          autocomplete="off"
         />
-      {/key}
-      <div class="mt-3">
-        <IssueFields
+        {#key createdKey}
+          <Document
+            body={form.body}
+            source={{ options: directory }}
+            label="Description"
+            composer
+            placeholder="Add a description. Type / to insert."
+            disabled={pending}
+            update={(body) => change({ body })}
+            submit={() => element.requestSubmit()}
+          />
+        {/key}
+        <CreateProperties
           options={directory}
-          {owner}
           fields={checked.fields}
-          bind:creating={adding}
+          reporterId={session.me.user.id}
           update={changeFields}
+          {expanded}
+          {extraId}
+          {showExtras}
+          disabled={locked}
         />
-      </div>
-    </fieldset>
+        <div id={extraId} bind:this={extraFields} hidden={!expanded} class="mt-3 border-t pt-2">
+          <IssueFields
+            extrasOnly
+            options={directory}
+            {owner}
+            fields={checked.fields}
+            bind:creating={adding}
+            update={changeFields}
+          />
+        </div>
+      </fieldset>
+    </div>
     {#if error || draft.error}<p class="px-5 pb-3 text-destructive" role="alert">
         {error || failure(draft.error)}
         {#if form.fields.parent && currentParent === null}
@@ -196,9 +249,15 @@
         {/if}
       </p>
     {:else if createdKey}<p class="px-5 pb-3" role="status">Created {createdKey}.</p>{/if}
-    <footer class="dialog-footer flex-wrap">
-      <label class="mr-auto flex items-center gap-2 cursor-pointer">
-        <input type="checkbox" bind:checked={another} disabled={pending} />Create another
+    <footer class="dialog-footer shrink-0 flex-wrap">
+      <label class="mr-auto flex items-center gap-2 cursor-pointer text-muted-foreground">
+        <input
+          type="checkbox"
+          class="switch"
+          role="switch"
+          bind:checked={another}
+          disabled={pending}
+        />Create another
       </label>
       <Dialog.Close onclick={() => draft.reset()}>
         {#snippet child({ props })}<Button {...props} disabled={locked} variant="outline">
@@ -211,3 +270,20 @@
     </footer>
   </form>
 </Dialog.Content>
+
+<style>
+  :global([data-slot='dialog-content'].composer) {
+    --offset: min(14dvh, 110px, max(0px, 100dvh - 520px));
+    top: calc(16px + var(--offset));
+    max-height: calc(100dvh - var(--offset) - 32px);
+  }
+  @media (max-width: 380px) {
+    .dialog-footer {
+      gap: 6px;
+      padding-inline: 12px;
+    }
+    .dialog-footer label {
+      flex-basis: 100%;
+    }
+  }
+</style>

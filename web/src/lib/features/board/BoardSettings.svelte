@@ -4,6 +4,7 @@
 
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
+  import { RefreshCw, SquareKanban } from '@lucide/svelte';
   import {
     createBoard,
     deleteBoard,
@@ -52,6 +53,20 @@
     edit: 'Board settings',
     delete: 'Delete board'
   };
+  const modes = [
+    {
+      id: 'sprint',
+      name: 'In sprints',
+      detail: 'Show the active sprint, or all work between sprints.',
+      icon: RefreshCw
+    },
+    {
+      id: 'flow',
+      name: 'Continuous (Kanban)',
+      detail: 'Show all matching work across sprints.',
+      icon: SquareKanban
+    }
+  ] as const;
   const directory = $derived(boardOptions(board, options));
   const origin = untrack(() => ({ board, project: options.project, action, refresh }));
   const creating = origin.action === 'add' || origin.action === 'duplicate';
@@ -136,6 +151,10 @@
 
 <BoardDialog
   title={titles[action]}
+  width={deleting ? 440 : 520}
+  description={creating
+    ? 'A board shows the same issues in its own way. Nothing is copied.'
+    : undefined}
   close={cancel}
   {submit}
   {disabled}
@@ -149,30 +168,39 @@
       columns stay in this project.
     </p>
   {:else}
-    {#if creating}<p class="text-muted-foreground">
-        Boards share this project’s issues and workflow. No issues are copied.
-      </p>{/if}
     <label class="field">
-      Board name
+      Name
       <input
+        aria-label="Board name"
         required
         maxlength="100"
         autocomplete="off"
         bind:value={name}
-        placeholder="Bug triage"
+        placeholder="Such as Design or Bug triage"
       />
     </label>
-    <label class="field">
-      Board kind
-      <select bind:value={kind}>
-        <option value="flow">Flow (Kanban)</option>
-        <option value="sprint">Sprint</option>
-      </select>
-    </label>
-    {#if kind === 'sprint'}<p class="text-muted-foreground">
-        Sprint boards open on the active sprint, or all matching cards when there is no active
-        sprint.
-      </p>{/if}
+    <fieldset class="grid gap-[9px]">
+      <legend class="font-medium pb-1.5">How the team works</legend>
+      {#each modes as mode}
+        <label class="mode">
+          <span class="grid shrink-0 size-9 place-items-center rounded-[9px] bg-card shadow-raised">
+            <mode.icon class="size-[18px]" />
+          </span>
+          <span class="grow">
+            <span class="block font-medium">{mode.name}</span>
+            <span class="text-muted-foreground" id={'about-' + mode.id}>{mode.detail}</span>
+          </span>
+          <input
+            type="radio"
+            name="board-kind"
+            value={mode.id}
+            bind:group={kind}
+            aria-label={mode.name}
+            aria-describedby={'about-' + mode.id}
+          />
+        </label>
+      {/each}
+    </fieldset>
     {#if isDefault}
       <p class="text-muted-foreground">
         The default board always includes all cards and can’t be deleted.
@@ -181,52 +209,54 @@
       {#if missing}<p role="status">
           This scope is unavailable. Choose a new target or show all cards.
         </p>{/if}
-      <label class="field">
-        Scope
-        <select bind:value={scope}>
-          {#each Object.entries(scopes) as [id, text]}<option value={id}>{text}</option>{/each}
-        </select>
-      </label>
-      {#if scope === 'type'}
+      <div class="scope">
         <label class="field">
-          Issue type
-          <select bind:value={type}>
-            <option value="story">Story</option>
-            <option value="task">Task</option>
-            <option value="bug">Bug</option>
+          Scope
+          <select bind:value={scope}>
+            {#each Object.entries(scopes) as [id, text]}<option value={id}>{text}</option>{/each}
           </select>
         </label>
-      {:else if scope === 'epic'}
-        <div class="grid gap-1">
-          <span class="font-medium">Epic</span>
-          <ParentPicker
-            project={origin.project}
-            type="task"
-            parent={currentEpic ?? null}
-            choose={(value) => (epic = value)}
-          />
-        </div>
-      {:else if scope === 'assignee'}
-        <label class="field">
-          Assignee
-          <select bind:value={assignee} required>
-            <option value="">Select a person</option>
-            {#each people as person (person.id)}<option value={person.id}>
-                {personName(person)}
-              </option>{/each}
-          </select>
-        </label>
-      {:else if scope === 'label'}
-        <label class="field">
-          Label
-          <select bind:value={label} required>
-            <option value="">{labels.length ? 'Select a label' : 'No labels yet'}</option>
-            {#each labels as item (item.id)}<option value={item.id}>
-                {item.name}
-              </option>{/each}
-          </select>
-        </label>
-      {/if}
+        {#if scope === 'type'}
+          <label class="field">
+            Issue type
+            <select bind:value={type}>
+              <option value="story">Story</option>
+              <option value="task">Task</option>
+              <option value="bug">Bug</option>
+            </select>
+          </label>
+        {:else if scope === 'epic'}
+          <div class="grid gap-1">
+            <span class="font-medium">Epic</span>
+            <ParentPicker
+              project={origin.project}
+              type="task"
+              parent={currentEpic ?? null}
+              choose={(value) => (epic = value)}
+            />
+          </div>
+        {:else if scope === 'assignee'}
+          <label class="field">
+            Assignee
+            <select bind:value={assignee} required>
+              <option value="">Select a person</option>
+              {#each people as person (person.id)}<option value={person.id}>
+                  {personName(person)}
+                </option>{/each}
+            </select>
+          </label>
+        {:else if scope === 'label'}
+          <label class="field">
+            Label
+            <select bind:value={label} required>
+              <option value="">{labels.length ? 'Select a label' : 'No labels yet'}</option>
+              {#each labels as item (item.id)}<option value={item.id}>
+                  {item.name}
+                </option>{/each}
+            </select>
+          </label>
+        {/if}
+      </div>
     {/if}
   {/if}
   {#if stale}
@@ -235,3 +265,44 @@
     <p role="alert" class="text-destructive">{failure(draft.error)}</p>
   {/if}
 </BoardDialog>
+
+<style>
+  .scope {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+    gap: 14px;
+  }
+  .mode {
+    display: flex;
+    gap: 13px;
+    align-items: center;
+    padding: 13px 14px;
+    border-radius: 10px;
+    box-shadow: 0 0 0 1px var(--border);
+    cursor: pointer;
+  }
+  .mode:hover {
+    box-shadow: 0 0 0 1px var(--input);
+  }
+  .mode:has(:checked) {
+    box-shadow:
+      0 0 0 1.5px var(--accent-foreground),
+      0 0 0 4px color-mix(in oklab, var(--accent-foreground) 13%, transparent);
+  }
+  .mode input {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    cursor: inherit;
+  }
+  @media (forced-colors: none) {
+    .mode input {
+      appearance: none;
+      box-shadow: inset 0 0 0 1.4px var(--input);
+    }
+    .mode input:checked {
+      box-shadow: inset 0 0 0 5px var(--accent-foreground);
+    }
+  }
+</style>

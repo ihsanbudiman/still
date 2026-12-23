@@ -19,10 +19,12 @@ test('Create a page, save a revision, restore and manage its children', async ({
   await page.goto('/p/' + p.key + '/board');
   await link(page, 'Docs').click();
   await button(page, 'New page').click();
+  const template = (name: string) =>
+    page.getByRole('dialog').getByRole('button', { name: new RegExp('^' + name + ' ') });
   for (const name of ['Meeting notes', 'Product requirements', 'Decision', 'Retrospective']) {
-    await expect(button(page, name)).toBeVisible();
+    await expect(template(name)).toBeVisible();
   }
-  await button(page, 'Blank page').click();
+  await template('Blank page').click();
   await textbox(page, 'Page title').fill('Routing proposal');
   await textbox(page, 'Page body').fill('Routes go through the gateway.');
   await button(page, 'Save page').click();
@@ -34,17 +36,17 @@ test('Create a page, save a revision, restore and manage its children', async ({
   await textbox(page, 'Page body').press('Control+s');
   await expect(article(page)).toHaveText('Simplify the routing rules.');
   await button(page, 'Versions').click();
-  await button(page, 'Version 1').click();
-  await expect(page.getByRole('article', { name: 'Version content' })).toHaveText(
-    'Routes go through the gateway.'
-  );
+  const preview = page.getByRole('article', { name: 'Version content' });
+  await expect(preview).toHaveText('Simplify the routing rules.');
+  await page.getByRole('button', { name: /^Version 1\b/ }).click();
+  await expect(preview).toHaveText('Routes go through the gateway.');
   await button(page, 'Restore version').click();
   await expect(article(page)).toHaveText('Routes go through the gateway.');
   const detail = await read<DocDetail>(page.request, path);
   expect(detail.page.version).toBe(3);
   await auditReport(page, info, 'docs', 1440);
   await button(page, 'Add child page').click();
-  await button(page, 'Meeting notes').click();
+  await template('Meeting notes').click();
   await textbox(page, 'Page title').fill('Routemap');
   await button(page, 'Save page').click();
   await expect(page.getByRole('heading', { name: 'Routemap', exact: true })).toBeVisible();
@@ -62,10 +64,15 @@ test('Create a page, save a revision, restore and manage its children', async ({
   await item(page, 'Delete page').click();
   await button(page, 'Confirm deletion').click();
   await expect(page.getByRole('heading', { name: 'Pages', exact: true })).toBeVisible();
-  await expect(link(page, 'Routemap')).toHaveCount(1);
+  const directory = page.getByRole('navigation', { name: 'Project pages', exact: true });
+  const routemap = directory.getByRole('link', { name: /^Routemap\b/ });
+  await expect(routemap).toHaveCount(1);
   await page.getByRole('searchbox', { name: 'Search pages' }).fill('gateway');
-  await expect(link(page, 'Routemap')).toHaveCount(0);
-  await expect(link(page, 'Routing proposal')).toHaveAttribute('href', path);
+  await expect(routemap).toHaveCount(0);
+  await expect(directory.getByRole('link', { name: /^Routing proposal\b/ })).toHaveAttribute(
+    'href',
+    path
+  );
   await page.goto(dup);
   await expect(page.getByRole('alert')).toContainText('Page not found');
 });
@@ -88,7 +95,16 @@ test('Viewer comments preserve an unsaved editor and Unicode highlights reattach
   await expect(article(viewer)).toHaveText(text);
   await expect(button(viewer, 'Edit page')).toHaveCount(0);
   await expect(button(viewer, 'Attach a file')).toHaveCount(0);
+  const details = button(viewer, 'Page details');
+  await expect(details).toHaveAttribute('aria-expanded', 'false');
+  await details.press('Enter');
+  await expect(button(viewer, 'Go to discussion')).toBeVisible();
+  await details.press('Enter');
+  await expect(button(viewer, 'Go to discussion')).toBeHidden();
+  const comment = button(viewer, 'Comment on selection');
+  await expect(comment).toBeHidden();
   await textSelection(viewer, 'café');
+  await expect(comment).toBeVisible();
   await viewer.keyboard.press('Control+Alt+m');
   await textbox(viewer, 'Inline comment').fill('Confirm the accent.');
   await button(viewer, 'Post inline comment').click();

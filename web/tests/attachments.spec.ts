@@ -189,7 +189,7 @@ test('Pasted images persist as private references and survive in a previous vers
   await expect(page.getByRole('alert')).toContainText('still referenced');
   await viewer.goto(path);
   await button(viewer, 'Versions').click();
-  await button(viewer, 'Version 2').click();
+  await viewer.getByRole('button', { name: /^Version 2\b/ }).click();
   const preview = viewer.getByRole('article', { name: 'Version content' });
   await expect(preview.getByRole('img')).toHaveCount(1);
   await expect

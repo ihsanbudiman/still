@@ -1,8 +1,90 @@
 import { test, expect } from './fixtures';
 import { newProject, write } from './issue-fixtures';
 import { activate, createSprint, finish } from './sprint-fixtures';
-import { boardURL, button, card, combo } from './board-fixtures';
-import type { BoardSummary } from '../src/lib/api/client';
+import { boardURL, button, card, combo, submitDialog } from './board-fixtures';
+import type { BoardSummary, IssueOptions } from '../src/lib/api/client';
+
+test('The Board can refresh mismatched sprint reads and still render an unrecognized timezone', async ({
+  page
+}) => {
+  const p = await newProject(page.request);
+  const sprint = await createSprint(page.request, p, 'Mobile payment');
+  const issue = await p.create('Allow a retry', { sprintId: sprint.id });
+  const view = await write<BoardSummary>(
+    page.request,
+    'POST',
+    p.route + '/boards',
+    { name: 'Team delivery', kind: 'sprint', scope: { kind: 'all' } },
+    201
+  );
+  await activate(page.request, p, sprint);
+  await page.route(
+    '**/api/v1' + p.route + '/issue-options',
+    async (route) => {
+      const response = await route.fetch();
+      const data: IssueOptions = await response.json();
+      data.project.revision--;
+      data.sprints[0].timezone = 'Unknown/Zone';
+      await route.fulfill({ response, json: data });
+    },
+    { times: 1 }
+  );
+  await page.goto(boardURL(p, view.id));
+  await expect(card(page, issue.key)).toBeVisible();
+  await expect(button(page, 'Complete sprint')).toBeDisabled();
+  await button(page, 'Refresh sprint').click();
+  await expect(button(page, 'Complete sprint')).toBeEnabled();
+  await expect(button(page, 'Refresh sprint')).toBeHidden();
+});
+
+test('Complete sprint from a scoped Board counts hidden work and keeps completed parent membership', async ({
+  page
+}) => {
+  const p = await newProject(page.request);
+  const sprint = await createSprint(page.request, p, 'Last delivery');
+  const carry = await createSprint(page.request, p, 'Follow-up');
+  const done = await p.create('Fixed the address', {
+    type: 'bug',
+    columnId: p.options.columns[3].id,
+    points: 2,
+    sprintId: sprint.id
+  });
+  const hidden = await p.create('Send the notice', { points: 3, sprintId: sprint.id });
+  const board = await write<BoardSummary>(
+    page.request,
+    'POST',
+    p.route + '/boards',
+    {
+      name: 'Today’s bugs',
+      kind: 'sprint',
+      scope: { kind: 'type', type: 'bug' }
+    },
+    201
+  );
+  await activate(page.request, p, sprint);
+  await page.goto(boardURL(p, board.id));
+  await expect(card(page, done.key)).toBeVisible();
+  await expect(card(page, hidden.key)).toHaveCount(0);
+  const finishButton = button(page, 'Complete sprint');
+  await finishButton.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Complete sprint' });
+  await expect(dialog).toContainText('2 issues · 5 points');
+  await expect(dialog).toContainText('1 done will stay in this sprint. 1 unfinished will move.');
+  await button(dialog, 'Cancel').click();
+  await expect(finishButton).toBeFocused();
+  expect((await p.get(hidden.number)).sprintId).toBe(sprint.id);
+  await finishButton.click();
+  await combo(dialog, 'Move unfinished issues to').selectOption(carry.id);
+  await submitDialog(page, 'Complete sprint');
+  await expect(finishButton).toHaveCount(0);
+  await expect(combo(page, 'Sprint')).toBeFocused();
+  expect((await p.get(hidden.number)).sprintId).toBe(carry.id);
+  expect((await p.get(done.number)).sprintId).toBe(sprint.id);
+  await card(page, done.key).click();
+  await button(page.getByRole('dialog'), 'Add child issue').click();
+  const create = page.getByRole('dialog', { name: 'New issue' });
+  await expect(create).toContainText('Last delivery · Completed · Inherited');
+});
 
 test('All issues discovers inherited membership, restricts mixed bulk planning and updates two eligible issues together', async ({
   page
@@ -148,7 +230,7 @@ test('creating in a selected sprint uses the visible default and a field edit re
   await expect(page).toHaveURL((url) => url.searchParams.get('sprint') === next.id);
   await button(page, 'Add issue to To do').click();
   const dialog = page.getByRole('dialog');
-  await expect(combo(dialog, 'Sprint')).toHaveValue(next.id);
+  await expect(button(dialog, 'Sprint: ' + next.name)).toBeVisible();
   await dialog.getByLabel('Issue title').fill('Track the shipment');
   const posted = page.waitForResponse(
     (r) => r.request().method() === 'POST' && r.url().endsWith('/issues')

@@ -48,6 +48,8 @@
   const input = $derived(draft.value);
   let uploading = $state(false);
   let composer = $state<HTMLDivElement>();
+  let content = $state<HTMLDivElement>();
+  let actions = $state<HTMLDivElement>();
   let selected = $state.raw<{ version: number; passage: Passage }>();
   let problem = $state('');
   let focus = $state(false);
@@ -65,6 +67,13 @@
   function selection(passage: Passage | undefined) {
     selected = passage ? { version: detail.page.version, passage } : undefined;
     problem = '';
+  }
+  function clearOutsideSelection() {
+    if (!selected || actions?.contains(document.activeElement)) return;
+    const range = window.getSelection();
+    if (!range || !content?.contains(range.anchorNode) || !content.contains(range.focusNode)) {
+      selection(undefined);
+    }
   }
   async function discuss() {
     if (!writable || draft.pending || uploading) return;
@@ -104,40 +113,45 @@
   }
 </script>
 
-{#if writable}
-  <div
-    class="sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 bg-background py-1.5"
-  >
-    <Button
-      variant="outline"
-      size="sm"
-      aria-keyshortcuts="Control+Alt+M Meta+Alt+M"
-      disabled={draft.pending || uploading}
-      onmousedown={(event) => event.preventDefault()}
-      onclick={discuss}
-    >
-      <MessageSquarePlus />{input ? 'Use new selection' : 'Comment on selection'}
-    </Button>
-    <span class="text-xs text-muted-foreground">Ctrl / ⌘ + Alt + M</span>
-    {#if current}<span class="max-w-full flex-1 truncate text-xs text-secondary-foreground">
-        “{current.quote}”
-      </span>{/if}
-    {#if problem}<p role="alert" class="w-full text-destructive">{problem}</p>{/if}
+<svelte:document onselectionchange={clearOutsideSelection} />
+<div>
+  <div class="body" bind:this={content}>
+    <Document
+      body={detail.body}
+      label="Page content"
+      pageMode
+      {source}
+      {highlights}
+      {activeHighlight}
+      {thread}
+      selection={writable ? selection : undefined}
+      discuss={writable ? discuss : undefined}
+    />
   </div>
-{/if}
 
-<div class="body">
-  <Document
-    body={detail.body}
-    label="Page content"
-    pageMode
-    {source}
-    {highlights}
-    {activeHighlight}
-    {thread}
-    selection={writable ? selection : undefined}
-    discuss={writable ? discuss : undefined}
-  />
+  {#if writable && (current || problem)}
+    <div
+      bind:this={actions}
+      class="sticky bottom-3 z-10 mt-3 flex w-fit max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-popover p-1 shadow-raised"
+    >
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-keyshortcuts="Control+Alt+M Meta+Alt+M"
+        title="Ctrl / ⌘ + Alt + M"
+        disabled={draft.pending || uploading}
+        onmousedown={(event) => event.preventDefault()}
+        onclick={discuss}
+      >
+        <MessageSquarePlus />{input ? 'Use new selection' : 'Comment on selection'}
+      </Button>
+      <span class="pr-2 text-xs text-muted-foreground @max-[560px]:hidden">Ctrl / ⌘ + Alt + M</span>
+      {#if current}<span class="max-w-48 flex-1 truncate pr-1 text-xs text-muted-foreground">
+          “{current.quote}”
+        </span>{/if}
+      {#if problem}<p role="alert" class="w-full px-2 text-destructive">{problem}</p>{/if}
+    </div>
+  {/if}
 </div>
 {#if writable && input}
   <div class="mt-5 space-y-3 rounded-lg border bg-card p-3" bind:this={composer}>
@@ -183,20 +197,33 @@
 
 <style>
   .body :global(.rich.page.reader) {
-    font-size: 15px;
+    font-size: 15.5px;
     line-height: 1.7;
     letter-spacing: -0.006em;
   }
   .body :global(.rich.page.reader h2) {
-    margin: 24px 0 8px;
+    margin: 34px 0 8px;
     font-size: 20px;
+    line-height: 1.3;
     letter-spacing: -0.018em;
   }
   .body :global(.rich.page.reader h3) {
-    margin: 18px 0 6px;
+    margin: 24px 0 6px;
     font-size: 17px;
+    line-height: 1.35;
   }
-  .body :global(.tiptap > p) {
-    margin-block: 0 10px;
+  .body :global(.tiptap > p),
+  .body :global(.tiptap > ul),
+  .body :global(.tiptap > ol) {
+    margin-block: 0 12px;
+  }
+  .body :global(.rich.page.reader .tiptap > :first-child) {
+    margin-top: 0;
+  }
+  .body :global(.tiptap li) {
+    margin-block: 4px;
+  }
+  .body :global(.tiptap li::marker) {
+    color: var(--muted-foreground);
   }
 </style>

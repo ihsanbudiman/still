@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { Command, computeCommandScore } from 'bits-ui';
   import { createQuery } from '@tanstack/svelte-query';
   import { useSession } from '$lib/state/session';
@@ -6,6 +7,7 @@
   import { goto } from '$app/navigation';
   import {
     CircleUserRound,
+    FileText,
     Files,
     Inbox,
     Keyboard,
@@ -17,12 +19,14 @@
   import * as Dialog from './ui/dialog';
   import { myWork, views, viewPath } from '$lib/state/navigation';
   import { applyTheme, toggleTheme } from '$lib/state/theme';
-  import { searchIssues, type Issue } from '$lib/api/client';
+  import { searchIssues, type Issue, type Project } from '$lib/api/client';
+  import { useDirectory } from '$lib/features/docs/queries';
+  import { pagePath } from '$lib/features/docs/pages';
   import IssueType from '$lib/features/board/IssueType.svelte';
 
   let {
     issues,
-    projectKey,
+    project,
     canWrite,
     close,
     openIssue,
@@ -30,7 +34,7 @@
     shortcuts
   }: {
     issues: Issue[];
-    projectKey: string;
+    project: Project;
     canWrite: boolean;
     close: () => void;
     openIssue: (key: string) => void;
@@ -38,6 +42,7 @@
     shortcuts: () => void;
   } = $props();
 
+  const projectKey = $derived(project.key);
   const commands = $derived([
     ...(canWrite ? [{ name: 'Create issue', icon: Plus, run: () => create() }] : []),
     ...views.map((view) => ({
@@ -53,9 +58,10 @@
     { name: 'Shortcuts', icon: Keyboard, run: () => shortcuts() }
   ]);
   const option =
-    'flex min-h-9 cursor-pointer items-center gap-[9px] rounded-md px-2.5 data-selected:bg-hover-strong';
+    'group flex min-h-9 cursor-pointer items-center gap-[9px] rounded-md px-2.5 data-selected:bg-hover-strong';
   const heading = 'px-2 pt-[7px] pb-1 text-[11.5px] font-medium text-muted-foreground';
   let input: HTMLInputElement | null = $state(null);
+  let searchWidth = $state(580);
   let query = $state('');
   const session = useSession();
   const term = $derived(query.trim());
@@ -77,6 +83,11 @@
   const pending = $derived(!!term && (term !== submitted || search.isFetching || search.isPending));
   const failed = $derived(!!term && !pending && search.isError);
   const hits = $derived(!term ? issues.slice(0, 4) : pending || failed ? [] : (search.data ?? []));
+  const docs = untrack(() => useDirectory(project, () => submitted));
+  const waitingOnDocs = $derived(term !== submitted || docs.isPending);
+  const pages = $derived(
+    waitingOnDocs || docs.isError ? [] : (docs.data?.pages[0]?.items.slice(0, term ? 10 : 4) ?? [])
+  );
   // Server hits may match a label or a person, neither of which is part of the item text.
   const actions = $derived(
     !term
@@ -87,13 +98,13 @@
           .sort((a, b) => b.score - a.score)
           .map((item) => item.command)
   );
-  let selected = $derived(hits[0]?.key ?? actions[0]?.name ?? '');
+  let selected = $derived(hits[0]?.key ?? pages[0]?.id ?? actions[0]?.name ?? '');
 </script>
 
 <Dialog.Content
   onOpenAutoFocus={() => input?.focus()}
   showCloseButton={false}
-  class="top-[min(14dvh,110px)] max-h-[80dvh] max-w-[min(580px,100%_-_32px)] translate-y-0"
+  class="top-[calc(16px_+_min(14dvh,110px))] max-h-[min(80dvh,100dvh_-_32px_-_min(14dvh,110px))] max-w-[min(580px,100%_-_32px)] translate-y-0"
 >
   <Dialog.Title class="sr-only">Search</Dialog.Title>
   <Command.Root
@@ -103,16 +114,19 @@
     bind:value={selected}
     class="flex min-h-0 flex-col"
   >
-    <div class="flex items-center gap-2.5 border-b px-[15px] text-muted-foreground">
+    <div
+      class="flex items-center gap-2.5 border-b px-[15px] text-muted-foreground"
+      bind:clientWidth={searchWidth}
+    >
       <Search />
       <Command.Input
         bind:ref={input}
         bind:value={query}
         aria-label="Search"
-        placeholder="Search issues and commands"
+        placeholder={searchWidth < 350 ? 'Search' : 'Search issues, docs and commands'}
         maxlength={200}
         autocomplete="off"
-        class="h-12 grow text-[15px] text-foreground outline-none"
+        class="h-12 min-w-0 grow text-[15px] text-foreground outline-none"
       />
       <kbd>esc</kbd>
     </div>
@@ -122,7 +136,7 @@
       class="max-h-[350px] overflow-y-auto p-[5px] outline-offset-[-2px]"
     >
       <Command.Viewport>
-        {#if !pending && !failed}
+        {#if !pending && !failed && !waitingOnDocs && !docs.isError}
           <Command.Empty class="p-8 text-center text-muted-foreground">Nothing found</Command.Empty>
         {/if}
         {#if hits.length}
@@ -140,8 +154,31 @@
                   }}
                 >
                   <IssueType type={issue.type} /><span class="truncate">{issue.title}</span>
-                  <span class="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
+                  <span
+                    class="ml-auto shrink-0 text-xs text-muted-foreground group-data-selected:text-secondary-foreground tabular-nums"
+                  >
                     {issue.key}
+                  </span>
+                </Command.Item>
+              {/each}
+            </Command.GroupItems>
+          </Command.Group>
+        {/if}
+        {#if pages.length}
+          <Command.Group value="docs">
+            <Command.GroupHeading class={heading}>Docs</Command.GroupHeading>
+            <Command.GroupItems>
+              {#each pages as doc (doc.id)}
+                <Command.Item
+                  class={option}
+                  value={doc.id}
+                  onSelect={() => {
+                    close();
+                    void goto(pagePath(doc.id));
+                  }}
+                >
+                  <FileText class="text-muted-foreground" /><span class="truncate">
+                    {doc.title}
                   </span>
                 </Command.Item>
               {/each}
@@ -176,6 +213,14 @@
         {failure(search.error)}
         <button class="underline" onclick={() => search.refetch()}>Retry search</button>
       </p>
+    {/if}
+    {#if !waitingOnDocs && docs.isError}
+      <p role="alert" class="px-4 pb-3">
+        Couldn't load Docs.
+        <button class="underline" onclick={() => docs.refetch()}>Retry Docs</button>
+      </p>
+    {:else if term && waitingOnDocs && !pending}
+      <p role="status" class="px-4 pb-3 text-muted-foreground">Searching docs…</p>
     {/if}
     <footer class="dialog-footer justify-start py-2 text-xs text-muted-foreground">
       <kbd>↑</kbd><kbd>↓</kbd> move <kbd class="ml-2">↵</kbd> open

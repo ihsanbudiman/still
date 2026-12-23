@@ -23,6 +23,7 @@ async function checkAccessibility(page: Page) {
 test('create with structured description, new taxonomy, points, dates and flag persists on Board', async ({
   page
 }) => {
+  await page.clock.setFixedTime(new Date('2026-12-01T12:00:00Z'));
   const p = await newProject(page.request);
   await page.goto('/p/' + p.key + '/board');
   await button(page, 'Add issue to To do').click();
@@ -32,17 +33,26 @@ test('create with structured description, new taxonomy, points, dates and flag p
   await description.fill('Pack waterproof notebooks');
   await description.press('ControlOrMeta+a');
   await button(dialog, 'Bold').click();
-  await combo(dialog, 'Type').selectOption('story');
-  await combo(dialog, 'Assignee').selectOption(p.me.user.id);
-  await combo(dialog, 'Priority').selectOption('high');
+  for (const [field, value] of [
+    ['Type', 'Story'],
+    ['Assignee', p.me.user.name],
+    ['Priority', 'High']
+  ]) {
+    await dialog.getByRole('button', { name: new RegExp('^' + field + ': ') }).click();
+    await button(page.getByRole('dialog', { name: field, exact: true }), value).click();
+  }
+  await button(dialog, 'Due date').click();
+  await page.locator('[data-calendar-value="2026-12-25"]').click();
+  await button(dialog, 'More fields').click();
   await dialog.getByLabel('Points', { exact: true }).fill('0');
-  await dialog.getByLabel('Start date', { exact: true }).fill('2026-12-22');
-  await dialog.getByLabel('Due date', { exact: true }).fill('2026-12-25');
+  await button(dialog, 'Start date: No date').click();
+  await page.locator('[data-calendar-value="2026-12-22"]').click();
   await dialog.getByLabel('Flagged', { exact: true }).check();
   for (const [kind, value] of [
     ['release', 'Winter'],
     ['label', 'Field']
   ] as const) {
+    if (kind === 'label') await dialog.getByRole('button', { name: /^Edit labels/ }).click();
     await button(dialog, 'Create ' + kind).click();
     await textbox(dialog, 'New ' + kind).fill(value);
     const added = page.waitForResponse(
@@ -77,13 +87,18 @@ test('create with structured description, new taxonomy, points, dates and flag p
   await expect(
     panel.locator('strong').filter({ hasText: 'Pack waterproof notebooks' })
   ).toBeVisible();
+  await button(panel, 'More fields').click();
   await expect(combo(panel, 'Type')).toHaveValue('story');
   await expect(panel.getByLabel('Points', { exact: true })).toHaveValue('0');
+  await button(panel, 'Due date: 25 Dec').click();
+  await button(page.getByRole('dialog', { name: 'Due date', exact: true }), 'Clear date').click();
+  await expect(button(panel, 'Due date: No date')).toBeFocused();
   await combo(panel, 'Priority').selectOption('highest');
   await button(panel, 'Save changes').click();
   await expect.poll(async () => (await p.get(1)).priority).toBe('highest');
   await page.reload();
   await expect(combo(panel, 'Priority')).toHaveValue('highest');
+  await expect(button(panel, 'Due date: No date')).toBeVisible();
 });
 
 test('title and description conflicts preserve drafts until an explicit reapply and save', async ({
@@ -158,7 +173,7 @@ test('a child created from an epic, a comment and Undo survive a full reload', a
   await button(panel, 'Add child issue').click();
   const create = page.getByRole('dialog', { name: 'New issue' });
   await textbox(create, 'Issue title').fill('Design the flyer');
-  await expect(combo(create, 'Type')).toHaveValue('story');
+  await expect(button(create, 'Type: Story')).toBeVisible();
   await button(create, 'Create issue').click();
   await expect(create).toHaveCount(0);
   await expect(panel).toContainText('Design the flyer');
@@ -182,7 +197,8 @@ test('a child created from an epic, a comment and Undo survive a full reload', a
       async () => (await read<CommentPage>(page.request, '/issues/' + child.id + '/comments')).total
     )
     .toBe(1);
-  await button(panel, 'Delete issue').click();
+  await button(panel, 'More actions').click();
+  await page.getByRole('menuitem', { name: 'Delete issue', exact: true }).click();
   await button(page, 'Confirm delete').click();
   await expect(button(page, 'Undo')).toBeVisible();
   const visible = () => read<IssueView>(page.request, p.route + '/issue-view');

@@ -18,11 +18,13 @@
     issueKey,
     comment,
     active,
+    revealActive = reveal,
     reply,
     selectComment
   }: DiscussionProps & {
     comment: IssueComment;
     active: boolean;
+    revealActive?: (node: HTMLElement) => void;
     reply?: () => void;
   } = $props();
   const session = useSession();
@@ -90,7 +92,7 @@
   aria-label={comment.deleted
     ? 'Deleted comment'
     : (comment.parentId ? 'Reply by ' : 'Comment by ') + comment.author.name}
-  {@attach active ? reveal : undefined}
+  {@attach active ? revealActive : undefined}
 >
   {#if !comment.deleted}<Avatar person={comment.author} />{/if}
   <div class="grow min-w-0">

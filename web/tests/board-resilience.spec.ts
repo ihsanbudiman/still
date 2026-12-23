@@ -111,20 +111,25 @@ for (const field of ['status', 'parent'] as const) {
     const epic = field === 'parent' ? await p.create('Retired objective', { type: 'epic' }) : null;
     await page.goto(boardURL(p));
     await card(page, issue.key).click();
-    const dialog = page.getByRole('dialog');
+    const dialog = page.getByRole('dialog', { name: issue.title, exact: true });
     const status = combo(dialog, 'Status');
     const priority = combo(dialog, 'Priority');
     const save = button(dialog, 'Save changes');
     await priority.selectOption('highest');
     if (epic) {
-      const search = dialog.getByLabel('Search parent issues');
-      const choice = dialog.getByRole('button', { name: /Retired objective/ });
-      await search.focus();
-      await search.press('ArrowDown');
+      const parent = button(dialog, 'Parent: None');
+      const picker = page.getByRole('dialog', { name: 'Parent', exact: true });
+      const search = picker.getByLabel('Search parent issues');
+      const choice = picker.getByRole('button', { name: /Retired objective/ });
+      await parent.press('Enter');
+      await expect(search).toBeFocused();
       await expect(choice).toBeVisible();
-      await search.press('Escape');
+      await search.press('ArrowDown');
+      await expect(choice).toBeFocused();
+      await choice.press('Escape');
       await expect(choice).toHaveCount(0);
-      await search.click();
+      await expect(parent).toBeFocused();
+      await parent.click();
       await expect(choice).toBeVisible();
       await search.fill(epic.key);
       await choice.click();
@@ -225,7 +230,7 @@ for (const group of ['none', 'assignee', 'epic']) {
       );
       await expect(add).toBeFocused();
       await page.keyboard.press('Enter');
-      await expect(combo(page.getByRole('dialog'), 'Status')).toHaveValue(first.id);
+      await expect(button(page.getByRole('dialog'), 'Status: ' + first.name)).toBeVisible();
     }
   );
 }
@@ -282,7 +287,9 @@ test('history Forward cannot reopen a deleted detail for editing when its lookup
   await page.goto(boardURL(p));
   await card(page, issue.key).click();
   const panel = page.getByRole('dialog');
-  await expect(button(panel, 'Delete issue')).toBeEnabled();
+  await button(panel, 'More actions').click();
+  await expect(page.getByRole('menuitem', { name: 'Delete issue', exact: true })).toBeEnabled();
+  await page.keyboard.press('Escape');
   await page.goBack();
   await expect(panel).toHaveCount(0);
   await button(page, 'Actions for ' + issue.key).click();
@@ -297,14 +304,16 @@ test('history Forward cannot reopen a deleted detail for editing when its lookup
   await page.goForward();
   await failure;
   await expect(panel).toContainText('Issue unavailable');
-  await expect(button(panel, 'Delete issue')).toHaveCount(0);
+  await expect(button(panel, 'More actions')).toHaveCount(0);
   await expect(combo(panel, 'Status')).toHaveCount(0);
   await expect(panel).not.toContainText(issue.title);
   await page.goBack();
   await page.unroute('**/issues/' + issue.number, busy);
   await button(page, 'Undo').click();
   await card(page, issue.key).click();
-  await expect(button(panel, 'Delete issue')).toBeEnabled();
+  await button(panel, 'More actions').click();
+  await expect(page.getByRole('menuitem', { name: 'Delete issue', exact: true })).toBeEnabled();
+  await page.keyboard.press('Escape');
 });
 
 async function delayCards(page: Page) {

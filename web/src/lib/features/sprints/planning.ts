@@ -1,6 +1,6 @@
 import type { Board, Issue, PlanIssueInput, Sprint } from '$lib/api/client';
 import { sprintLabel } from '$lib/sprint-name';
-import { filterIssues } from '../board/filters';
+import { filterIssues, hasIssueFilters, type Filters } from '../board/filters';
 import { chunk } from '../board/lanes';
 import { types } from '../board/options';
 
@@ -63,8 +63,16 @@ export function backlogSearchUrl(current: URL, query: string) {
   return url;
 }
 
-export function searchGroups(board: Board, snapshot: Backlog, q: string) {
-  const matches = q.trim() ? new Set(filterIssues(board, { q }, '').map((i) => i.id)) : null;
+export function searchGroups(
+  board: Board,
+  snapshot: Backlog,
+  query: string | Filters,
+  userId = ''
+) {
+  const filters = typeof query === 'string' ? { q: query } : query;
+  const matches = hasIssueFilters(filters)
+    ? new Set(filterIssues(board, filters, userId).map((i) => i.id))
+    : null;
   let total = 0;
   let budget = 200;
   const sections = Array.from(snapshot.groups, ([id, group]) => {

@@ -61,6 +61,9 @@ export function defaults(columnId: string, reporterId: string, parent?: IssueRef
 export function parentTypes(type: IssueType): IssueType[] {
   return type === 'epic' ? [] : type === 'subtask' ? types : ['epic'];
 }
+export function invalidPoints(points: string) {
+  return points !== '' && (!/^\d+$/.test(points) || Number(points) > 1_000_000);
+}
 export function invalidFields(fields: Fields, children: IssueRef[] = []) {
   const { type, parent, points, startDate, dueDate } = fields;
   if (type === 'subtask' && !parent) return 'Choose a story, task or bug as the parent.';
@@ -70,8 +73,7 @@ export function invalidFields(fields: Fields, children: IssueRef[] = []) {
     return 'This type cannot contain the existing children.';
   if (startDate && dueDate && startDate > dueDate)
     return 'Start date cannot be after the due date.';
-  if (points !== '' && (!/^\d+$/.test(points) || Number(points) > 1_000_000))
-    return 'Use whole points from 0 to 1,000,000.';
+  if (invalidPoints(points)) return 'Use whole points from 0 to 1,000,000.';
 }
 export function scalars(fields: Fields) {
   const { parent, release, labels, startDate, dueDate, points, ...rest } = fields;
@@ -193,7 +195,10 @@ export function change(
   const after = scalars({ ...current, ...proposed });
   for (const key of Object.keys(values) as (keyof ScalarDraft)[]) {
     const field = key === 'parent' ? 'parentId' : key === 'release' ? 'releaseId' : key;
-    if (before[field] === after[field]) {
+    // Keep invalid text visible even if numeric coercion resembles a revert (e.g. 3e0).
+    if (key === 'points' && invalidPoints(proposed.points ?? '')) {
+      original.points ??= current.points;
+    } else if (before[field] === after[field]) {
       delete original[key];
       delete proposed[key];
     } else if (!(key in original)) Object.assign(original, { [key]: current[key] });

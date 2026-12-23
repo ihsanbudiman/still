@@ -7,8 +7,11 @@
     getDocVersions,
     restoreDoc,
     type DocSummary,
+    type RichText,
     type RestoreDocInput
   } from '$lib/api/client';
+  import Avatar from '$lib/components/Avatar.svelte';
+  import { relativeTime } from '$lib/relative-time';
   import { Button, buttonVariants } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
   import { useSession } from '$lib/state/session';
@@ -21,9 +24,11 @@
 
   let {
     doc,
+    body,
     source,
     refresh
-  }: { doc: DocSummary; source: EditorSource; refresh: () => Promise<void> } = $props();
+  }: { doc: DocSummary; body: RichText; source: EditorSource; refresh: () => Promise<void> } =
+    $props();
   const session = useSession();
   const canWrite = $derived(session.me.permissions.includes('doc.write'));
   let open = $state(false);
@@ -84,42 +89,57 @@
     }
   }}
 >
-  <Dialog.Trigger class={buttonVariants({ variant: 'ghost' })}><History />Versions</Dialog.Trigger>
+  <Dialog.Trigger
+    aria-label="Versions"
+    title="Versions"
+    class={buttonVariants({ variant: 'ghost', class: '@max-[600px]:w-[30px] @max-[600px]:px-0' })}
+  >
+    <History /><span class="@max-[600px]:hidden">Versions</span>
+  </Dialog.Trigger>
   <Dialog.Content
-    class="max-w-[min(920px,100%_-_24px)] p-4 wrap-anywhere"
+    class="max-w-[min(860px,100%_-_24px)] p-5 wrap-anywhere"
     showCloseButton={!draft.pending}
   >
-    <Dialog.Header class="pr-7">
-      <Dialog.Title>Version history</Dialog.Title>
-      <Dialog.Description class="truncate">{doc.title} · Version {doc.version}</Dialog.Description>
+    <Dialog.Header class="gap-1 pr-7">
+      <Dialog.Title class="font-semibold leading-6">Version history</Dialog.Title>
+      <Dialog.Description class="truncate text-[13px]">
+        {doc.title} · Version {doc.version}
+      </Dialog.Description>
     </Dialog.Header>
-    <div class="mt-4 grid min-h-0 gap-4 overflow-y-auto p-1 sm:grid-cols-[220px_1fr]">
-      <div class="space-y-1">
+    <div class="mt-4 grid min-h-0 gap-5 overflow-y-auto p-1 sm:grid-cols-[210px_minmax(0,1fr)]">
+      <div class="space-y-1 border-b pb-3 sm:border-b-0 sm:border-r sm:pr-3 sm:pb-0">
         {#if list.isError}
           <p role="alert">
             {failure(list.error)}
             <Button variant="outline" onclick={() => list.refetch()}>Retry</Button>
           </p>
         {:else if list.data}
-          <div class="max-h-[30dvh] overflow-y-auto p-1 sm:max-h-[62dvh]">
+          <div class="max-h-[26dvh] overflow-y-auto p-1 sm:max-h-[56dvh]">
             {#each list.data.items as entry (entry.version)}
               <button
-                class="block w-full rounded-md p-2 hover:bg-hover aria-pressed:bg-accent"
-                aria-label={'Version ' + entry.version}
+                class="group flex w-full items-start gap-2 rounded-lg p-2 hover:bg-hover aria-pressed:bg-hover-strong"
                 disabled={draft.pending}
-                aria-pressed={selected?.sourceVersion === entry.version}
+                aria-pressed={(selected?.sourceVersion ?? doc.version) === entry.version}
                 onclick={() => select(entry.version)}
               >
-                <span class="font-medium">Version {entry.version}</span>{entry.version ===
-                doc.version
-                  ? ' · Current'
-                  : ''}
-                <span class="block text-xs text-muted-foreground">
-                  {entry.author.name} · {dateLabel(entry.createdAt)}
+                <Avatar person={entry.author} />
+                <span>
+                  <span class="font-medium">Version {entry.version}</span>{entry.version ===
+                  doc.version
+                    ? ' · Current'
+                    : ''}
+                  <span
+                    class="block text-xs text-muted-foreground group-aria-pressed:text-secondary-foreground"
+                  >
+                    {entry.author.name} ·
+                    <time datetime={entry.createdAt} title={dateLabel(entry.createdAt)}>
+                      {relativeTime(entry.createdAt)}
+                    </time>
+                  </span>
+                  {#if entry.restoredFrom}<span class="text-xs">
+                      Restored from version {entry.restoredFrom}
+                    </span>{/if}
                 </span>
-                {#if entry.restoredFrom}<span class="text-xs">
-                    Restored from version {entry.restoredFrom}
-                  </span>{/if}
               </button>
             {/each}
           </div>
@@ -147,12 +167,15 @@
         {:else}<p role="status">Loading versions…</p>{/if}
       </div>
       <section
-        class="rounded-md border p-3 sm:max-h-[70dvh] sm:overflow-y-auto"
+        class="rounded-md py-1 sm:min-h-[min(36dvh,320px)] sm:max-h-[62dvh] sm:overflow-y-auto"
         aria-label="Version preview"
         tabindex="-1"
         bind:this={preview}
       >
-        {#if !selected}<p class="text-muted-foreground">Choose a version to preview it.</p>
+        {#if !selected}
+          <p class="text-xs text-muted-foreground">Current version · {doc.editor.name}</p>
+          <h2 class="my-2 text-xl font-semibold">{doc.title}</h2>
+          <Document pageMode {source} label="Version content" {body} />
         {:else if revision.isError}
           <p role="alert">
             {failure(revision.error)}

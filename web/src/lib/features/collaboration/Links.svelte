@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
-  import { FileText, Link2, X } from '@lucide/svelte';
+  import { FileText, Plus, X } from '@lucide/svelte';
   import {
     getDocs,
     getLinks,
@@ -163,81 +163,90 @@
   }
 </script>
 
-<div class="mt-5 mb-2 flex gap-1 items-center flex-wrap">
-  <h3 class="font-semibold grow">
-    Links{data ? ' (' + (data.issueCount + data.docCount) + ')' : ''}
-  </h3>
-  {#if writable && !form}
-    <Button size="sm" variant="ghost" disabled={draft.pending} onclick={() => start('issue')}>
-      <Link2 />Link issue
-    </Button>
-    <Button size="sm" variant="ghost" disabled={draft.pending} onclick={() => start('doc')}>
-      <FileText />Link page
-    </Button>
-  {/if}
-</div>
-{#if writable && form}
-  <div class="border rounded-lg p-2 mb-2 space-y-2">
-    {#if form.type === 'issue'}
-      <label class="block">
-        Relationship
-        <select
-          class="w-full rounded-md border p-2 bg-card"
-          disabled={draft.pending}
-          value={form.kind}
-          onchange={(e) => update({ kind: e.currentTarget.value })}
-        >
-          {#each Object.entries(kinds) as [key, label]}<option value={key}>{label}</option>{/each}
-        </select>
-      </label>
-    {/if}
-    <input
-      bind:this={search}
-      class="w-full rounded-md px-2 py-1.5 border"
-      maxlength="200"
-      aria-label={form.type === 'issue' ? 'Search issues' : 'Search pages'}
-      placeholder={form.type === 'issue' ? 'Search by issue key or title' : 'Search pages'}
-      value={form.text}
-      disabled={draft.pending}
-      oninput={(e) => update({ text: e.currentTarget.value, selected: undefined, page: 1 })}
-    />
-    {#if text !== term || results.isPending}
-      <p role="status">Searching…</p>
-    {:else if results.isError}
-      <ReadError error={results.error} retry={() => results.refetch()} />
-    {:else}
-      <div class="max-h-44 overflow-y-auto">
-        {#each matches ?? [] as match (match.id)}
-          <button
-            type="button"
-            aria-pressed={selected?.id === match.id}
-            disabled={draft.pending}
-            class="block w-full rounded-md text-start truncate px-2 py-1.5 hover:bg-hover aria-pressed:bg-accent aria-pressed:text-accent-foreground focus-visible:-outline-offset-2"
-            title={match.label}
-            onclick={() => update({ selected: match.id })}
-          >
-            {match.label}
-          </button>
-        {:else}
-          <p class="text-muted-foreground">No matches.</p>
-        {/each}
-      </div>
-      <Pager
-        name="page results"
-        page={form.page}
-        total={results.data?.pageCount ?? 1}
-        go={(n) => update({ page: n, selected: undefined })}
-      />
-    {/if}
-    <div class="flex gap-1 justify-end">
-      <Button size="sm" variant="ghost" disabled={draft.pending} onclick={() => draft.reset()}>
-        Cancel
+{#snippet header(kind: Form['type'])}
+  {const name = $derived(kind === 'issue' ? 'Link issue' : 'Link page')}
+  <div class="mt-[22px] mb-2 flex gap-2 items-center">
+    <h3 class="font-semibold grow">{kind === 'issue' ? 'Linked issues' : 'Linked docs'}</h3>
+    {#if writable && !form}
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        title={name}
+        aria-label={name}
+        disabled={draft.pending}
+        onclick={() => start(kind)}
+      >
+        <Plus />
       </Button>
-      <Button size="sm" disabled={draft.pending || !selected} onclick={add}>Add link</Button>
-    </div>
+    {/if}
   </div>
-{/if}
-{#if draft.error}<p role="alert">{failure(draft.error)}</p>{/if}
+  {#if writable && form?.type === kind}
+    <div class="border rounded-lg p-2 mb-2 space-y-2">
+      {#if form.type === 'issue'}
+        <label class="block">
+          Relationship
+          <select
+            class="w-full rounded-md border p-2 bg-card"
+            disabled={draft.pending}
+            value={form.kind}
+            onchange={(e) => update({ kind: e.currentTarget.value })}
+          >
+            {#each Object.entries(kinds) as [key, label]}<option value={key}>{label}</option>{/each}
+          </select>
+        </label>
+      {/if}
+      <input
+        bind:this={search}
+        class="w-full rounded-md px-2 py-1.5 border"
+        maxlength="200"
+        aria-label={form.type === 'issue' ? 'Search issues' : 'Search pages'}
+        placeholder={form.type === 'issue' ? 'Search by issue key or title' : 'Search pages'}
+        value={form.text}
+        disabled={draft.pending}
+        oninput={(e) => update({ text: e.currentTarget.value, selected: undefined, page: 1 })}
+      />
+      {#if text !== term || results.isPending}
+        <p role="status">Searching…</p>
+      {:else if results.isError}
+        <ReadError error={results.error} retry={() => results.refetch()} />
+      {:else}
+        <div class="max-h-44 overflow-y-auto">
+          {#each matches ?? [] as match (match.id)}
+            <button
+              type="button"
+              aria-pressed={selected?.id === match.id}
+              disabled={draft.pending}
+              class="block w-full rounded-md text-start truncate px-2 py-1.5 hover:bg-hover aria-pressed:bg-accent aria-pressed:text-accent-foreground focus-visible:-outline-offset-2"
+              title={match.label}
+              onclick={() => update({ selected: match.id })}
+            >
+              {match.label}
+            </button>
+          {:else}
+            <p class="text-muted-foreground">No matches.</p>
+          {/each}
+        </div>
+        <Pager
+          name="page results"
+          page={form.page}
+          total={results.data?.pageCount ?? 1}
+          go={(n) => update({ page: n, selected: undefined })}
+        />
+      {/if}
+      <div class="flex gap-1 justify-end">
+        <Button size="sm" variant="ghost" disabled={draft.pending} onclick={() => draft.reset()}>
+          Cancel
+        </Button>
+        <Button size="sm" disabled={draft.pending || !selected} onclick={add}>Add link</Button>
+      </div>
+    </div>
+  {/if}
+
+  {#if draft.error && form?.type === kind}<p role="alert">{failure(draft.error)}</p>{/if}
+{/snippet}
+
+{@render header('issue')}
+{#if draft.error && !form}<p role="alert">{failure(draft.error)}</p>{/if}
 {#if status}<p role="status" class="text-muted-foreground">{status}</p>{/if}
 {#if links.isError}
   <ReadError error={links.error} retry={() => links.refetch()} />
@@ -245,9 +254,11 @@
 {#if links.isPending}
   <p role="status">Loading links…</p>
 {:else if data}
-  {#if !data.issueCount && !data.docCount}
-    <p class="text-muted-foreground">No issues or pages linked.</p>
-  {:else}
+  {#if !data.issueCount}
+    <p class="text-muted-foreground">
+      Nothing linked. Show what blocks this, or what it relates to.
+    </p>
+  {:else if data.issues.length}
     <div class="rounded-lg shadow-raised divide-y">
       {#each data.issues as link (link.id)}
         <div class="flex items-center gap-1 px-1">
@@ -277,6 +288,15 @@
           {/if}
         </div>
       {/each}
+    </div>
+  {/if}
+{/if}
+{@render header('doc')}
+{#if data}
+  {#if !data.docCount}
+    <p class="text-muted-foreground">No docs linked to this issue.</p>
+  {:else if data.docs.length}
+    <div class="rounded-lg shadow-raised divide-y">
       {#each data.docs as doc (doc.id)}
         <div class="flex items-center gap-1 px-1">
           <a
@@ -304,6 +324,6 @@
         </div>
       {/each}
     </div>
-    <Pager name="links" {page} total={data.pageCount} go={(n) => (page = n)} />
   {/if}
+  <Pager name="links" {page} total={data.pageCount} go={(n) => (page = n)} />
 {/if}

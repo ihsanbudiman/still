@@ -90,7 +90,7 @@ test('Internal rich clipboard preserves chips and previews resolve historical li
   await button(page, 'Save page').click();
   await expect(article(page)).toHaveText('No chip');
   await button(page, 'Versions').click();
-  await button(page, 'Version 2').click();
+  await page.getByRole('button', { name: /^Version 2\b/ }).click();
   const preview = page.getByRole('article', { name: 'Version content' });
   await expect(preview.getByRole('link')).toHaveText(issue.key + ' · Updated summary');
   expect((await read<DocDetail>(page.request, path)).issues).toEqual([]);
@@ -235,15 +235,25 @@ test('A reopened draft resolves unpublished issue chips and all code block contr
   await editor.pressSequentially(' #' + issue.key);
   await button(page, issue.key + ' · ' + issue.title).click();
   await expect(chip).toHaveText(issue.key + ' · ' + issue.title);
-  await page.getByRole('link', { name: 'All pages' }).click();
+  await page
+    .getByRole('navigation', { name: 'Breadcrumb' })
+    .getByRole('link', { name: 'Docs' })
+    .click();
   await write(page.request, 'PATCH', '/issues/' + issue.id, {
     changes: [{ field: 'title', expected: issue.title, value: 'Warehouse review' }]
   });
   // A fast result can arrive while ProseMirror mounts. Exercise that
   // path and then a deliberately late result in the same draft.
-  await page.getByRole('link', { name: doc.title, exact: true }).click();
+  const draftLink = page
+    .getByRole('navigation', { name: 'Project pages' })
+    .getByRole('link', { name: /^Draft links\b/ });
+  await expect(draftLink).toHaveAttribute('href', path);
+  await draftLink.click();
   await expect(chip).toHaveText(issue.key + ' · Warehouse review');
-  await page.getByRole('link', { name: 'All pages' }).click();
+  await page
+    .getByRole('navigation', { name: 'Breadcrumb' })
+    .getByRole('link', { name: 'Docs' })
+    .click();
   let release!: () => void;
   const pending = new Promise<void>((resolve) => (release = resolve));
   const search = '**/api/v1/search?**';
@@ -252,7 +262,7 @@ test('A reopened draft resolves unpublished issue chips and all code block contr
     await route.continue();
   });
   try {
-    await page.getByRole('link', { name: doc.title, exact: true }).click();
+    await draftLink.click();
     await expect(editor).toContainText('Unavailable issue');
     await editor.press('End');
   } finally {
@@ -264,7 +274,10 @@ test('A reopened draft resolves unpublished issue chips and all code block contr
   const controls = page.getByRole('group', { name: 'Text formatting' }).first();
   for (const action of ['toolbar', 'slash', 'key']) {
     await editor.press('End');
-    if (action === 'toolbar') await button(controls, 'Code block').click();
+    if (action === 'toolbar') {
+      await button(controls, 'Text style').click();
+      await page.getByRole('menuitemcheckbox', { name: 'Code block' }).click();
+    }
     if (action === 'slash') {
       await editor.pressSequentially(' /code');
       await button(page.getByRole('group', { name: 'Insert a block' }), 'Code block').click();
@@ -381,7 +394,8 @@ test('Converting a named link to code cannot silently discard the URL', async ({
   await button(page, 'Edit page').click();
   const editor = textbox(page, 'Page body');
   await editor.press('End');
-  await button(page.getByRole('group', { name: 'Text formatting' }).first(), 'Code block').click();
+  await button(page.getByRole('group', { name: 'Text formatting' }).first(), 'Insert').click();
+  await page.getByRole('menuitemcheckbox', { name: 'Code block' }).click();
   await expect(page.getByRole('alert')).toContainText('Move links');
   await expect(editor.getByRole('link', { name: title })).toHaveAttribute('href', href);
   await textbox(page, 'Page title').fill('Updated design sources');

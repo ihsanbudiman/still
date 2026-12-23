@@ -94,13 +94,18 @@ test('first administrator signs in, makes a private project, creates and moves t
     await dialog
       .getByRole('textbox', { name: 'Description', exact: true })
       .fill('A synthetic description.');
-    await dialog.getByLabel('Assignee').selectOption({ label: 'Test Owner' });
+    await dialog.getByRole('button', { name: 'Assignee: Unassigned' }).click();
+    await page
+      .getByRole('dialog', { name: 'Assignee', exact: true })
+      .getByRole('button', { name: 'Test Owner', exact: true })
+      .click();
     await dialog.getByRole('button', { name: 'Create issue', exact: true }).click();
     await expect(dialog).not.toBeVisible();
     await expect(card(column(page, 'To do'), key + '-' + (index + 1))).toContainText(title);
   }
   await card(page, key + '-1').focus();
   await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'More fields', exact: true }).click();
   await dialog
     .getByRole('combobox', { name: 'Move to', exact: true })
     .selectOption({ label: 'In progress' });
@@ -191,6 +196,7 @@ signedIn(
     );
     await second.click();
     const dialog = page.getByRole('dialog');
+    await page.getByRole('button', { name: 'More fields', exact: true }).click();
     await dialog
       .getByRole('combobox', { name: 'Move to', exact: true })
       .selectOption({ label: 'In review' });
@@ -354,6 +360,7 @@ signedIn(
     await card(page, first.key).click();
     const dialog = page.getByRole('dialog');
     try {
+      await page.getByRole('button', { name: 'More fields', exact: true }).click();
       await moveFromPanel(page, 'In progress');
       await posted;
       await page.keyboard.press('Escape');
@@ -364,6 +371,7 @@ signedIn(
       release();
     }
     await failed;
+    await page.getByRole('button', { name: 'More fields', exact: true }).click();
     await expect(dialog.getByRole('combobox', { name: 'Move to', exact: true })).toBeEnabled();
     await expect(dialog.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
     await expect(dialog).not.toContainText('Please try again.');
@@ -414,6 +422,7 @@ signedIn(
     );
     const moved = page.waitForResponse((res) => res.url().endsWith('/move'));
     const refresh = page.waitForResponse((res) => res.url().endsWith(path) && res.status() === 503);
+    await page.getByRole('button', { name: 'More fields', exact: true }).click();
     await moveFromPanel(page, 'In progress');
     expect((await moved).status()).toBe(200);
     await refresh;
@@ -424,6 +433,7 @@ signedIn(
     await page.keyboard.press('Escape');
     await expect(card(column(page, 'In progress'), issue.key)).toBeVisible();
     await card(page, issue.key).click();
+    await page.getByRole('button', { name: 'More fields', exact: true }).click();
     await expect(select).toHaveValue(columns[1].id);
     const next = page.waitForResponse((res) => res.url().endsWith('/move'));
     await moveFromPanel(page, 'In review');
@@ -469,6 +479,7 @@ signedIn(
     await page.keyboard.press('Enter');
     const dialog = page.getByRole('dialog');
     const moved = page.waitForResponse((res) => res.url().endsWith('/move'));
+    await page.getByRole('button', { name: 'More fields', exact: true }).click();
     await moveFromPanel(page, 'Done');
     expect((await moved).status()).toBe(200);
     await expect(dialog.getByRole('combobox', { name: 'Move to', exact: true })).toBeEnabled();
@@ -513,6 +524,7 @@ signedIn(
     );
     const moved = page.waitForResponse((r) => r.url().endsWith(path));
     try {
+      await page.getByRole('button', { name: 'More fields', exact: true }).click();
       await moveFromPanel(page, 'In progress');
       await saved;
       await page.keyboard.press('Escape');
@@ -529,6 +541,7 @@ signedIn(
     await card(page, other.key).click();
     await expect(dialog).toContainText(other.title);
     await expect(dialog).not.toContainText(first.title);
+    await page.getByRole('button', { name: 'More fields', exact: true }).click();
     await expect(dialog.getByRole('combobox', { name: 'Move to', exact: true })).toHaveValue(
       b.columns[0].id
     );
