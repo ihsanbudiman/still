@@ -37,6 +37,13 @@ export function sessionCache(scope: readonly string[], onError: (error: unknown)
       cache.remove(entry);
       return;
     }
+    if (spansProjects(scope, entry)) {
+      // The project was denied, but a workspace view can still have other
+      // results. Reset synchronously and let its observers see the new read.
+      entry.reset();
+      if (entry.isActive()) void entry.fetch().catch(() => {});
+      return;
+    }
     // Stop a read started before the denial from restoring an older snapshot.
     void entry.cancel({ silent: true });
     entry.setState({

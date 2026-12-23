@@ -131,9 +131,17 @@ describe('session snapshot eviction', () => {
       for (const key of mixed) c.setQueryData(key, 'old project data');
       for (const key of other) c.setQueryData(key, 'visible');
       const delayed = Promise.withResolvers<string>();
-      const observer = new QueryObserver(c, { queryKey: mixed[0], queryFn: () => delayed.promise });
-      const detach = observer.subscribe(() => {});
-      expect(c.getQueryState(mixed[0])?.fetchStatus).toBe('fetching');
+      const current = Promise.withResolvers<string>();
+      const active = mixed.map((queryKey) => {
+        let reads = 0;
+        const observer = new QueryObserver(c, {
+          queryKey,
+          queryFn: () => (++reads === 1 ? delayed.promise : current.promise)
+        });
+        const detach = observer.subscribe(() => {});
+        expect(c.getQueryState(queryKey)?.fetchStatus).toBe('fetching');
+        return { detach, observer };
+      });
       if (source === 'denial') {
         await expect(
           c.fetchQuery({ queryKey: timeline, queryFn: () => Promise.reject(denied) })
@@ -146,7 +154,16 @@ describe('session snapshot eviction', () => {
       await Promise.resolve();
       for (const key of mixed) expect(c.getQueryData(key)).toBeUndefined();
       for (const key of other) expect(c.getQueryData(key)).toBe('visible');
-      detach();
+      current.resolve('remaining authorized results');
+      await current.promise;
+      await Promise.resolve();
+      for (const { observer, detach } of active) {
+        expect(observer.getCurrentResult()).toMatchObject({
+          status: 'success',
+          data: 'remaining authorized results'
+        });
+        detach();
+      }
       c.clear();
     }
   );
