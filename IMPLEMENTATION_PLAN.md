@@ -61,7 +61,7 @@ Workspace administration is workspace-scoped. Project moderation and configurati
 - **My work** opens Board, filtered to open issues assigned to the signed-in user. It must not navigate to All issues. D1 includes backlog and counts only matching board cards.
 - **Burndown** is a Jira-style sprint report with a sprint selector, story points or issue count, remaining work versus guideline, non-working days, summary metrics and linked change history.
 - Preserve the mockup's compact visual language, light and dark themes, responsive layout, issue panel and keyboard interactions.
-- Use **SvelteKit, shadcn-svelte, Go, PostgreSQL and a Redis-compatible key/value cache**. The specific cache and supporting libraries below are recommendations.
+- The application uses **SvelteKit, shadcn-svelte, Go, PostgreSQL and Valkey**. Private files live in RustFS.
 
 ### Release boundaries
 
@@ -160,25 +160,25 @@ Implementation defaults chosen on 22 December 2026 for autonomous delivery. D5 s
 
 ## Architecture and API
 
-**Proposed architecture:** A modular Go monolith serves a static SvelteKit SPA and `/api/v1` on one HTTPS origin. No second production web runtime is required. Use a navigation fallback for app routes, never for API or missing asset requests.
+One Go process serves the static SvelteKit application and `/api/v1` on the same origin. The [local stack](compose.yaml) publishes HTTP on loopback. A deployment for real users needs an HTTPS origin and TLS termination. The navigation fallback applies to application routes and excludes API calls and missing static assets.
 
-| Layer | Proposed implementation |
+| Layer | Release 1 implementation |
 |---|---|
 | Web | SvelteKit, TypeScript, `adapter-static`, shadcn-svelte, Tailwind CSS, TanStack Query, Tiptap |
-| API | Go `net/http`, OpenAPI contract generating Go types and a TypeScript client |
+| API | Go `net/http`, generated Go and TypeScript types, and a [typed browser client](web/src/lib/api/client.ts) |
 | Persistence | PostgreSQL, `pgx`, `sqlc`, `goose` migrations |
-| Cache | Valkey via Redis protocol and `go-redis`; optional at runtime |
-| Background work | PostgreSQL jobs claimed with `FOR UPDATE SKIP LOCKED`, bounded retries and idempotent handlers |
-| Files | Private S3-compatible storage with authorization on download |
+| Cache | Optional Valkey via `go-redis` |
+| Background work | The [cleanup worker](server/internal/files/cleanup.go) leases due attachment rows with `FOR UPDATE SKIP LOCKED` and retries failed deletions. |
+| Files | Private RustFS bucket with access checks on download |
 | Local development | Docker Compose for app, PostgreSQL, Valkey and RustFS |
 
 ```text
 api/openapi.yaml
-server/cmd/still/                 serve, migrate, seed, bootstrap
-server/internal/                  auth, access, issues, boards, sprints, reports,
-                                  docs, notifications, files, jobs, integrations
+server/cmd/still/                 serve, migrate, bootstrap, healthcheck
+server/internal/                  access, admin, auth, cache, change, issues, projects,
+                                  reports, collab, docs, files, inbox, metrics, notify
 server/db/{migrations,queries}/
-web/src/lib/{api,components,features,state,styles}/
+web/src/lib/{api,components,features,state}/
 web/src/routes/
 web/tests/
 mockups/list-view.html            approved visual and interaction reference
@@ -187,46 +187,49 @@ compose.yaml
 
 ### Browser routes and state
 
-- `/` opens the last accessible project's Board or project onboarding. `/p/[key]` opens Board. Under that project: `/board/[[boardId]]`, `/backlog`, `/issues`, `/timeline`, `/burndown`, `/settings/[section]`.
-- `/issue/[key]`, `/docs/[id]`, `/inbox`, `/admin/[section]`, `/login`, `/invite/[token]`, `/reset/[token]` support direct navigation.
+- `/` opens the last accessible project’s Board or project onboarding. `/p/[key]` opens Board. Project routes include `/board`, `/board/[boardId]`, `/backlog`, `/issues`, `/timeline`, `/burndown`, `/docs` and `/settings/[section]`.
+- Direct routes include `/issue/[key]`, `/docs/[id]`, `/inbox`, `/admin/[section]`, `/account`, `/login` and `/join`. Invitation and reset links use URL fragments on `/invite` and `/reset`. The page consumes the fragment and removes it from the address bar.
 - Put filters, sprint, report unit and open issue in the URL. Use symbolic `me` and `open`, not names of people or columns. Keep personal display preferences local and remember the last accessible project per user.
 - Refetch after changes and on window focus. Roll back failed optimistic moves. Start without WebSockets; add real-time delivery only if needed.
 
-### First API contracts
+### API examples
 
-All paths below are relative to `/api/v1`. Errors use `{code, message, fields?, current?}`. Scope every resource lookup to the authorized workspace and project.
+The [OpenAPI contract](api/openapi.yaml) lists all operations. The [permissions matrix](docs/quality/permissions.md) records access expectations. The examples below use the `/api/v1` prefix. Errors use `{code, message, fields?, current?}`.
 
 ```text
-POST   /auth/login, /auth/logout                         GET /me
+POST   /auth/login                                       POST /auth/logout
+GET    /me                                               GET /projects
 POST   /projects                                         GET /projects/{key}
 GET    /projects/{key}/issues                            POST /projects/{key}/issues
 GET    /projects/{key}/issues/{number}                   GET /boards/{id}/cards
 PATCH  /issues/{id}                                      PUT /issues/{id}/body
 POST   /issues/{id}/move                                 POST /projects/{key}/issues/bulk
 DELETE /issues/{id}                                      POST /delete-batches/{id}/restore
-POST   /columns/{id}/delete                              POST /projects/{key}/sprints
+POST   /projects/{key}/columns/{id}/delete               POST /projects/{key}/sprints
 POST   /sprints/{id}/start                               POST /sprints/{id}/complete
 GET    /sprints/{id}/burndown?unit=points|issues         GET /search?q=...
-POST   /docs/{id}/inline-comments
+POST   /docs/{id}/inline-comments                        GET /inbox
+GET    /admin/people                                     GET /admin/audit
+POST   /projects/{key}/csv/preview                       POST /projects/{key}/csv/apply
 ```
 
 ## Data and consistency rules
 
 ### Core records
 
-- **Identity:** `workspaces`, `users`, `memberships`, `role_permissions`, `sessions`, `invites`, `project_access`. Store hashed session tokens, workspace ID, user ID and expiry. Scope invitations and project membership to the same workspace.
+- **Identity:** `workspaces`, `users`, `memberships`, `role_permissions`, `sessions`, `account_handoffs`, `account_requests`, `project_access`. Store hashed session tokens, workspace ID, user ID and expiry. Scope invitations and project membership to the same workspace.
 - **Projects:** `projects` with unique `(workspace_id, key)`, `next_issue_no`, `revision`, visibility and color. `columns` with category, position, color and optional WIP limit. `boards` with kind and scope. Labels and releases are project-scoped.
 - **Issues:** Unique `(project_id, number)`, parent, type, title, rich body JSON and version, column, priority, assignee, reporter, sprint, nonnegative points, dates, rank, `done_at`, `deleted_at` and deletion batch. Use composite foreign keys to prevent cross-project references; add matching `UNIQUE(project_id, id)` constraints on referenced tables. Index live issues by sprint/rank, column/rank and assignee.
-- **History:** Append-only `issue_history`, `sprint_baseline`, `sprint_events` and `audit_log`. Store actor, timestamp, source and before/after values. Preserve issue keys and historical labels independently of live issue records.
+- History uses `issue_history`, `sprint_baseline`, `sprint_events` and `audit_log`. Since [migration 9](docs/operations/restore.md#issue-history-and-schema-upgrades), `issue_documents` stores immutable body versions. `issue_history_full` reconstructs the before and after documents when needed.
 - **Sprints:** `sprints` with state, dates, timezone, non-working days, `started_at`, `baseline_at`, `completed_at`, event sequence and `tracked|untracked` mode. Enforce one active sprint per project with a partial unique index.
 - **Collaboration:** `docs`, `doc_versions`, `doc_issue_refs`, `comments`, `comment_anchors`, `reactions`, `attachments`, `issue_links`, `issue_watchers`, `worklogs`, `notifications`. Track rich comment bodies, edit and deletion timestamps.
-- **Reliability:** `idempotency_keys` and `jobs` live in PostgreSQL, not in the cache.
+- PostgreSQL stores retry receipts in `idempotency_keys` and pending cleanup work in `attachments`. Live integration jobs are deferred.
 
 ### Authorization and security
 
 - Check membership and resource permissions on every request, including search, exports, issue links and downloads. Hidden resources return 404; a known resource with a forbidden action returns 403.
-- Proposed baseline: admins manage the workspace; members edit issues, comment, manage sprints and export; viewers read and comment. Private projects require an explicit grant. Document effective lead, import, delete, moderation and settings permissions before M1.
-- Use Argon2id passwords, hashed opaque sessions in `HttpOnly; Secure; SameSite=Lax` cookies, origin checks for mutations, single-use expiring recovery tokens and rate limits. Do not log secrets, issue bodies or comments.
+- Apply the [role and access rules](#access-rules-for-release-1), including explicit private project grants for administrators.
+- Still uses Argon2id for passwords and stores session digests in PostgreSQL. Session cookies use `HttpOnly` and `SameSite=Lax`, with `Secure` on HTTPS origins. The [administration guide](docs/operations/administration.md) covers local account recovery and two-step sign-in. Keep credentials, issue bodies and comments out of logs.
 - Validate Tiptap nodes, marks, links and attachment references server-side. Use a restrictive CSP. Enforce upload limits and type checks; use random object keys, `nosniff` and attachment disposition for unsafe inline formats.
 
 ### Writes, ordering and retries
@@ -241,9 +244,9 @@ POST   /docs/{id}/inline-comments
 ### Cache and operations
 
 - Cache only caller-independent configuration and reports. Check access in PostgreSQL first. Compute permissions separately. Never use Valkey as the source of sessions, permissions, history or jobs.
-- Example key: `still:v1:p:{project}:r:{revision}:burn:{sprint}:{unit}:{sprint-local-date}`. Use a 10-minute TTL. On a miss, read the revision and report inputs from one consistent database snapshot. A write advances the revision.
-- Start with a 50 ms cache timeout and a circuit breaker. Fail over to PostgreSQL. `/healthz` checks the process; `/readyz` checks PostgreSQL and schema compatibility, not Valkey.
-- Track request latency, errors, cache failures, job backlog and lock waits. Run migrations separately from deploys. Back up PostgreSQL with point-in-time recovery and back up blobs; rehearse restoration.
+- [Burndown cache keys](server/internal/issues/burndown.go) include workspace, project, revision, sprint, unit, local reporting date, state, date window and change cursor. Results expire after ten minutes. On a miss the server reads the revision and report inputs from one database snapshot. A project change advances the revision.
+- The cache has a 50 ms budget and a five-second cooldown after failure. PostgreSQL serves reads during an outage. `/healthz` checks the process. `/readyz` checks PostgreSQL and schema compatibility.
+- **Operations** shows request timings, errors, cache failures, pending attachment cleanup and lock waits. Run migrations before serving a new version. Rehearse [coordinated database and file recovery](docs/operations/restore.md). The local stack does not schedule backups.
 - Proposed load targets at 10,000 issues/project: p95 reads under 200 ms, writes under 300 ms, uncached burndown under 300 ms. Validate under a documented workload, including a cache outage.
 
 ## Sprint reporting specification
