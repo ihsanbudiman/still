@@ -96,6 +96,7 @@
     if (!focused || !privateLink || disposed) return;
     verification = new AbortController();
     const { signal } = verification;
+    const tag = session.me.sessionTag;
     try {
       const current = await getMe(signal);
       if (signal.aborted || !inForeground()) return;
@@ -107,10 +108,11 @@
       }
     } catch (err) {
       if (signal.aborted) return;
-      if (!unauthorized(err)) {
-        checkFailed = true;
-        return;
-      }
+      if (unauthorized(err)) {
+        clearDialog();
+        session.expire(tag);
+      } else checkFailed = true;
+      return;
     }
     clearDialog();
     void session.refresh();
@@ -132,18 +134,24 @@
     try {
       const prepared = await prepareHandoff(recipient(entry, email, role), window.location.origin);
       if (disposed) return;
-      // Opening this dialog and issuing the link can straddle a password change.
-      owner = session.me;
       pendingLink = prepared.link;
       const input = prepared.input;
-      await changes.save((key) => issueHandoff(input, key), '', {
-        success() {
-          if (disposed) return;
-          privateLink = pendingLink;
-          pendingLink = '';
-          void verifyLink(inForeground());
+      await changes.save(
+        (key) => {
+          // Retry keeps the operation key, but can follow a password change.
+          owner = session.me;
+          return issueHandoff(input, key);
+        },
+        '',
+        {
+          success() {
+            if (disposed) return;
+            privateLink = pendingLink;
+            pendingLink = '';
+            void verifyLink(inForeground());
+          }
         }
-      });
+      );
       if (!changes.retry) pendingLink = '';
     } catch {
       pendingLink = '';

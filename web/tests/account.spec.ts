@@ -455,6 +455,23 @@ test('an open invitation and CSV export each use the session current at submissi
     await button(dialog, 'Create link').click();
     await getLink(guest, 'invite');
 
+    await button(guest, 'Invite').click();
+    await field(dialog, 'Email').fill(account().email);
+    const attempts: string[] = [];
+    await guest.route('**/api/v1/admin/handoffs', (route) => {
+      attempts.push(route.request().headers()['idempotency-key']);
+      if (attempts.length === 1) {
+        return route.fulfill({ status: 503, json: { code: 'unavailable', message: 'Offline' } });
+      }
+      return route.continue();
+    });
+    await button(dialog, 'Create link').click();
+    await expect(button(dialog, 'Retry')).toBeVisible();
+    await rotate('/admin/people');
+    await button(dialog, 'Retry').click();
+    await getLink(guest, 'invite');
+    expect(attempts.length === 2 && !!attempts[0] && attempts[0] === attempts[1]).toBe(true);
+
     const p = await newProject(guest.request);
     const secret = 'Private data ' + p.key;
     await p.create(secret);
@@ -479,3 +496,101 @@ test('an open invitation and CSV export each use the session current at submissi
     await guest.context().close();
   }
 });
+
+test('a delayed project edit denial removes the private row after Back to workspace Projects', async ({
+  page,
+  browser
+}) => {
+  const p = await newProject(page.request);
+  const admin = await provision(page.request, 'admin');
+  const guest = await visitor(browser);
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => (release = resolve));
+  try {
+    await authPost(guest.request, 'login', { email: admin.email, password: admin.password }, 200);
+    const userId = (await read<Me>(guest.request, '/me')).user.id;
+    const grant = async (granted: boolean) => {
+      const { project } = await read<ProjectSettings>(page.request, p.route + '/settings');
+      await write(page.request, 'PUT', p.route + '/access', {
+        expectedRevision: project.revision,
+        userId,
+        granted
+      });
+    };
+    await grant(true);
+    await guest.goto('/admin/projects');
+    const row = guest.getByRole('row').filter({ hasText: p.key });
+    await link(row, 'Settings').click();
+    await field(guest, 'Project name').fill('Zinc proposed ' + p.key);
+    const endpoint = '/api/v1' + p.route + '/settings';
+    await guest.route('**' + endpoint, async (route) => {
+      if (route.request().method() === 'PATCH') await hold;
+      await route.continue();
+    });
+    const pending = guest.waitForRequest(
+      (r) => r.method() === 'PATCH' && r.url().endsWith(endpoint)
+    );
+    await button(guest, 'Save changes').click();
+    await pending;
+    await guest.goBack();
+    await expect(link(row, 'Settings')).toBeVisible();
+    await grant(false);
+    await guest.route('**/api/v1/admin/projects', (route) =>
+      route.fulfill({ status: 503, json: { code: 'unavailable', message: 'Directory offline' } })
+    );
+    const denial = guest.waitForResponse((r) => r.url().endsWith(endpoint) && r.status() === 404);
+    release();
+    await denial;
+    await expect(row).toHaveCount(0);
+    await expect(guest.locator('body')).not.toContainText('Zinc ' + p.key);
+    await expect(guest.getByRole('alert').first()).toBeVisible();
+    await guest.unroute('**/api/v1/admin/projects');
+    await grant(true);
+    await button(guest, 'Refresh').first().click();
+    await expect(link(row, 'Settings')).toBeVisible();
+  } finally {
+    release();
+    await guest.context().close();
+  }
+});
+
+for (const source of ['security', 'invitation']) {
+  test(
+    source + ' session denial returns to sign-in despite later verification outages',
+    async ({ page }) => {
+      const p = await newProject(page.request);
+      await page.goto('/p/' + p.key + '/settings/data');
+      await expect(field(page, 'Jira CSV file')).toBeVisible();
+      if (source === 'invitation') {
+        await link(page, 'People').click();
+        await button(page, 'Invite').click();
+        await field(page.getByRole('dialog'), 'Email').fill(account().email);
+      }
+      let denied = false;
+      await page.route('**/api/v1/me', (route) => {
+        if (source === 'invitation' && !denied) {
+          denied = true;
+          return route.fulfill({ status: 401, json: { code: 'unauthorized', message: 'Expired' } });
+        }
+        return route.fulfill({ status: 503, json: { code: 'unavailable', message: 'Offline' } });
+      });
+      await page.route('**/api/v1/projects', (route) =>
+        route.fulfill({ status: 503, json: { code: 'unavailable', message: 'Directory offline' } })
+      );
+      if (source === 'security') {
+        await page.route('**/api/v1/me/security', (route) => {
+          denied = true;
+          return route.fulfill({ status: 401, json: { code: 'unauthorized', message: 'Expired' } });
+        });
+        await link(page, 'Account security').click();
+      } else {
+        await button(page.getByRole('dialog'), 'Create link').click();
+      }
+      await expect.poll(() => denied).toBe(true);
+      await expect(heading(page, 'Sign in to Still')).toBeVisible();
+      await expect(page.locator('body')).not.toContainText('Zinc ' + p.key);
+      await expect(field(page, 'Private link')).toHaveCount(0);
+      await expect(button(page, 'Export CSV')).toHaveCount(0);
+    }
+  );
+}

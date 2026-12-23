@@ -1,7 +1,7 @@
 import { useQueryClient, type QueryClient } from '@tanstack/svelte-query';
 import { tick } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
-import { ApiError, type Project } from '$lib/api/client';
+import { ApiError, type AdminProjects, type Project } from '$lib/api/client';
 import { useSession } from './session';
 
 // A missing target and a project denial can both return 404. Hide that
@@ -39,16 +39,23 @@ export function useProjectDenial(projectId: string) {
         queryKey: scope,
         predicate: ({ queryKey }) => queryKey[scope.length + 1] === projectId
       });
-      const queryKey = [...scope, 'projects'];
-      await client.cancelQueries({ queryKey });
-      // A transient refetch keeps previous data. First retire only the
-      // denied project, so it cannot reappear from a stale directory.
-      client.setQueryData<Project[]>(queryKey, (projects) =>
+      const ordinary = [...scope, 'projects'];
+      const admin = [...scope, 'admin', 'projects'];
+      const directories = [ordinary, admin].map((queryKey) => ({ queryKey, exact: true }));
+      await Promise.all(directories.map((key) => client.cancelQueries(key)));
+      // The response may arrive after Back has mounted either directory.
+      // Remove the denied entry before a failed refresh can retain it.
+      client.setQueryData<Project[]>(ordinary, (projects) =>
         projects?.some((p) => p.id === projectId)
           ? projects.filter((p) => p.id !== projectId)
           : undefined
       );
-      await client.invalidateQueries({ queryKey });
+      client.setQueryData<AdminProjects>(admin, (data) =>
+        data?.items.some(({ project }) => project.id === projectId)
+          ? { ...data, items: data.items.filter(({ project }) => project.id !== projectId) }
+          : undefined
+      );
+      await Promise.all(directories.map((key) => client.invalidateQueries(key)));
     } finally {
       pending.delete(projectId);
     }

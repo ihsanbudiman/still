@@ -68,7 +68,8 @@
     // A newly opened background tab can load the settings overview, never a
     // form, setup key or kit. A foreground event always starts a fresh read.
     const privateView = !!(step || kit);
-    if ((!active && privateView) || pending || signal.aborted) return;
+    if ((!active && privateView) || pending || signal.aborted || !session.me) return;
+    const tag = session.me.sessionTag;
     checkError = '';
     const stale = () =>
       signal.aborted || request !== verification || (privateView && !inForeground());
@@ -113,12 +114,12 @@
       security = next;
       recentRecovery = !!next.replacementUntil && proofLifetime(next.replacementUntil) > 0;
     } catch (err) {
+      if (unauthorized(err)) session.expire(tag);
       if (stale()) return;
       checkError = credentialFailure(err);
       if (unauthorized(err)) {
         select();
         security = undefined;
-        void session.refresh();
       }
     } finally {
       if (!stale()) loading = false;
@@ -195,6 +196,7 @@
     }
     clearSecrets(event.currentTarget);
     pending = true;
+    const tag = session.me.sessionTag;
     try {
       const request = verification;
       const current = await getMe(signal);
@@ -248,8 +250,12 @@
           break;
       }
     } catch (err) {
+      if (unauthorized(err)) {
+        session.expire(tag);
+        return;
+      }
       if (signal.aborted) return;
-      if (unauthorized(err) || (err instanceof ApiError && err.status === 409)) {
+      if (err instanceof ApiError && err.status === 409) {
         select();
         error = credentialFailure(err);
         void session.refresh();
