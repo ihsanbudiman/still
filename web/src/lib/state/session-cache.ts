@@ -25,26 +25,24 @@ export function spansProjects(scope: readonly string[], { queryKey }: Entry) {
   );
 }
 
-export function sessionCache(scope: readonly string[], onError: (error: unknown) => void) {
+export function sessionCache(
+  scope: readonly string[],
+  onError: (error: unknown) => void,
+  inboxOpen: () => boolean
+) {
   const kind = (entry: Entry) => entry.queryKey[scope.length];
   const project = (entry: Entry) => entry.queryKey[scope.length + 1];
   const admin = (entry: Entry) => kind(entry) === 'admin' && project(entry) === 'projects';
   const directory = (entry: Entry) => admin(entry) || kind(entry) === 'projects';
   let allowed = new Set<string>();
+  const recovering = new Set<string>();
 
-  function discard(entry: Query, error: ApiError) {
+  function discard(entry: Query, error: ApiError, refresh = false) {
     if (!entry.getObserversCount()) {
       cache.remove(entry);
       return;
     }
-    // Inbox borrows the last project's shell. Only a mounted page (not the
-    // sidebar count) needs a fresh directory to select another project.
-    // If the same project is listed but still denied, the page won't have
-    // remounted yet, so that denial cannot trigger another directory read.
-    const inboxShell =
-      kind(entry) === 'projects' &&
-      cache.find({ queryKey: [...scope, 'inbox', null, 'page'], exact: false, type: 'active' });
-    if (inboxShell || spansProjects(scope, entry)) {
+    if (refresh || spansProjects(scope, entry)) {
       // Cancel pre-denial reads before refetching the remaining visible data.
       entry.reset();
       if (entry.isActive()) void entry.fetch().catch(() => {});
@@ -76,11 +74,19 @@ export function sessionCache(scope: readonly string[], onError: (error: unknown)
         if (other === query) continue;
         // A project-wide denial also invalidates both lists of visible projects.
         // A failed refresh must not reopen settings using the previous list.
-        if (denied && (directory(other) || spansProjects(scope, other))) discard(other, error);
-        else if (project(other) === id && (denied || !other.isActive())) discard(other, error);
+        if (denied && (directory(other) || spansProjects(scope, other))) {
+          // Inbox needs a project shell even before notifications mount. Retry
+          // only once per denied project until its options succeed again.
+          const refresh =
+            kind(other) === 'projects' && other.isActive() && inboxOpen() && !recovering.has(id);
+          if (refresh) recovering.add(id);
+          discard(other, error, refresh);
+        } else if (project(other) === id && (denied || !other.isActive())) discard(other, error);
       }
     },
     onSuccess(data, query) {
+      const id = project(query);
+      if (kind(query) === 'issueOptions' && typeof id === 'string') recovering.delete(id);
       // Either complete directory can report a lost private grant. Retire
       // the other directory too so Back can't reuse stale project metadata.
       if (!directory(query)) return;

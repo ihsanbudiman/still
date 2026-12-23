@@ -66,7 +66,7 @@
       if (client === sessionClient && unauthorized(error)) clear();
     }
     const sessionClient = new QueryClient({
-      queryCache: sessionCache(scopeFor(identity), onError),
+      queryCache: sessionCache(scopeFor(identity), onError, () => page.route.id === '/inbox'),
       mutationCache: new MutationCache({ onError }),
       defaultOptions: {
         queries: { retry: false, refetchOnWindowFocus: false, networkMode: 'always' },

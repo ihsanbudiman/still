@@ -6,9 +6,13 @@ import { sessionCache } from './session-cache';
 const scope = ['test-workspace', 'test-user'];
 const chart = [...scope, 'burndown', 'p', 's', 'unit=points'];
 const timeline = [...scope, 'timeline', 'p'];
-const client = () =>
+const client = (inbox = false) =>
   new QueryClient({
-    queryCache: sessionCache(scope, () => {}),
+    queryCache: sessionCache(
+      scope,
+      () => {},
+      () => inbox
+    ),
     defaultOptions: { queries: { retry: false } }
   });
 const denied = new ApiError(404, { code: 'not_found', message: 'Not found.' });
@@ -75,7 +79,7 @@ describe('session snapshot eviction', () => {
   it.each(['empty', 'offline', 'retained'])(
     'rechecks the directory once for an open Inbox after denial (%s)',
     async (result) => {
-      const c = client();
+      const c = client(true);
       const directory = [...scope, 'projects'];
       const original = [{ id: 'p' }];
       c.setQueryData(directory, original);
@@ -119,7 +123,7 @@ describe('session snapshot eviction', () => {
         await refresh;
         expect(c.getQueryData(directory)).toEqual(projects);
         if (result === 'retained') {
-          // An active sidebar count alone must not turn a denial into a loop.
+          // A repeated denial from the same shell cannot start a fetch loop.
           await deny();
           expect(c.getQueryState(directory)?.error).toBe(denied);
           expect(c.getQueryData(directory)).toBeUndefined();
@@ -131,6 +135,37 @@ describe('session snapshot eviction', () => {
       c.clear();
     }
   );
+  it('can recover a later Inbox denial after the original project becomes accessible again', async () => {
+    const c = client(true);
+    const projects = [...scope, 'projects'];
+    const options = [...scope, 'issueOptions', 'p'];
+    let reads = 0;
+    const directory = new QueryObserver(c, {
+      queryKey: projects,
+      queryFn: async () => {
+        reads++;
+        return [{ id: 'p' }];
+      }
+    });
+    const detach = directory.subscribe(() => {});
+    await directory.getCurrentQuery().promise;
+    for (const count of [2, 3]) {
+      await expect(
+        c.fetchQuery({
+          queryKey: options,
+          queryFn: async () => {
+            throw denied;
+          }
+        })
+      ).rejects.toBe(denied);
+      await directory.getCurrentQuery().promise;
+      expect(reads).toBe(count);
+      await c.fetchQuery({ queryKey: options, queryFn: async () => 'accessible again' });
+    }
+    detach();
+    c.clear();
+  });
+
   it('invalidates inactive project snapshots when membership disappears from the directory', async () => {
     const c = client();
     const directory = [...scope, 'projects'];
