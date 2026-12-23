@@ -150,7 +150,7 @@ export async function verifySession(
   const current = { afterDenial, settled: promise };
   verification = current;
   let blocked: PendingAccountChange | undefined;
-  try {
+  async function readIdentity() {
     try {
       await waitForAccountChanges(signal);
     } catch (error) {
@@ -159,7 +159,29 @@ export async function verifySession(
       throw blocked;
     }
     signal.throwIfAborted();
-    const identity = await request<Me>('/api/v1/me', { signal, sessionAction: 'verify' });
+    return request<Me>('/api/v1/me', { signal, sessionAction: 'verify' });
+  }
+  try {
+    let identity: Me;
+    try {
+      identity = await readIdentity();
+    } catch (denial) {
+      if (!previousTag || !(denial instanceof ApiError) || denial.status !== 401) throw denial;
+      // A different tab can change the cookie after the original read
+      // started. Reconcile once within the same deadline. Only a verified
+      // replacement can supersede the original denial.
+      try {
+        identity = await readIdentity();
+      } catch (error) {
+        if (
+          error instanceof PendingAccountChange ||
+          (signal.aborted && signal.reason?.name !== 'TimeoutError')
+        )
+          throw error;
+        throw denial;
+      }
+      if (identity.sessionTag === previousTag) throw denial;
+    }
     if (!signal.aborted && previousTag !== identity.sessionTag) retirePendingSession();
     return identity;
   } finally {

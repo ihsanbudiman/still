@@ -277,3 +277,44 @@ it('cancels a superseded wait before the outstanding change finishes', async () 
   }
   await saving;
 });
+
+it.each(['replacement', 'unchanged', 'expired', 'unavailable'])(
+  'reconciles a rejected identity read exactly once (%s)',
+  async (outcome) => {
+    const rejection = Response.json(
+      { code: 'unauthorized', message: 'Original session ended.' },
+      { status: 401 }
+    );
+    const next =
+      outcome === 'unavailable'
+        ? new Response(null, { status: 503 })
+        : outcome === 'expired'
+          ? new Response(null, { status: 401 })
+          : Response.json({ sessionTag: outcome === 'replacement' ? 'new' : 'old' });
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(rejection)
+      .mockResolvedValueOnce(next);
+    vi.stubGlobal('fetch', fetcher);
+    const check = verifySession('old', new AbortController().signal);
+    if (outcome === 'replacement') {
+      await expect(check).resolves.toEqual({ sessionTag: 'new' });
+    } else {
+      await expect(check).rejects.toMatchObject({
+        status: 401,
+        body: { message: 'Original session ended.' }
+      });
+    }
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual(['/api/v1/me', '/api/v1/me']);
+    expect(fetcher.mock.calls[0][1]?.signal).toBe(fetcher.mock.calls[1][1]?.signal);
+  }
+);
+
+it('does not repeat a rejected identity read on an anonymous first visit', async () => {
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(null, { status: 401 }));
+  vi.stubGlobal('fetch', fetcher);
+  await expect(verifySession(undefined, new AbortController().signal)).rejects.toMatchObject({
+    status: 401
+  });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});

@@ -210,7 +210,8 @@ for (const mode of ['lookup', 'creation'] as const) {
 async function changeInOtherTab(
   guest: Page,
   user: ReturnType<typeof account>,
-  deny: () => Promise<void>
+  deny: () => Promise<void>,
+  refocusAfter = true
 ) {
   const sibling = await guest.context().newPage();
   const committed = Promise.withResolvers<number>();
@@ -245,10 +246,11 @@ async function changeInOtherTab(
     waiting = false;
     deliver.resolve();
     await expect(sibling.getByText(/Password changed\./)).toBeVisible();
-    await refocus(guest);
+    if (refocusAfter) await refocus(guest);
   } finally {
     deliver.resolve();
-    await sibling.close();
+    // Keep focus unchanged until the caller has checked the automatic recovery.
+    if (refocusAfter) await sibling.close();
   }
 }
 
@@ -706,6 +708,66 @@ test('a slow account change releases the session check and still finishes', asyn
     await expect(heading(guest, 'Account security')).toBeVisible();
   } finally {
     finish.resolve();
+    await guest.context().close();
+  }
+});
+
+test('an older focus check denied during an account update keeps a committed import retryable', async ({
+  page,
+  browser
+}) => {
+  const guest = await visitor(browser);
+  const denyOld = Promise.withResolvers<void>();
+  try {
+    const user = await administrator(guest, page);
+    const p = await newProject(guest.request);
+    await guest.goto('/p/' + p.key + '/settings/data');
+    await field(guest, 'Jira CSV file').setInputFiles({
+      name: 'handover.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from('Issue key,Summary\n' + p.key + '-24,Review handover\n')
+    });
+    await button(guest, 'Preview import').click();
+    const lost = await loseFirstReceipt(guest, p.route + '/csv/apply', 200);
+    await button(guest, 'Import 1 issue').click();
+    await lost.committed();
+    const captured = Promise.withResolvers<void>();
+    await guest.route(
+      '**/api/v1/me',
+      async (route) => {
+        captured.resolve();
+        await denyOld.promise;
+        await route.fulfill(expired);
+      },
+      { times: 1 }
+    );
+    await guest.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await captured.promise;
+    let reads = 0;
+    guest.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/api/v1/me') reads++;
+    });
+    await changeInOtherTab(
+      guest,
+      user,
+      async () => {
+        const rejection = guest.waitForResponse(
+          (response) => response.url().endsWith('/me') && response.status() === 401
+        );
+        denyOld.resolve();
+        await (await rejection).finished();
+      },
+      false
+    );
+    const retry = button(guest, 'Retry import');
+    await expect(retry).toBeEnabled();
+    expect(reads).toBe(1);
+    await retry.click();
+    await expect(guest.getByText('Imported 1 issue into ' + p.key + '.')).toBeVisible();
+    expect((await p.board()).cards).toHaveLength(1);
+    lost.check(2);
+  } finally {
+    denyOld.resolve();
     await guest.context().close();
   }
 });
