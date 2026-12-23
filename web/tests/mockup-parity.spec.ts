@@ -32,6 +32,12 @@ async function borderless(control: Locator) {
   await expect(control).toHaveCSS('border-top-width', '0px');
 }
 
+async function keyboardMark(control: Locator) {
+  await expect(control).toBeFocused();
+  await expect(control).toHaveCSS('outline-width', '0px');
+  await expect(control).toHaveCSS('box-shadow', /^(?=.*inset)(?=.*0px -2px)/);
+}
+
 for (const [width, height, colorScheme] of [
   [1440, 900, 'light'],
   [390, 844, 'dark']
@@ -85,9 +91,7 @@ for (const [width, height, colorScheme] of [
       await expect(button(dialog, 'Create issue')).toBeDisabled();
       await title.press('Tab');
       const style = button(dialog, 'Text style');
-      await expect(style).toBeFocused();
-      await expect(style).toHaveCSS('outline-style', 'solid');
-      await expect(style).toHaveCSS('outline-offset', '1px');
+      await keyboardMark(style);
       await description.click();
       await borderless(description);
       await expect(dialog.locator('.editor')).toHaveCSS('box-shadow', 'none');
@@ -236,13 +240,6 @@ test('All issues leaves space for detail, keeps extra fields tucked away and res
   const first = await project.create('Select a warehouse');
   const second = await project.create('Select a loading bay');
   await page.setViewportSize({ width: 1440, height: 900 });
-  const prototype = await page.context().newPage();
-  await openReference(prototype);
-  await prototype.locator('.kc [data-n]').first().click();
-  const mockTitle = prototype.locator('#dt');
-  await mockTitle.focus();
-  const shadow = await mockTitle.evaluate((node) => getComputedStyle(node).boxShadow);
-  await prototype.close();
   await page.goto('/p/' + project.key + '/issues');
   await card(page, first.key).click();
   const panel = page.getByRole('dialog', { name: first.title });
@@ -256,9 +253,7 @@ test('All issues leaves space for detail, keeps extra fields tucked away and res
   await expect(panel.getByLabel('Reporter', { exact: true })).toBeVisible();
   await button(panel, 'Edit title: ' + first.title).click();
   const title = textbox(panel, 'Issue title');
-  await expect(title).toBeFocused();
-  await expect(title).toHaveCSS('outline-width', '0px');
-  await expect(title).toHaveCSS('box-shadow', shadow);
+  await borderless(title);
   await title.fill('Keep every word of a long order in view while editing. '.repeat(3));
   await expect.poll(() => title.evaluate((el) => el.clientHeight)).toBeGreaterThan(48);
   await title.press('j');
@@ -279,8 +274,7 @@ test('All issues leaves space for detail, keeps extra fields tucked away and res
   await comment.fill('');
   await combo(panel, 'Priority').focus();
   await page.keyboard.press('Tab');
-  await expect(combo(panel, 'Sprint')).toBeFocused();
-  await expect(combo(panel, 'Sprint')).toHaveCSS('outline-style', 'solid');
+  await keyboardMark(combo(panel, 'Sprint'));
   await button(panel, 'Next issue').press('j');
   const next = page.getByRole('dialog', { name: second.title });
   await expect(next).toBeVisible();
@@ -304,9 +298,12 @@ test('Settings keeps its active link visible on phones and preserves edits throu
   await page.goto(settings);
   const name = page.getByLabel('Project name');
   const revisedName = 'Zinc design ' + project.key;
-  await name.fill(revisedName);
+  const restingShadow = await name.evaluate((el) => getComputedStyle(el).boxShadow);
+  await name.click();
+  await name.press('a');
   await expect(name).toHaveCSS('outline-width', '0px');
-  await expect(name).not.toHaveCSS('box-shadow', 'none');
+  await expect(name).toHaveCSS('box-shadow', restingShadow);
+  await name.fill(revisedName);
   await name.press('ControlOrMeta+k');
   const search = page.getByRole('dialog', { name: 'Search' });
   await expect(search).toBeVisible();

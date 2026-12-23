@@ -278,16 +278,14 @@
     align-items: center;
     padding: 13px 14px;
     border-radius: 10px;
-    box-shadow: 0 0 0 1px var(--border);
+    background: var(--muted);
     cursor: pointer;
   }
   .mode:hover {
-    box-shadow: 0 0 0 1px var(--input);
+    background: var(--hover-strong);
   }
   .mode:has(:checked) {
-    box-shadow:
-      0 0 0 1.5px var(--accent-foreground),
-      0 0 0 4px color-mix(in oklab, var(--accent-foreground) 13%, transparent);
+    background: var(--accent);
   }
   .mode input {
     flex: none;

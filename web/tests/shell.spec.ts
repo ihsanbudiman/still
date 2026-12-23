@@ -348,15 +348,15 @@ for (const width of [390, 760, 1024]) {
   });
 }
 
-test('collapsed assignee control shows a keyboard focus ring', async ({ page }) => {
+test('collapsed assignee control has a keyboard mark without an outline', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
   await openBoard(page);
   await page.getByRole('button', { name: /Default view/ }).focus();
   await page.keyboard.press('Tab');
   const trigger = page.getByRole('button', { name: /Filter by assignee/ });
   await expect(trigger).toBeFocused();
-  await expect(trigger).toHaveCSS('outline-style', 'solid');
-  await expect(trigger).toHaveCSS('outline-width', '2px');
+  await expect(trigger).toHaveCSS('outline-width', '0px');
+  await expect(trigger).toHaveCSS('box-shadow', /0px -?2px/);
 });
 
 test('short viewports allow keyboard scrolling in the issue panel and shortcuts', async ({

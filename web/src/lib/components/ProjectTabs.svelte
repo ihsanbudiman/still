@@ -68,7 +68,6 @@
   a[aria-selected='true'] {
     color: var(--foreground);
     background: light-dark(white, oklch(0.33 0.008 80));
-    box-shadow: var(--raised);
   }
   @container (min-width:761px) and (max-width:880px) {
     a {

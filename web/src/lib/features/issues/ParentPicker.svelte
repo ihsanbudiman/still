@@ -73,7 +73,7 @@
       <button
         type="button"
         data-choice
-        class="w-full flex items-center gap-2 rounded-md py-2 px-1 hover:bg-hover focus-visible:-outline-offset-2"
+        class="w-full flex items-center gap-2 rounded-md py-2 px-1 hover:bg-hover"
         onmousedown={(e) => e.preventDefault()}
         onclick={() => select(item)}
       >

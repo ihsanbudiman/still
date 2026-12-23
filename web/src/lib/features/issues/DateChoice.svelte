@@ -82,7 +82,7 @@
                   <Calendar.Cell date={current} month={month.value}>
                     <Calendar.Day
                       data-calendar-value={current.toString()}
-                      class="grid h-[31px] cursor-pointer place-items-center rounded-[7px] text-[12.5px] tabular-nums hover:bg-hover-strong data-outside-month:text-muted-foreground data-today:font-semibold data-today:text-accent-foreground data-selected:bg-primary data-selected:text-primary-foreground focus-visible:-outline-offset-2"
+                      class="grid h-[31px] cursor-pointer place-items-center rounded-[7px] text-[12.5px] tabular-nums hover:bg-hover-strong data-outside-month:text-muted-foreground data-today:font-semibold data-today:text-accent-foreground data-selected:bg-primary data-selected:text-primary-foreground"
                     >
                       {current.day}
                     </Calendar.Day>

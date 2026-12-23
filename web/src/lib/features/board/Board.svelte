@@ -456,7 +456,7 @@
 <style>
   .target,
   .reorderTarget {
-    box-shadow: inset 0 0 0 2px var(--accent-foreground);
+    --cell: var(--accent);
   }
   .dragging {
     opacity: 0.4;
@@ -495,8 +495,8 @@
   .picker:hover > span {
     background: var(--hover-strong);
   }
-  .picker:focus-within > span {
-    box-shadow: var(--focus-field);
+  :global(:root[data-keyboard]) .picker:focus-within > span {
+    box-shadow: var(--keyboard-mark);
   }
   .board {
     position: relative;
@@ -575,7 +575,10 @@
     padding: 0 4px 0 6px;
     background: var(--cell);
   }
-  .grouped .heading {
+  section > .heading {
+    margin-bottom: 5px;
+  }
+  .grouped .heading:not(.reorderTarget) {
     background: var(--background);
   }
   .heading[draggable='true'] {

@@ -400,11 +400,9 @@
   }
   .drop-zone:hover,
   .drop-zone.dragging {
-    border-color: var(--accent-foreground);
     color: var(--accent-foreground);
   }
   .dragging {
     background: var(--accent);
-    border-color: var(--accent-foreground);
   }
 </style>

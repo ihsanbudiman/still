@@ -244,7 +244,6 @@
   aside :global(.entry[aria-current='page']) {
     background: light-dark(white, oklch(0.26 0.006 80));
     color: var(--foreground);
-    box-shadow: var(--raised);
   }
   aside :global(.entry[aria-current='page'] > svg) {
     color: var(--foreground);

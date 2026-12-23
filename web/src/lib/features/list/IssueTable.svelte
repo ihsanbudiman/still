@@ -390,14 +390,11 @@
   .issue.chosen {
     background: var(--accent);
   }
-  .issue:focus-within td:first-child {
-    box-shadow: inset 2px 0 var(--accent-foreground);
+  :global(:root[data-keyboard]) .issue:not(.chosen):focus-within {
+    background: var(--hover);
   }
   .issue button {
     border-radius: 6px;
-  }
-  button:focus-visible {
-    outline-offset: -1px;
   }
   .check {
     width: 36px;

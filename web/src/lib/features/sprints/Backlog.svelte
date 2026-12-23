@@ -543,8 +543,9 @@
     padding: 2px 7px;
     font-weight: 500;
   }
-  .hovering {
-    outline: 2px solid var(--accent-foreground);
+  .hovering,
+  .hovering > header {
+    background: var(--accent);
   }
   .dragging {
     opacity: 0.4;

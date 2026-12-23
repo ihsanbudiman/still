@@ -429,7 +429,7 @@
     background: var(--accent);
     font-weight: 500;
     color: var(--accent-foreground);
-    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent-foreground) 50%, transparent);
+    box-shadow: none;
   }
   @media (min-width: 1250px) {
     .narrow {

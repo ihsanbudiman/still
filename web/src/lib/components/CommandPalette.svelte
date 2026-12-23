@@ -58,7 +58,7 @@
     { name: 'Shortcuts', icon: Keyboard, run: () => shortcuts() }
   ]);
   const option =
-    'group flex min-h-9 cursor-pointer items-center gap-[9px] rounded-md px-2.5 data-selected:bg-hover-strong';
+    'group forced-colors:data-selected:outline-2 forced-colors:data-selected:-outline-offset-2 forced-colors:data-selected:outline-[Highlight] flex min-h-9 cursor-pointer items-center gap-[9px] rounded-md px-2.5 data-selected:bg-hover-strong';
   const heading = 'px-2 pt-[7px] pb-1 text-[11.5px] font-medium text-muted-foreground';
   let input: HTMLInputElement | null = $state(null);
   let searchWidth = $state(580);

@@ -1018,10 +1018,6 @@
       0 0 0 1px var(--input),
       var(--soft);
     background: var(--card);
-    transition: box-shadow 0.12s;
-  }
-  .editor:focus-within {
-    box-shadow: var(--focus-field);
   }
   .formatting {
     display: flex;
@@ -1164,9 +1160,8 @@
     min-height: 0;
     cursor: text;
   }
-  .rich.reader :global(.tiptap:focus-visible) {
-    outline: 2px solid var(--focus-outline);
-    outline-offset: 3px;
+  :global(:root[data-keyboard]) .rich.reader :global(.tiptap:focus-visible) {
+    background: var(--hover);
   }
   .rich :global(h1) {
     font-size: 22px;

@@ -5,6 +5,7 @@
   import {
     Calendar,
     CalendarRange,
+    Check,
     CircleDot,
     CircleUserRound,
     Flag,
@@ -293,6 +294,7 @@
                   onclick={() => toggle(item)}
                 >
                   <i style:background-color={item.color}></i>{item.name}
+                  {#if selected(item)}<Check aria-hidden="true" class="size-3" />{/if}
                 </button>
               {:else}
                 <span class="chip"><i style:background-color={item.color}></i>{item.name}</span>
@@ -368,7 +370,6 @@
       <div class="flex-wrap">
         {#if update}
           <select
-            class="basis-24"
             aria-label="Release"
             value={fields.release?.id ?? ''}
             onchange={(e) =>
@@ -470,25 +471,28 @@
   }
   .row select,
   .sprint :global(select) {
-    flex: 1;
+    min-width: 0;
+    width: fit-content;
+    field-sizing: content;
+  }
+  @supports not (field-sizing: content) {
+    /* Older selects size to their longest option, not the current value. */
+    .row > div:not(.status) > select,
+    .sprint :global(select) {
+      max-width: min(100%, 20ch);
+    }
   }
   .row input[inputmode='numeric'] {
     width: 80px;
   }
   .row select:hover,
   .sprint :global(select:hover),
+  :global(:root[data-keyboard]) .row select:focus-visible,
+  :global(:root[data-keyboard]) .sprint :global(select:focus-visible),
   .label-toggle:hover,
   .row input:not([type='checkbox']):focus,
   .row input[inputmode='numeric']:hover {
     background: var(--hover-strong);
-  }
-  .row input:not([type='checkbox']):focus {
-    outline: 0;
-    box-shadow: var(--focus-field);
-  }
-  .sprint :global(select:focus-visible) {
-    outline: 2px solid var(--focus-outline);
-    outline-offset: 1px;
   }
   .row option {
     background: var(--popover);
@@ -508,12 +512,18 @@
     max-width: 100%;
     border-radius: 6px;
   }
-  .status:has(select:hover) {
+  .status:has(select:hover),
+  :global(:root[data-keyboard]) .status:has(select:focus-visible) {
     background: var(--hover-strong);
   }
-  .status:has(select:focus-visible) {
-    outline: 2px solid var(--focus-outline);
-    outline-offset: 1px;
+  :global(:root[data-keyboard]) .status:has(select:focus-visible) .badge {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  @media (forced-colors: active) {
+    :global(:root[data-keyboard]) .status:has(select:focus-visible) .badge {
+      text-decoration-color: Highlight;
+    }
   }
   .badge,
   .chip {
@@ -570,7 +580,6 @@
   .chip[aria-pressed='true'] {
     background: var(--accent);
     color: var(--accent-foreground);
-    box-shadow: inset 0 0 0 1px currentColor;
   }
   .more {
     display: flex;

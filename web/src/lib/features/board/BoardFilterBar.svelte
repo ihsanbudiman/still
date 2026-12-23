@@ -91,7 +91,7 @@
     place-items: center;
     border-radius: 50%;
     margin-left: -2px;
-    outline: 2px solid var(--background);
+    --focus-mark: 0 2px var(--accent-foreground);
   }
   .people :global(.face:hover) {
     transform: translateY(-2px);
@@ -99,8 +99,16 @@
   }
   .people :global(button:focus-visible),
   .people :global([aria-pressed='true']) {
-    outline-color: var(--accent-foreground);
     z-index: 1;
+  }
+  .people :global(.face[aria-pressed='true']::after) {
+    content: '';
+    position: absolute;
+    inset: auto 0 0 auto;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent-foreground);
   }
   .people :global(.more-people) {
     height: 26px;
@@ -147,10 +155,6 @@
   input:not(:placeholder-shown) {
     padding-right: 30px;
   }
-  input:focus {
-    outline: 0;
-    box-shadow: var(--focus-field);
-  }
   .filter-text button {
     position: absolute;
     right: 3px;
@@ -179,10 +183,6 @@
       border-radius: 8px;
       background: none;
       outline: 0;
-    }
-    .people :global(.more-people:focus-visible) {
-      outline: 2px solid var(--focus-outline);
-      outline-offset: 1px;
     }
     .people :global(.more-people:has(span:not(.sr-only)) svg) {
       display: block;

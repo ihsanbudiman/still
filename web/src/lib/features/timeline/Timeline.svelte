@@ -717,12 +717,11 @@
   .child .identity {
     padding-left: 2px;
   }
-  .item:focus-visible {
-    outline: none;
+  :global(:root[data-keyboard]) .item:focus-visible {
+    --focus-mark: none;
   }
-  .item:focus-visible .identity {
-    outline: 2px solid var(--focus-outline);
-    outline-offset: -3px;
+  :global(:root[data-keyboard]) .item:focus-visible .identity {
+    box-shadow: var(--keyboard-edge);
   }
   .title,
   .key,

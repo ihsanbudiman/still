@@ -135,21 +135,19 @@
     gap: 7px;
     padding: 10px 11px;
     border-radius: 9px;
-    background: var(--card);
-    box-shadow: var(--raised);
-    transition: box-shadow 0.14s;
+    --surface: var(--card);
+    background: var(--surface);
+    transition: background-color 0.14s;
   }
   button:hover {
-    box-shadow:
-      0 0 0 1px var(--input),
-      0 3px 8px -2px light-dark(oklch(0.2 0.02 265 / 12%), #0006);
+    background: color-mix(in oklab, var(--surface), var(--accent) 40%);
   }
   button.flagged {
     --muted-foreground: var(--secondary-foreground);
-    background: color-mix(in oklab, var(--card), var(--amber) 13%);
+    --surface: color-mix(in oklab, var(--card), var(--amber) 13%);
   }
   button[aria-current] {
-    box-shadow: 0 0 0 1.5px var(--accent-foreground);
+    background: color-mix(in oklab, var(--surface), var(--accent) 68%);
   }
   button[draggable='true'] {
     cursor: grab;

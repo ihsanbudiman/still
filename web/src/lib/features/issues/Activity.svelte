@@ -153,7 +153,7 @@
         aria-controls={id + '-stream'}
         onclick={() => (tab = item)}
         onkeydown={(e) => switchTab(e, index)}
-        class="rounded-md py-1 px-2 text-muted-foreground aria-selected:text-foreground aria-selected:bg-card aria-selected:shadow-raised"
+        class="rounded-md py-1 px-2 text-muted-foreground aria-selected:text-foreground aria-selected:bg-card"
       >
         {item}
         {#if item === 'Comments' && commentCount}

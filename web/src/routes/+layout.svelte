@@ -195,6 +195,30 @@
   });
 
   onMount(() => {
+    // Native pickers can keep :focus-visible after a mouse selection. Capture
+    // the input method before a dialog or menu moves focus, including portals.
+    const root = document.documentElement;
+    function keyboard(event: KeyboardEvent) {
+      if (event.isComposing || ['Control', 'Alt', 'Meta', 'Shift'].includes(event.key)) return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          target.matches('textarea, input:not([type=checkbox], [type=radio], [type=file])')) &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        (event.key.length === 1 || ['Backspace', 'Delete'].includes(event.key))
+      )
+        return;
+      root.toggleAttribute('data-keyboard', true);
+    }
+    function pointer() {
+      root.removeAttribute('data-keyboard');
+    }
+    root.toggleAttribute('data-keyboard', true);
+    window.addEventListener('keydown', keyboard, true);
+    window.addEventListener('pointerdown', pointer, true);
     const stop = onSessionDenied(() => {
       if (me && !signingOut) void verify(true);
     });
@@ -209,6 +233,9 @@
     window.addEventListener('pageshow', restore);
     return () => {
       stop();
+      window.removeEventListener('keydown', keyboard, true);
+      window.removeEventListener('pointerdown', pointer, true);
+      root.removeAttribute('data-keyboard');
       window.removeEventListener('pageshow', restore);
       controller?.abort();
     };

@@ -179,11 +179,7 @@
   <header class="transfer-row">
     <span class="transfer-icon"><FileSpreadsheet aria-hidden="true" /></span>
     <div class="grow basis-[210px]">
-      <h2
-        bind:this={heading}
-        tabindex="-1"
-        class="w-fit rounded-sm font-medium focus-visible:outline-1 focus-visible:outline-offset-2"
-      >
+      <h2 bind:this={heading} tabindex="-1" class="w-fit rounded-sm font-medium">
         Import from Jira
       </h2>
       {#if step === 'File' && !receipt}
@@ -467,9 +463,13 @@
     opacity: 0;
     cursor: pointer;
   }
-  .picker:has(:focus-visible) {
-    outline: 2px solid var(--focus-outline);
-    outline-offset: 2px;
+  :global(:root[data-keyboard]) .picker:has(:focus-visible) {
+    box-shadow: var(--keyboard-mark);
+  }
+  @media (forced-colors: active) {
+    .picker:has(:focus-visible) {
+      outline: 2px solid Highlight;
+    }
   }
   .picker:has(:disabled) {
     opacity: 0.5;

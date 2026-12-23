@@ -241,7 +241,7 @@
             <div class="flex gap-[5px]">
               {#each rowGroups as value}
                 <DropdownMenu.CheckboxItem
-                  class="cursor-pointer rounded-[5px] border border-input px-2 py-1 text-xs text-secondary-foreground data-highlighted:bg-hover-strong data-highlighted:outline-1 data-highlighted:outline-accent-foreground aria-checked:border-accent-foreground/50 aria-checked:bg-accent aria-checked:text-accent-foreground aria-checked:font-medium"
+                  class="cursor-pointer rounded-[5px] bg-muted px-2 py-1 text-xs text-secondary-foreground data-highlighted:bg-hover-strong aria-checked:bg-accent aria-checked:text-accent-foreground aria-checked:font-medium"
                   aria-label={'Rows: ' + label(value)}
                   checked={group === value}
                   textValue={label(value)}

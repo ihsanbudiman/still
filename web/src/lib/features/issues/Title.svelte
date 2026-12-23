@@ -147,9 +147,6 @@
     background: var(--hover);
     cursor: text;
   }
-  .editing:focus {
-    box-shadow: 0 0 0 1px var(--accent-foreground);
-  }
   .editing {
     resize: none;
     max-height: 38dvh;

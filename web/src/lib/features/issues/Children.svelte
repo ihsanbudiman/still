@@ -48,7 +48,7 @@
         {const column = $derived(options.columns.find((x) => x.id === child.columnId))}
         <button
           type="button"
-          class="flex w-full min-h-9 items-center gap-[9px] px-[11px] py-1.5 hover:bg-hover focus-visible:-outline-offset-2"
+          class="flex w-full min-h-9 items-center gap-[9px] px-[11px] py-1.5 hover:bg-hover"
           onclick={() => openIssue(child.key)}
         >
           {#if column}<StatusMark {column} /><span class="sr-only">{column.name}</span>{/if}
