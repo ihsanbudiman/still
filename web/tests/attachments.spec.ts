@@ -155,11 +155,14 @@ test('Pasted images persist as private references and survive in a previous vers
   await input.press('End');
   await input.evaluate(
     (el, bytes) => {
-      const clipboard = new DataTransfer();
-      clipboard.items.add(new File([new Uint8Array(bytes)], 'paste.png', { type: 'image/png' }));
-      el.dispatchEvent(
-        new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true })
-      );
+      const event = new ClipboardEvent('paste', {
+        clipboardData: new DataTransfer(),
+        bubbles: true,
+        cancelable: true
+      });
+      const image = new File([new Uint8Array(bytes)], 'paste.png', { type: 'image/png' });
+      event.clipboardData!.items.add(image);
+      el.dispatchEvent(event);
     },
     [...png]
   );

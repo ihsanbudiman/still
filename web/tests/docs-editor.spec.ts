@@ -55,21 +55,26 @@ test('Internal rich clipboard preserves chips and previews resolve historical li
   await expect(editor.getByRole('link')).toHaveText(issue.key + ' · ' + issue.title);
   await editor.press('ControlOrMeta+a');
   const html = await editor.evaluate((el) => {
-    const data = new DataTransfer();
-    el.dispatchEvent(
-      new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true })
-    );
-    return data.getData('text/html');
+    // Firefox supplies its own clipboard object on constructed events.
+    const event = new ClipboardEvent('copy', {
+      clipboardData: new DataTransfer(),
+      bubbles: true,
+      cancelable: true
+    });
+    el.dispatchEvent(event);
+    return event.clipboardData!.getData('text/html');
   });
   expect(html).toContain('data-still-clip');
   await editor.press('Backspace');
   await expect(editor.getByRole('link')).toHaveCount(0);
   await editor.evaluate((el, html) => {
-    const data = new DataTransfer();
-    data.setData('text/html', html);
-    el.dispatchEvent(
-      new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })
-    );
+    const event = new ClipboardEvent('paste', {
+      clipboardData: new DataTransfer(),
+      bubbles: true,
+      cancelable: true
+    });
+    event.clipboardData!.setData('text/html', html);
+    el.dispatchEvent(event);
   }, html);
   await expect(editor.getByRole('link')).toHaveText(issue.key + ' · ' + issue.title);
   await button(page, 'Save page').click();
