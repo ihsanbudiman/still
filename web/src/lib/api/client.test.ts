@@ -318,3 +318,18 @@ it('does not repeat a rejected identity read on an anonymous first visit', async
   });
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
+
+it.each([undefined, ''])(
+  'does not replace a denied session with an unmarked identity (%s)',
+  async (sessionTag) => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ sessionTag }));
+    vi.stubGlobal('fetch', fetcher);
+    await expect(verifySession('old', new AbortController().signal)).rejects.toMatchObject({
+      status: 401
+    });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  }
+);

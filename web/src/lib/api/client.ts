@@ -159,7 +159,9 @@ export async function verifySession(
       throw blocked;
     }
     signal.throwIfAborted();
-    return request<Me>('/api/v1/me', { signal, sessionAction: 'verify' });
+    const identity = await request<Me>('/api/v1/me', { signal, sessionAction: 'verify' });
+    if (previousTag && !identity.sessionTag) throw new Error('Missing session marker');
+    return identity;
   }
   try {
     let identity: Me;
