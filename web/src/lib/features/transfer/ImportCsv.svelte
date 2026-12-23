@@ -463,11 +463,11 @@
     opacity: 0;
     cursor: pointer;
   }
-  :global(:root[data-keyboard]) .picker:has(:focus-visible) {
+  :global(:root[data-keyboard]) .picker:has(:focus) {
     box-shadow: var(--keyboard-mark);
   }
   @media (forced-colors: active) {
-    .picker:has(:focus-visible) {
+    .picker:has(:focus) {
       outline: 2px solid Highlight;
     }
   }

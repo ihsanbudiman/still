@@ -97,7 +97,7 @@
     transform: translateY(-2px);
     z-index: 2;
   }
-  .people :global(button:focus-visible),
+  .people :global(button:focus),
   .people :global([aria-pressed='true']) {
     z-index: 1;
   }

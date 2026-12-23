@@ -113,7 +113,8 @@
     accent-color: var(--accent-foreground);
   }
   @media (forced-colors: active) {
-    :focus-visible {
+    :focus-visible,
+    :root[data-keyboard] :focus:not(body) {
       outline: 2px solid Highlight !important;
     }
   }
@@ -256,12 +257,13 @@
   }
 }
 
-/* Keep focus on the control when a pointer closes a menu. Keyboard users
-   get one edge, even when the target fills an entire pane. */
+/* A native picker can keep :focus-visible after a click, while Firefox
+   can omit it on keyboard dismissal. Use the last input method for both. */
 @media (forced-colors: none) {
   :root[data-keyboard]
-    :focus-visible:not(
+    :focus:not(
       :where(
+        body,
         .inline-title,
         [contenteditable='true'],
         [role='dialog'],
@@ -274,23 +276,16 @@
        shadows only while navigating by keyboard. */
     box-shadow: var(--focus-mark, var(--keyboard-mark)) !important;
   }
-  :is(
-    main,
-    article,
-    [role='region'],
-    [role='group'],
-    [data-issue-key],
-    [role='listbox']
-  ):focus-visible {
+  :is(main, article, [role='region'], [role='group'], [data-issue-key], [role='listbox']):focus {
     --focus-mark: var(--keyboard-edge);
   }
   /* A lane or sticky table can hide a scroll pane's inset shadow. Keep
      the mark above the content without moving it or blocking clicks.
      Padded grid forms keep the inset mark to avoid adding a grid item. */
-  :root[data-keyboard] :is(main, [role='region'])[tabindex='0']:not(.grid):focus-visible {
+  :root[data-keyboard] :is(main, [role='region'])[tabindex='0']:not(.grid):focus {
     --focus-mark: none;
   }
-  :root[data-keyboard] :is(main, [role='region'])[tabindex='0']:not(.grid):focus-visible::before {
+  :root[data-keyboard] :is(main, [role='region'])[tabindex='0']:not(.grid):focus::before {
     content: '';
     display: block;
     position: sticky;
@@ -303,10 +298,10 @@
     margin-bottom: -32px;
     background: var(--accent-foreground);
   }
-  :is(.bg-primary, .bg-destructive, [data-calendar-value][data-selected]):focus-visible {
+  :is(.bg-primary, .bg-destructive, [data-calendar-value][data-selected]):focus {
     --focus-mark: inset 0 -2px var(--primary-foreground);
   }
-  :root[data-keyboard] input:is([type='checkbox'], [type='radio']):focus-visible {
+  :root[data-keyboard] input:is([type='checkbox'], [type='radio']):focus {
     filter: drop-shadow(0 2px 0 var(--accent-foreground));
   }
 }

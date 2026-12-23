@@ -1160,7 +1160,7 @@
     min-height: 0;
     cursor: text;
   }
-  :global(:root[data-keyboard]) .rich.reader :global(.tiptap:focus-visible) {
+  :global(:root[data-keyboard]) .rich.reader :global(.tiptap:focus) {
     background: var(--hover);
   }
   .rich :global(h1) {

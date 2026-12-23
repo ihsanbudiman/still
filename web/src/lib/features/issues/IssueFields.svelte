@@ -487,8 +487,8 @@
   }
   .row select:hover,
   .sprint :global(select:hover),
-  :global(:root[data-keyboard]) .row select:focus-visible,
-  :global(:root[data-keyboard]) .sprint :global(select:focus-visible),
+  :global(:root[data-keyboard]) .row select:focus,
+  :global(:root[data-keyboard]) .sprint :global(select:focus),
   .label-toggle:hover,
   .row input:not([type='checkbox']):focus,
   .row input[inputmode='numeric']:hover {
@@ -513,15 +513,15 @@
     border-radius: 6px;
   }
   .status:has(select:hover),
-  :global(:root[data-keyboard]) .status:has(select:focus-visible) {
+  :global(:root[data-keyboard]) .status:has(select:focus) {
     background: var(--hover-strong);
   }
-  :global(:root[data-keyboard]) .status:has(select:focus-visible) .badge {
+  :global(:root[data-keyboard]) .status:has(select:focus) .badge {
     text-decoration: underline;
     text-underline-offset: 3px;
   }
   @media (forced-colors: active) {
-    :global(:root[data-keyboard]) .status:has(select:focus-visible) .badge {
+    :global(:root[data-keyboard]) .status:has(select:focus) .badge {
       text-decoration-color: Highlight;
     }
   }
