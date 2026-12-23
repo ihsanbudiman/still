@@ -75,18 +75,20 @@ export function sessionCache(
         // A project-wide denial also invalidates both lists of visible projects.
         // A failed refresh must not reopen settings using the previous list.
         if (denied && (directory(other) || spansProjects(scope, other))) {
-          // Inbox needs a project shell even before notifications mount. Retry
-          // only once per denied project until its options succeed again.
+          // The shell can restore a draft and immediately repeat its failed
+          // request. Only success on that exact query allows another refresh.
           const refresh =
-            kind(other) === 'projects' && other.isActive() && inboxOpen() && !recovering.has(id);
-          if (refresh) recovering.add(id);
+            kind(other) === 'projects' &&
+            other.isActive() &&
+            inboxOpen() &&
+            !recovering.has(query.queryHash);
+          if (refresh) recovering.add(query.queryHash);
           discard(other, error, refresh);
         } else if (project(other) === id && (denied || !other.isActive())) discard(other, error);
       }
     },
     onSuccess(data, query) {
-      const id = project(query);
-      if (kind(query) === 'issueOptions' && typeof id === 'string') recovering.delete(id);
+      recovering.delete(query.queryHash);
       // Either complete directory can report a lost private grant. Retire
       // the other directory too so Back can't reuse stale project metadata.
       if (!directory(query)) return;

@@ -92,3 +92,43 @@ for (const stage of ['mounted', 'loading', 'initial'] as const) {
     }
   );
 }
+
+test('Inbox stops after one directory refresh when Link page stays unavailable', async ({
+  page
+}) => {
+  const p = await newProject(page.request);
+  const issue = await p.create('Inspect the delivery schedule');
+  await page.goto('/p/' + p.key + '/board');
+  await page.getByRole('link', { name: /^Inbox/ }).click();
+  await expect(page.getByRole('region', { name: 'Inbox' })).toBeVisible();
+  await page.keyboard.press('Control+k');
+  await page.keyboard.type(issue.key);
+  await page.getByRole('option').filter({ hasText: issue.title }).click();
+  await expect(page).toHaveURL(
+    (url) => url.pathname === '/inbox' && url.searchParams.get('issue') === issue.key
+  );
+  const path = '**/api/v1' + p.route + '/docs?**';
+  let pages = 0;
+  let directories = 0;
+  await page.route('**/api/v1/projects', async (route) => {
+    directories++;
+    await route.continue();
+  });
+  await page.route(path, async (route) => {
+    pages++;
+    // Cap the simulated denial even on a regression. A third call is a failure.
+    await route.fulfill(
+      pages <= 2
+        ? { status: 404, json: { code: 'not_found', message: 'Page directory unavailable.' } }
+        : { status: 503, json: { code: 'unavailable', message: 'Too many directory reloads.' } }
+    );
+  });
+  await page.getByRole('button', { name: 'Link page', exact: true }).click();
+  await expect(page.getByRole('main').getByRole('alert')).toHaveText('Page directory unavailable.');
+  expect(pages).toBe(2);
+  expect(directories).toBe(1);
+  await page.unroute(path);
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Search pages' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});

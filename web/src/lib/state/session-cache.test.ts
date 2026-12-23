@@ -166,6 +166,49 @@ describe('session snapshot eviction', () => {
     c.clear();
   });
 
+  it('only rearms Inbox recovery when the denied request itself succeeds', async () => {
+    const c = client(true);
+    let reads = 0;
+    const directory = new QueryObserver(c, {
+      queryKey: [...scope, 'projects'],
+      queryFn: async () => {
+        reads++;
+        return [{ id: 'p' }];
+      }
+    });
+    const detach = directory.subscribe(() => {});
+    await directory.getCurrentQuery().promise;
+    const links = [...scope, 'docTree', 'p', 'links', 'page=1'];
+    const deny = () =>
+      expect(
+        c.fetchQuery({
+          queryKey: links,
+          queryFn: async () => {
+            throw denied;
+          }
+        })
+      ).rejects.toBe(denied);
+    await deny();
+    await directory.getCurrentQuery().promise;
+    expect(reads).toBe(2);
+    for (const queryKey of [
+      [...scope, 'issueOptions', 'p'],
+      [...scope, 'docTree', 'p', 'links', 'page=2']
+    ]) {
+      await c.fetchQuery({ queryKey, queryFn: async () => 'unrelated success' });
+    }
+    await deny();
+    expect(reads).toBe(2);
+    expect(directory.getCurrentResult()).toMatchObject({ status: 'error', error: denied });
+    await directory.refetch();
+    await c.fetchQuery({ queryKey: links, queryFn: async () => 'visible again' });
+    await deny();
+    await directory.getCurrentQuery().promise;
+    expect(reads).toBe(4);
+    detach();
+    c.clear();
+  });
+
   it('invalidates inactive project snapshots when membership disappears from the directory', async () => {
     const c = client();
     const directory = [...scope, 'projects'];
