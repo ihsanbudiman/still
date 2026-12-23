@@ -37,9 +37,15 @@ export function sessionCache(scope: readonly string[], onError: (error: unknown)
       cache.remove(entry);
       return;
     }
-    if (spansProjects(scope, entry)) {
-      // The project was denied, but a workspace view can still have other
-      // results. Reset synchronously and let its observers see the new read.
+    // Inbox borrows the last project's shell. Only a mounted page (not the
+    // sidebar count) needs a fresh directory to select another project.
+    // If the same project is listed but still denied, the page won't have
+    // remounted yet, so that denial cannot trigger another directory read.
+    const inboxShell =
+      kind(entry) === 'projects' &&
+      cache.find({ queryKey: [...scope, 'inbox', null, 'page'], exact: false, type: 'active' });
+    if (inboxShell || spansProjects(scope, entry)) {
+      // Cancel pre-denial reads before refetching the remaining visible data.
       entry.reset();
       if (entry.isActive()) void entry.fetch().catch(() => {});
       return;

@@ -379,6 +379,14 @@
     const title = document.title;
     return () => {
       if (document.title === title) document.title = 'Still';
+      // SvelteKit announces a snapshot of the title only on navigation.
+      // Access can change in place. Clear our own announcement without
+      // removing the live region or the text node Svelte updates next.
+      const announcer = document.getElementById('svelte-announcer');
+      for (const node of announcer?.childNodes ?? []) {
+        if (node.nodeType === Node.TEXT_NODE && node.nodeValue?.trim() === title)
+          node.nodeValue = '';
+      }
     };
   });
 </script>

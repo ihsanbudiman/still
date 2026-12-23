@@ -72,6 +72,65 @@ describe('session snapshot eviction', () => {
     detach();
     c.clear();
   });
+  it.each(['empty', 'offline', 'retained'])(
+    'rechecks the directory once for an open Inbox after denial (%s)',
+    async (result) => {
+      const c = client();
+      const directory = [...scope, 'projects'];
+      const original = [{ id: 'p' }];
+      c.setQueryData(directory, original);
+      let reads = 0;
+      const old = Promise.withResolvers<typeof original>();
+      const fresh = Promise.withResolvers<typeof original>();
+      const list = new QueryObserver(c, {
+        queryKey: directory,
+        queryFn: () => (++reads === 1 ? old.promise : fresh.promise)
+      });
+      const detach = list.subscribe(() => {});
+      const observe = (variant: string) =>
+        new QueryObserver(c, {
+          queryKey: [...scope, 'inbox', null, variant],
+          queryFn: async () => 'visible only'
+        }).subscribe(() => {});
+      const detachSidebar = observe('count');
+      const detachInbox = observe('page');
+      const deny = () =>
+        expect(
+          c.fetchQuery({
+            queryKey: [...scope, 'issueOptions', 'p'],
+            queryFn: () => Promise.reject(denied)
+          })
+        ).rejects.toBe(denied);
+      await deny();
+      detachInbox();
+      expect(reads).toBe(2);
+      old.resolve(original);
+      await old.promise;
+      await Promise.resolve();
+      expect(list.getCurrentResult()).toMatchObject({ status: 'pending', data: undefined });
+      const refresh = list.getCurrentQuery().promise;
+      if (result === 'offline') {
+        fresh.reject(new Error('offline'));
+        await expect(refresh).rejects.toThrow('offline');
+        expect(c.getQueryData(directory)).toBeUndefined();
+      } else {
+        const projects = result === 'empty' ? [] : original;
+        fresh.resolve(projects);
+        await refresh;
+        expect(c.getQueryData(directory)).toEqual(projects);
+        if (result === 'retained') {
+          // An active sidebar count alone must not turn a denial into a loop.
+          await deny();
+          expect(c.getQueryState(directory)?.error).toBe(denied);
+          expect(c.getQueryData(directory)).toBeUndefined();
+        }
+      }
+      expect(reads).toBe(2);
+      detachSidebar();
+      detach();
+      c.clear();
+    }
+  );
   it('invalidates inactive project snapshots when membership disappears from the directory', async () => {
     const c = client();
     const directory = [...scope, 'projects'];
