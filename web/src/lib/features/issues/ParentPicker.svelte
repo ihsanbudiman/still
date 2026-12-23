@@ -80,11 +80,11 @@
       placeholder={type === 'subtask' ? 'Search stories, tasks or bugs' : 'Search epics'}
       maxlength="200"
       bind:value={search}
-      onfocus={() => (open = true)}
+      onclick={() => (open = true)}
       oninput={() => (open = true)}
       onkeydown={(e) => {
         if (e.isComposing) return;
-        if (e.key === 'Enter') {
+        if (e.key === 'Enter' || e.key === 'ArrowDown') {
           e.preventDefault();
           open = true;
         }

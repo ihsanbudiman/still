@@ -117,8 +117,17 @@ for (const field of ['status', 'parent'] as const) {
     const save = button(dialog, 'Save changes');
     await priority.selectOption('highest');
     if (epic) {
-      await dialog.getByLabel('Search parent issues').fill(epic.key);
-      await dialog.getByRole('button', { name: /Retired objective/ }).click();
+      const search = dialog.getByLabel('Search parent issues');
+      const choice = dialog.getByRole('button', { name: /Retired objective/ });
+      await search.focus();
+      await search.press('ArrowDown');
+      await expect(choice).toBeVisible();
+      await search.press('Escape');
+      await expect(choice).toHaveCount(0);
+      await search.click();
+      await expect(choice).toBeVisible();
+      await search.fill(epic.key);
+      await choice.click();
       await expect(dialog).toContainText(epic.title);
       await expect(save).toBeEnabled();
       await write(page.request, 'DELETE', '/issues/' + epic.id, {});
@@ -133,6 +142,7 @@ for (const field of ['status', 'parent'] as const) {
     await expect(save).toBeDisabled();
     if (epic) {
       await expect(dialog).not.toContainText(epic.title);
+      await expect(dialog.getByText('No matching parents')).toHaveCount(0);
       await button(dialog, 'Remove parent').click();
     } else {
       await expect(status.locator('option[value="' + col.id + '"]')).toHaveCount(0);
