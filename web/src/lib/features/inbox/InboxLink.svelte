@@ -14,7 +14,12 @@
 </script>
 
 <div class="flex shrink-0 items-center gap-1 mb-0.5">
-  <a class="entry" href="/inbox" onclick={navigate} aria-current={active ? 'page' : undefined}>
+  <a
+    class="entry flex-1"
+    href="/inbox"
+    onclick={navigate}
+    aria-current={active ? 'page' : undefined}
+  >
     <Inbox />Inbox
     {#if count.isSuccess && count.data && count.data.unread > 0}
       <span
@@ -29,7 +34,7 @@
     <span class="sr-only" role="status">Unread count unavailable.</span>
     <button
       type="button"
-      class="grid size-7 place-items-center rounded-md hover:bg-hover"
+      class="grid size-7 shrink-0 place-items-center rounded-md hover:bg-hover"
       title="Retry unread count"
       aria-label="Retry unread count"
       disabled={count.isFetching}
@@ -39,17 +44,3 @@
     </button>
   {/if}
 </div>
-
-<style>
-  a.entry {
-    flex: 1;
-  }
-  a:hover {
-    background: var(--hover);
-  }
-  a.entry[aria-current='page'] {
-    background: light-dark(white, oklch(0.26 0.006 80));
-    color: var(--foreground);
-    box-shadow: var(--raised);
-  }
-</style>

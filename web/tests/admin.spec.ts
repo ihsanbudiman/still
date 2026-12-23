@@ -202,6 +202,23 @@ test('roles, activity, people and server metrics stay accessible in both themes 
   await link(picker, 'People').click();
   await expect(page.locator('[data-entry=member]').first()).toBeVisible();
   await auditReport(page, info, 'admin-people-narrow', 360);
+  await page.setViewportSize({ width: 320, height: 580 });
+  const people = page.getByRole('region', { name: 'Workspace people' });
+  const person = people.locator('[data-entry=member]').first();
+  const role = person.getByRole('combobox', { name: /^Role for / });
+  await expect(role).toBeInViewport({ ratio: 1 });
+  await expect
+    .poll(() => people.evaluate((el) => el.scrollWidth - el.clientWidth))
+    .toBeLessThanOrEqual(1);
+  await role.focus();
+  await page.keyboard.press('Tab');
+  const manage = button(person, 'Manage');
+  await expect(manage).toBeFocused();
+  await expect(manage).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Shift+Tab');
+  await expect(role).toBeFocused();
+  await auditReport(page, info, 'admin-people-smallest', 320);
+  await page.setViewportSize({ width: 360, height: 730 });
   await link(picker, 'Account security').click();
   await expect(button(page, 'Set up two-step sign-in')).toBeVisible();
   await auditReport(page, info, 'personal-security-narrow', 360);

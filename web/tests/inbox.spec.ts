@@ -79,7 +79,11 @@ for (const stage of ['mounted', 'loading', 'initial'] as const) {
         release.resolve();
       }
       await expect(page).toHaveURL(/\/inbox$/);
-      await expect(page.getByRole('link', { name: 'Inbox 1 unread' })).toBeVisible();
+      const inbox = page.getByRole('link', { name: 'Inbox 1 unread' });
+      await expect(inbox).toBeVisible();
+      const work = page.getByRole('link', { name: /^My work/ });
+      await expect(work).toBeVisible();
+      expect((await inbox.boundingBox())!.width).toBe((await work.boundingBox())!.width);
       await expect(page.getByText(visible.title)).toBeVisible();
       await expect(page.getByText(hidden.title)).toHaveCount(0);
       await expect(page.getByText(a.project.name)).toHaveCount(0);

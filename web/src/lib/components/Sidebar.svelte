@@ -221,12 +221,14 @@
     margin: -2px -2px 6px;
     padding: 2px;
   }
+  aside > :global(.entry) {
+    flex: none;
+  }
   aside :global(.entry) {
     display: flex;
     align-items: center;
     gap: 9px;
     height: 30px;
-    flex: none;
     padding: 0 8px;
     border-radius: 7px;
     color: var(--secondary-foreground);
@@ -236,14 +238,16 @@
   aside :global(.entry > svg) {
     color: var(--muted-foreground);
   }
-  aside :global(button.entry:hover),
-  aside :global(a.entry:hover) {
+  aside :global(.entry:hover) {
     background: var(--hover);
   }
   aside :global(.entry[aria-current='page']) {
     background: light-dark(white, oklch(0.26 0.006 80));
     color: var(--foreground);
     box-shadow: var(--raised);
+  }
+  aside :global(.entry[aria-current='page'] > svg) {
+    color: var(--foreground);
   }
   aside :global(.brand) {
     height: 40px;
