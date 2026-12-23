@@ -11,7 +11,12 @@ Still runs one workspace. An administrator can open **Workspace settings** befor
 
 ## Account security
 
-When you return to a tab, Still checks which account is signed in before showing the workspace again. If you see **Check your session**, restore the connection and choose **Retry**. Leave the tab open to preserve work in progress. An expired session returns you to sign-in. A change of account, workspace, role or permissions starts a fresh view and drops the previous account’s drafts.
+When you return to a tab, Still checks which account is signed in before showing the workspace again. Leave the tab open to preserve work in progress. An expired session returns you to sign-in. A change of account, workspace, role or permissions starts a fresh view and drops the previous account’s drafts.
+
+If **Check your session** appears, read the message before retrying.
+
+- **Could not verify your session.** Restore the connection and choose **Retry**.
+- **An account change is still pending.** Wait for the original submission to finish. Choose **Retry** if the prompt stays open. A check that times out after 15 seconds leaves the submission running. Browsers with Web Locks can wait for a change in another tab at the same address. Other browsers can only wait for changes in the current tab.
 
 In the profile menu, choose **Account security**. Enter the current password to set up an authenticator. Scan the local QR code or enter its setup key, then confirm with the password and a fresh six-digit code. Store the ten recovery codes separately from the authenticator. After dismissal the app cannot display the same list again.
 
