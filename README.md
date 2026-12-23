@@ -36,13 +36,24 @@ The local HTTP setup is for development. Deployments handling real users need TL
 
 ## Work with issues
 
-- **Board** shows stories, tasks and bugs. **My work** opens the current project's default Board with your open cards. The badge counts the same set. Filtering or revealing more cards leaves the saved order intact.
+- **Board** shows stories, tasks and bugs. **My work** opens the current project’s default Board with your open cards across all sprints, including the backlog. The badge counts those same cards. Filtering or revealing more cards leaves the saved order intact.
 - Use the board name above the columns to switch boards. An administrator can create a shared view for one epic, assignee, label or issue type. Removing a board keeps its issues. Choose **Display** to arrange cards in rows by epic or assignee.
 - Use the menu on a card to change fields, move it, duplicate it or add a child. To move into an empty epic, group by epic, choose **Move** and then **Find another epic**. Changing the row can take the card outside the saved board scope. You can still find it in **All issues**.
 - Administrators can reorder columns by dragging a heading or using its menu. Column changes apply to every board in the project. A work-in-progress limit counts all cards in that column within the saved board scope, including cards hidden by personal filters. It warns when exceeded and still permits moves. Review the affected counts before changing a category or deleting a column. The destination also applies to deleted issues if restored later.
 - **All issues** shows epics, their stories, tasks and bugs, and the sub-tasks beneath them. Search results retain the path to each match. Select up to 200 visible issues for an atomic bulk update. If a single edit fails, the entire update rolls back.
 - Open a card or row for the issue panel. **Full view** has its own link. If a field changed elsewhere, read the current value before reapplying your draft and saving. Deletion includes descendants. **Undo** restores that deletion batch only. Undo notices and unsaved drafts live in the current signed-in page session. A full reload clears them.
 - Press **?** for shortcuts. Use **/** to filter, **J** and **K** to navigate, **Enter** to open and **Esc** to close. **Shift+F10** opens card actions. **M** moves a focused card or focuses the comment editor on an open issue. Editors can use **C** to create and **X** to select a focused issue in All issues.
+
+## Plan a sprint and read the burndown
+
+1. Open **Backlog** and choose **Create sprint**. Set the dates, time zone and non-working days. Drag cards into the sprint or use **Move** to choose the sprint and position.
+2. Choose **Start sprint** and review the initial scope. A project can have one active sprint. Starting it locks the time zone and non-working days.
+3. Open **Burndown** and select the sprint. **Story points** measures remaining estimates. **Issues** counts unfinished stories, tasks and bugs, including those without estimates. Epics and sub-tasks do not count separately. Compare **Remaining** with the dashed **Guideline**. Use the arrow keys on the chart to inspect a date. **Home** and **End** jump to the first and last dates in the current chart. Expand **Daily values** for the table. **Sprint changes** explains changes in scope and remaining work.
+4. Choose **Complete sprint** in Backlog. Review the totals and send unfinished cards to the backlog or a planned sprint. Completion freezes the report before the cards move. This action cannot be undone.
+
+The guideline starts at the initial remaining work and falls on working days after day one. If no working days remain after day one, Still uses calendar days. An open story with no estimate counts as one issue and zero points. Historical sprints imported without events show **No burndown history**.
+
+Use **Timeline** to see the schedule across epics, work items and sprints. **Today** recenters the calendar. Open an issue to edit its dates. The bars are read-only.
 
 ## Collaborate on issues and pages
 
@@ -97,7 +108,7 @@ GOMAXPROCS=1 GOFLAGS=-p=1 VITEST_MAX_WORKERS=1 \
   nice -n 15 sh ci/check.sh
 ```
 
-The script runs in a new Compose project and uses loopback port 18787 by default. Set `STILL_TEST_PORT` to select another port. It compares regenerated files against the checkout, checks formatting and types, runs tests including Go race detection, builds the stack and exercises the served app in Chromium. The local Playwright HTML report contains the reference and application screenshots. Container browser runs print the test summary to the terminal.
+The script runs its checks in disposable Compose projects. By default, the browser runs use loopback port 18787. Set `STILL_TEST_PORT` to select another port. The script compares regenerated files against the checkout, checks formatting and types, runs tests including Go race detection, builds the stack and exercises the served app in Chromium. The local Playwright HTML report contains the reference and application screenshots. Container browser runs print the test summary to the terminal.
 
 For a faster iteration, `sh ci/test-go.sh` creates a disposable PostgreSQL instance for the Go suite. `sh ci/verify-stack.sh` checks migration replay, anonymous bucket denial, Valkey failure, database loss, recovery and browser behavior. For one UI change, use `sh ci/verify-stack.sh --focused tests/board-resilience.spec.ts`. This still creates a clean stack and runs one browser worker. It skips the duplicate migration, storage smoke tests and service interruptions covered by the default run. Both commands tear down only the temporary resources they created. The normal development services stay online.
 
