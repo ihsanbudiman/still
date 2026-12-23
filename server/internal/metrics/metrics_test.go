@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -70,5 +71,47 @@ func TestPanicDoesNotDisappearFromMetrics(t *testing.T) {
 	}()
 	if m.Snapshot().Requests[writes].ServerErrors != 1 {
 		t.Fatal("missing server error")
+	}
+}
+
+func TestCancelledRequestsAndServerFailuresAreDistinct(t *testing.T) {
+	m := New()
+	run := func(timing string) {
+		t.Helper()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		if timing == "deadline" {
+			var stop context.CancelFunc
+			ctx, stop = context.WithDeadline(ctx, time.Unix(1, 0))
+			defer stop()
+		}
+		rec := httptest.NewRecorder()
+		h := m.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if timing == "before" || timing == "empty" || timing == "implicit" {
+				cancel()
+			}
+			switch timing {
+			case "empty":
+				return
+			case "implicit":
+				_, _ = w.Write([]byte("ok"))
+			default:
+				w.WriteHeader(http.StatusServiceUnavailable)
+			}
+			if timing == "after" {
+				cancel()
+			}
+		}))
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/projects", nil))
+		if timing != "empty" && timing != "implicit" && rec.Code != http.StatusServiceUnavailable {
+			t.Fatal("monitor changed response status")
+		}
+	}
+	for _, timing := range []string{"before", "implicit", "empty", "after", "deadline", "normal"} {
+		run(timing)
+	}
+	got := m.Snapshot().Requests[reads]
+	if got.Count != 6 || got.Cancelled != 3 || got.ServerErrors != 3 || got.ClientErrors != 0 {
+		t.Fatalf("wrong classification: %+v", got)
 	}
 }

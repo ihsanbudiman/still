@@ -3329,12 +3329,13 @@ components:
     TimingSummary:
       type: object
       additionalProperties: false
-      required: [name, count, clientErrors, serverErrors, p95Ms, maxMs]
+      required: [name, count, clientErrors, serverErrors, cancelled, p95Ms, maxMs]
       properties:
         name: { type: string }
         count: { type: integer, format: int64 }
         clientErrors: { type: integer, format: int64 }
         serverErrors: { type: integer, format: int64 }
+        cancelled: { type: integer, format: int64, description: Requests cancelled before response headers. Included in count and timings only. }
         p95Ms: { type: number, format: double }
         maxMs: { type: number, format: double }
     DatabaseStats:

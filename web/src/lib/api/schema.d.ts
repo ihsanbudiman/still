@@ -2616,6 +2616,11 @@ export interface components {
             clientErrors: number;
             /** Format: int64 */
             serverErrors: number;
+            /**
+             * Format: int64
+             * @description Requests cancelled before response headers. Included in count and timings only.
+             */
+            cancelled: number;
             /** Format: double */
             p95Ms: number;
             /** Format: double */

@@ -15,6 +15,9 @@ import (
 
 const window = 512
 
+// Internal outcome only. The monitor never substitutes a response status.
+const cancelledBeforeHeaders = -1
+
 type group int
 
 const (
@@ -33,8 +36,8 @@ const (
 var names = [groups]string{"API reads", "API writes", "Burndown", "CSV", "Attachments", "Sign-in and account", "Health probes", "Workspace", "Project"}
 
 type series struct {
-	count, clientErrors, serverErrors int64
-	recent                            [window]time.Duration
+	count, clientErrors, serverErrors, cancelled int64
+	recent                                       [window]time.Duration
 }
 
 type Monitor struct {
@@ -51,7 +54,9 @@ func (m *Monitor) observe(g group, elapsed time.Duration, status int) {
 	s := &m.data[g]
 	s.recent[s.count%window] = elapsed
 	s.count++
-	if status >= 500 {
+	if status == cancelledBeforeHeaders {
+		s.cancelled++
+	} else if status >= 500 {
 		s.serverErrors++
 	} else if status >= 400 {
 		s.clientErrors++
@@ -66,7 +71,10 @@ func (m *Monitor) Snapshot() api.OperationsSnapshot {
 	out := api.OperationsSnapshot{StartedAt: m.started, SampledAt: sampled, WindowSize: window}
 	for i := range all {
 		s := &all[i]
-		t := api.TimingSummary{Name: names[i], Count: s.count, ClientErrors: s.clientErrors, ServerErrors: s.serverErrors}
+		t := api.TimingSummary{
+			Name: names[i], Count: s.count, Cancelled: s.cancelled,
+			ClientErrors: s.clientErrors, ServerErrors: s.serverErrors,
+		}
 		if n := min(window, int(s.count)); n > 0 {
 			// Nearest-rank percentile over a copy, outside the request lock.
 			slices.Sort(s.recent[:n])
@@ -98,20 +106,30 @@ func lock(ctx context.Context, g group, start time.Time, err error) {
 
 type recorder struct {
 	http.ResponseWriter
+	ctx    context.Context
 	status int
 }
 
 func (w *recorder) Unwrap() http.ResponseWriter { return w.ResponseWriter }
-func (w *recorder) WriteHeader(code int) {
-	if w.status == 0 && code >= 200 {
+func (w *recorder) record(code int) {
+	if w.status != 0 || code < 200 {
+		return
+	}
+	// Navigation can cancel a read before the database returns. A disconnect
+	// after the first response header must not overwrite a completed outcome.
+	if w.ctx.Err() == context.Canceled {
+		w.status = cancelledBeforeHeaders
+	} else {
 		w.status = code
 	}
+}
+
+func (w *recorder) WriteHeader(code int) {
+	w.record(code)
 	w.ResponseWriter.WriteHeader(code)
 }
 func (w *recorder) Write(b []byte) (int, error) {
-	if w.status == 0 {
-		w.status = http.StatusOK
-	}
+	w.record(http.StatusOK)
 	return w.ResponseWriter.Write(b)
 }
 
@@ -141,10 +159,11 @@ func (m *Monitor) Wrap(next http.Handler) http.Handler {
 			return
 		}
 		start := time.Now()
-		capture := &recorder{ResponseWriter: w}
+		capture := &recorder{ResponseWriter: w, ctx: r.Context()}
 		r = r.WithContext(context.WithValue(r.Context(), contextKey{}, m))
 		finished := false
 		defer func() {
+			capture.record(http.StatusOK)
 			code := capture.status
 			if !finished {
 				code = http.StatusInternalServerError

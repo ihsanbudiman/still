@@ -1749,6 +1749,8 @@ type TimelineSprint struct {
 
 // TimingSummary defines model for TimingSummary.
 type TimingSummary struct {
+	// Cancelled Requests cancelled before response headers. Included in count and timings only.
+	Cancelled    int64   `json:"cancelled"`
 	ClientErrors int64   `json:"clientErrors"`
 	Count        int64   `json:"count"`
 	MaxMs        float64 `json:"maxMs"`

@@ -123,6 +123,13 @@ test('roles, activity, people and server metrics stay accessible in both themes 
   const ops = await read<OperationsSnapshot>(page.request, '/admin/operations');
   expect(ops.cache.configured && ops.cleanup.configured).toBe(true);
   expect(ops.requests.some((g) => g.count > 0)).toBe(true);
+  await expect(page.getByRole('columnheader', { name: 'Cancelled', exact: true })).toBeVisible();
+  for (const summary of ops.requests) {
+    expect(summary.cancelled).toBeGreaterThanOrEqual(0);
+    expect(summary.cancelled + summary.clientErrors + summary.serverErrors).toBeLessThanOrEqual(
+      summary.count
+    );
+  }
   await button(page, 'Refresh').click();
   await expect(button(page, 'Refresh')).toBeEnabled();
   await auditReport(page, info, 'operations', 1200);

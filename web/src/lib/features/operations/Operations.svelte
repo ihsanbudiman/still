@@ -35,7 +35,7 @@
           <tr>
             <th scope="col">{locks ? 'Scope' : 'Category'}</th><th scope="col">Total</th>
             <th scope="col">p95</th><th scope="col">Slowest</th>
-            {#if !locks}<th scope="col">4xx</th>{/if}
+            {#if !locks}<th scope="col">Cancelled</th><th scope="col">4xx</th>{/if}
             <th scope="col">{locks ? 'Failed' : '5xx'}</th>
           </tr>
         </thead>
@@ -45,7 +45,9 @@
               <th scope="row">{item.name}</th><td>{number.format(item.count)}</td>
               <td>{duration(item.count, item.p95Ms)}</td>
               <td>{duration(item.count, item.maxMs)}</td>
-              {#if !locks}<td>{number.format(item.clientErrors)}</td>{/if}
+              {#if !locks}<td>{number.format(item.cancelled)}</td><td>
+                  {number.format(item.clientErrors)}
+                </td>{/if}
               <td class={{ 'text-destructive': item.serverErrors > 0 }}>
                 {number.format(item.serverErrors)}
               </td>
@@ -131,7 +133,8 @@
     <p class="text-xs text-muted-foreground">
       Each row uses its latest {data.windowSize} samples for timings. The 95th percentile (p95) is the
       time within which 95% of samples finished. Lock timings include the database round trip. A dash
-      means no samples yet.
+      means no samples yet. Requests cancelled before response headers count toward the total and timings
+      only.
     </p>
   {/snippet}
 </Page>

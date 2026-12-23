@@ -45,4 +45,6 @@ In **Projects**, open **Settings** for an accessible project. **Details** change
 
 **Operations** shows process counters since startup, including requests, database connection waits, Valkey failures and write-lock acquisition. The 95th percentile and slowest duration are measured over the latest 512 samples per category. Lock measurements include database round trips. The file cleanup summary covers visible projects. A persistently growing delay warrants checking RustFS access and worker logs. The metrics reset on restart.
 
+When a tab navigates away, the browser can cancel a request before the server sends response headers. **Cancelled** counts those requests. They contribute to total requests and timing samples. A disconnect after the response starts keeps the recorded status. Server errors and timeouts still appear in the error counts.
+
 `/healthz` checks the process. `/readyz` checks database and schema readiness. An unavailable cache falls back to PostgreSQL. While object storage is offline, file transfers can fail even when the application is ready. Use [the recovery runbook](restore.md) for tested restoration steps and limits. The local deployment has one server, including process-local sign-in throttling. Test limits and monitor load before changing that topology.
