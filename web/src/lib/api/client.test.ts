@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { PendingAccountChange } from './session-changes';
 import {
   ApiError,
   PreviousSessionError,
@@ -182,7 +183,7 @@ it('shares a single identity read when several earlier requests fail before focu
   const probe = Promise.withResolvers<Response>();
   const fetcher = vi.fn<typeof fetch>(() => probe.promise);
   vi.stubGlobal('fetch', fetcher);
-  const check = vi.fn(() => verifySession('first', new AbortController().signal));
+  const check = vi.fn(() => verifySession('first', new AbortController().signal, true));
   const stop = onSessionDenied(check);
   try {
     const pending = Promise.all(
@@ -231,3 +232,48 @@ it.each([204, 401])(
     }
   }
 );
+
+it('bounds a pending account change wait without cancelling the original submission', async () => {
+  const change = Promise.withResolvers<Response>();
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockReturnValueOnce(change.promise)
+    .mockResolvedValueOnce(Response.json({ sessionTag: 'new' }));
+  vi.stubGlobal('fetch', fetcher);
+  const saving = changePassword({ currentPassword: 'synthetic-old', password: 'synthetic-new' });
+  const deadline = new AbortController();
+  const checking = verifySession('old', deadline.signal, true);
+  const denial = getVersion(async () => new Response(null, { status: 401 })).catch(
+    (e: unknown) => e
+  );
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  deadline.abort(new DOMException('Check timed out', 'TimeoutError'));
+  try {
+    await expect(checking).rejects.toBeInstanceOf(PendingAccountChange);
+    expect(await denial).toBeInstanceOf(PendingAccountChange);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  } finally {
+    change.resolve(new Response(null, { status: 204 }));
+  }
+  await expect(saving).resolves.toBeUndefined();
+  await expect(verifySession('old', new AbortController().signal)).resolves.toEqual({
+    sessionTag: 'new'
+  });
+});
+
+it('cancels a superseded wait before the outstanding change finishes', async () => {
+  const change = Promise.withResolvers<Response>();
+  const fetcher = vi.fn<typeof fetch>().mockReturnValueOnce(change.promise);
+  vi.stubGlobal('fetch', fetcher);
+  const saving = changePassword({ currentPassword: 'synthetic-old', password: 'synthetic-new' });
+  const superseded = new AbortController();
+  const checking = verifySession('old', superseded.signal);
+  superseded.abort();
+  try {
+    await expect(checking).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  } finally {
+    change.resolve(new Response(null, { status: 204 }));
+  }
+  await saving;
+});

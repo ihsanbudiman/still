@@ -207,11 +207,58 @@ for (const mode of ['lookup', 'creation'] as const) {
   );
 }
 
+async function changeInOtherTab(
+  guest: Page,
+  user: ReturnType<typeof account>,
+  deny: () => Promise<void>
+) {
+  const sibling = await guest.context().newPage();
+  const committed = Promise.withResolvers<number>();
+  const deliver = Promise.withResolvers<void>();
+  let waiting = true;
+  try {
+    await sibling.goto('/account');
+    await button(sibling, 'Change password').click();
+    await field(sibling, 'Current password').fill(user.password);
+    await newPassword(sibling, account().password);
+    await sibling.route('**/api/v1/me/password', async (route) => {
+      const saved = await route.fetch();
+      committed.resolve(saved.status());
+      await deliver.promise;
+      await route.fulfill({ response: saved });
+    });
+    await button(sibling, 'Change password').click();
+    expect(await committed.promise).toBe(204);
+    // Model the interval between commit and the browser receiving Set-Cookie.
+    // Some browser runners apply the intercepted headers to their API context early.
+    let earlyReads = 0;
+    await guest.route('**/api/v1/me', async (route) => {
+      if (!waiting) return route.continue();
+      earlyReads++;
+      await route.fulfill(expired);
+    });
+    await deny();
+    await expect(
+      guest.getByRole('status').filter({ hasText: 'Checking your session…' })
+    ).toBeVisible();
+    expect(earlyReads).toBe(0);
+    waiting = false;
+    deliver.resolve();
+    await expect(sibling.getByText(/Password changed\./)).toBeVisible();
+    await refocus(guest);
+  } finally {
+    deliver.resolve();
+    await sibling.close();
+  }
+}
+
 for (const kind of [
   'invitation',
   'import',
   'import during verification',
-  'import before refocus'
+  'import before refocus',
+  'import with a stale identity read',
+  'import while a sibling saves'
 ] as const) {
   test(`a delayed 401 on ${kind} preserves the retry receipt after rotation`, async ({
     page,
@@ -253,14 +300,43 @@ for (const kind of [
       );
       await retry.click();
       await first.promise;
+      const deny = async () => {
+        const response = guest.waitForResponse(
+          (r) => r.url().endsWith(endpoint) && r.status() === 401
+        );
+        hold.resolve();
+        await (await response).finished();
+      };
+      if (kind === 'import with a stale identity read') {
+        // Hold an already completed read in this tab. Cancelling a network
+        // route here would prevent the old response from ever reaching the client.
+        await guest.evaluate(
+          () =>
+            new Promise<void>((captured) => {
+              const send = window.fetch;
+              window.fetch = async (input, init) => {
+                const url = new URL(input instanceof Request ? input.url : input, location.href);
+                if (url.pathname !== '/api/v1/me') return send(input, init);
+                window.fetch = send;
+                const response = await send(input, init);
+                const previous = await response.arrayBuffer();
+                captured();
+                await new Promise<void>((resolve) =>
+                  window.addEventListener('deliver-identity', () => resolve(), { once: true })
+                );
+                return new Response(previous, {
+                  status: response.status,
+                  headers: response.headers
+                });
+              };
+              window.dispatchEvent(new Event('focus'));
+            })
+        );
+      }
       const duringCheck =
         kind === 'import during verification'
           ? async () => {
-              const response = guest.waitForResponse(
-                (r) => r.url().endsWith(endpoint) && r.status() === 401
-              );
-              hold.resolve();
-              await (await response).finished();
+              await deny();
               // Keep the newer /me response in flight while the browser receives the old result.
               await guest.evaluate(
                 () =>
@@ -274,24 +350,25 @@ for (const kind of [
             }
           : undefined;
       const beforeFocus =
-        kind === 'import before refocus'
+        kind === 'import before refocus' || kind === 'import with a stale identity read'
           ? async () => {
-              const response = guest.waitForResponse(
-                (r) => r.url().endsWith(endpoint) && r.status() === 401
-              );
-              hold.resolve();
-              await (await response).finished();
+              await deny();
+              if (kind === 'import with a stale identity read') {
+                await guest.evaluate(() => window.dispatchEvent(new Event('deliver-identity')));
+              }
               // No focus or visibility event has told this tab about the changed cookie.
               await expect(retry).toBeEnabled();
             }
           : undefined;
-      await rotate(
-        guest,
-        user,
-        kind === 'invitation' ? '/admin/people' : '/projects',
-        duringCheck,
-        beforeFocus
-      );
+      if (kind === 'import while a sibling saves') await changeInOtherTab(guest, user, deny);
+      else
+        await rotate(
+          guest,
+          user,
+          kind === 'invitation' ? '/admin/people' : '/projects',
+          duringCheck,
+          beforeFocus
+        );
       hold.resolve();
       await expect(retry).toBeEnabled();
       await retry.click();
@@ -550,6 +627,85 @@ test('a late project edit denial retires an in-flight Activity log and refreshes
   } finally {
     edit.resolve();
     audit.resolve();
+    await guest.context().close();
+  }
+});
+
+test('a competing account change keeps the same person signed in and blanks the old form', async ({
+  page,
+  browser
+}) => {
+  const guest = await visitor(browser);
+  const hold = Promise.withResolvers<void>();
+  try {
+    const user = await administrator(guest, page);
+    await guest.goto('/account');
+    await button(guest, 'Change password').click();
+    await field(guest, 'Current password').fill(user.password);
+    await newPassword(guest, account().password);
+    const pending = Promise.withResolvers<void>();
+    await guest.route('**/api/v1/me/password', async (route) => {
+      pending.resolve();
+      await hold.promise;
+      await route.fulfill(expired);
+    });
+    await button(guest, 'Change password').click();
+    await pending.promise;
+    const sibling = await guest.context().newPage();
+    const changed = await sibling.request.post('/api/v1/me/password', {
+      headers: { Origin: process.env.STILL_TEST_URL! },
+      data: { currentPassword: user.password, password: account().password }
+    });
+    expect(changed.status()).toBe(204);
+    const denied = guest.waitForResponse(
+      (response) => response.url().endsWith('/me/password') && response.status() === 401
+    );
+    hold.resolve();
+    await (await denied).finished();
+    await expect(heading(guest, 'Account security')).toBeVisible();
+    await expect(guest.getByRole('alert')).toContainText('session changed');
+    await button(guest, 'Change password').click();
+    await expect(field(guest, 'Current password')).toBeEditable();
+    await expect(field(guest, 'Current password')).toHaveValue('');
+    await expect(field(guest, 'New password')).toHaveValue('');
+    await expect(guest).toHaveURL(/\/account$/);
+  } finally {
+    hold.resolve();
+    await guest.context().close();
+  }
+});
+
+test('a slow account change releases the session check and still finishes', async ({
+  page,
+  browser
+}) => {
+  const guest = await visitor(browser);
+  const sending = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  try {
+    const user = await administrator(guest, page);
+    await guest.goto('/account');
+    await button(guest, 'Change password').click();
+    await field(guest, 'Current password').fill(user.password);
+    await newPassword(guest, account().password);
+    await guest.route('**/api/v1/me/password', async (route) => {
+      sending.resolve();
+      await finish.promise;
+      await route.continue();
+    });
+    await button(guest, 'Change password').click();
+    await sending.promise;
+    await guest.evaluate(() => window.dispatchEvent(new Event('focus')));
+    const prompt = guest.getByRole('dialog', { name: 'Check your session' });
+    await expect(prompt).toBeVisible({ timeout: 22_000 });
+    await expect(prompt.getByRole('alert')).toContainText('account change is still pending');
+    await expect(button(prompt, 'Retry')).toBeEnabled();
+    finish.resolve();
+    await expect(guest.getByText(/Password changed\./)).toBeVisible();
+    await expect(prompt).toHaveCount(0);
+    await expect(heading(guest, 'Account security')).toBeVisible();
+  } finally {
+    finish.resolve();
     await guest.context().close();
   }
 });

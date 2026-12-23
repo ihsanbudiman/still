@@ -1,4 +1,5 @@
 import type { components, paths } from './schema';
+import { PendingAccountChange, sendAccountChange, waitForAccountChanges } from './session-changes';
 
 type Schemas = components['schemas'];
 export type Version = Schemas['Version'];
@@ -32,8 +33,8 @@ export class ApiError extends Error {
 // marker here, never a cookie or identity. A password change rotates it
 // without replacing the user's query client or their pending operations.
 let sessionMarker = Symbol();
-let verification: { signal: AbortSignal; settled: Promise<void> } | undefined;
-let changingSession: Promise<void> | undefined;
+let verification:
+  { afterDenial: boolean; settled: Promise<PendingAccountChange | undefined> } | undefined;
 let checkDeniedSession: (() => void) | undefined;
 
 export function onSessionDenied(check: () => void) {
@@ -61,7 +62,7 @@ type RequestOptions = {
   retryKey?: string;
   signal?: AbortSignal;
   fetcher?: typeof fetch;
-  changesSession?: boolean;
+  sessionAction?: 'change' | 'verify';
 };
 
 export async function request<T>(route: keyof paths, options: RequestOptions = {}): Promise<T> {
@@ -78,31 +79,30 @@ export async function request<T>(route: keyof paths, options: RequestOptions = {
     headers['Content-Type'] = 'application/json';
   if (retryKey !== undefined) headers['Idempotency-Key'] = retryKey;
   const issued = sessionMarker;
-  const response = await fetcher(query?.size ? endpoint + '?' + query : endpoint, {
-    method,
-    headers,
-    signal,
-    body: data instanceof FormData ? data : data === undefined ? undefined : JSON.stringify(data),
-    credentials: 'same-origin',
-    redirect: 'error',
-    cache: 'no-store'
-  });
+  const send = () =>
+    fetcher(query?.size ? endpoint + '?' + query : endpoint, {
+      method,
+      headers,
+      signal,
+      body: data instanceof FormData ? data : data === undefined ? undefined : JSON.stringify(data),
+      credentials: 'same-origin',
+      redirect: 'error',
+      cache: 'no-store'
+    });
+  // Release the write lock on delivery of the response headers, before
+  // classifying a denial. A rejected write can then verify its own session.
+  const response =
+    options.sessionAction === 'change' ? await sendAccountChange(send, signal) : await send();
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    if (response.status === 401 && !options.changesSession) {
+    if (response.status === 401 && options.sessionAction !== 'verify') {
       signal?.throwIfAborted();
-      // A different tab may have changed the cookie before this tab regains
-      // focus. Start one identity check and share it across concurrent denials.
-      if (issued === sessionMarker && !verification) checkDeniedSession?.();
-      // Neither the identity read nor a cookie-changing request can wait
-      // for a check that depends on its own response.
-      while (
-        issued === sessionMarker &&
-        verification &&
-        verification.signal !== signal &&
-        !signal?.aborted
-      ) {
-        await verification.settled;
+      // A focus read may predate the change. Only coalesce identity checks
+      // that were started in response to a denial.
+      if (issued === sessionMarker && !verification?.afterDenial) checkDeniedSession?.();
+      while (issued === sessionMarker && verification && !signal?.aborted) {
+        const blocked = await verification.settled;
+        if (blocked && !verification && issued === sessionMarker) throw blocked;
       }
       signal?.throwIfAborted();
       if (issued !== sessionMarker) throw new PreviousSessionError();
@@ -143,22 +143,28 @@ export function getMe(signal?: AbortSignal) {
 // before showing a private link) must not independently switch sessions.
 export async function verifySession(
   previousTag: Me['sessionTag'] | undefined,
-  signal: AbortSignal
+  signal: AbortSignal,
+  afterDenial = false
 ) {
-  const { promise, resolve } = Promise.withResolvers<void>();
-  const current = { signal, settled: promise };
+  const { promise, resolve } = Promise.withResolvers<PendingAccountChange | undefined>();
+  const current = { afterDenial, settled: promise };
   verification = current;
+  let blocked: PendingAccountChange | undefined;
   try {
-    // A committed change invalidates the old cookie before the response
-    // carrying its replacement necessarily reaches the browser.
-    if (changingSession) await changingSession;
+    try {
+      await waitForAccountChanges(signal);
+    } catch (error) {
+      if (!signal.aborted || signal.reason?.name !== 'TimeoutError') throw error;
+      blocked = new PendingAccountChange();
+      throw blocked;
+    }
     signal.throwIfAborted();
-    const identity = await getMe(signal);
+    const identity = await request<Me>('/api/v1/me', { signal, sessionAction: 'verify' });
     if (!signal.aborted && previousTag !== identity.sessionTag) retirePendingSession();
     return identity;
   } finally {
     if (verification === current) verification = undefined;
-    resolve();
+    resolve(blocked);
   }
 }
 
@@ -1216,17 +1222,8 @@ export function beginTotpSetup(input: PasswordProof, signal?: AbortSignal) {
   return request<TotpSetup>('/api/v1/me/security/setup', { method: 'POST', data: input, signal });
 }
 
-async function changeSession<T>(route: keyof paths, data: unknown, signal?: AbortSignal) {
-  // The account form submits one change at a time. Share only completion
-  // with the layout, never the request or the returned recovery kit.
-  const { promise, resolve } = Promise.withResolvers<void>();
-  changingSession = promise;
-  try {
-    return await request<T>(route, { method: 'POST', data, signal, changesSession: true });
-  } finally {
-    if (changingSession === promise) changingSession = undefined;
-    resolve();
-  }
+function changeSession<T>(route: keyof paths, data: unknown, signal?: AbortSignal) {
+  return request<T>(route, { method: 'POST', data, signal, sessionAction: 'change' });
 }
 
 export function confirmTotp(input: FactorProof, signal?: AbortSignal) {

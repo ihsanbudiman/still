@@ -2,6 +2,7 @@
   import { onDestroy, onMount, untrack } from 'svelte';
   import {
     ApiError,
+    PreviousSessionError,
     beginTotpSetup,
     changePassword,
     confirmTotp,
@@ -256,7 +257,10 @@
         return;
       }
       if (signal.aborted) return;
-      if (err instanceof ApiError && err.status === 409) {
+      if (err instanceof PreviousSessionError) {
+        select();
+        error = 'Your session changed. Review your settings before trying again.';
+      } else if (err instanceof ApiError && err.status === 409) {
         select();
         error = credentialFailure(err);
         void session.refresh();

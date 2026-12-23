@@ -16,6 +16,7 @@
     verifySession,
     type Me
   } from '$lib/api/client';
+  import { PendingAccountChange } from '$lib/api/session-changes';
   import { sessionCache } from '$lib/state/session-cache';
   import { failure, unauthorized } from '$lib/state/requests';
   import { provideSession, sameAuthority, scopeFor } from '$lib/state/session';
@@ -31,7 +32,7 @@
   let me = $state.raw<Me>();
   let client = $state.raw<QueryClient>();
   let checking = $state(true);
-  let verification = $state<'verified' | 'checking' | 'offline'>('verified');
+  let verification = $state<'verified' | 'checking' | 'offline' | 'pending-change'>('verified');
   let error = $state('');
   let signOutError = $state('');
   let signingOut = $state(false);
@@ -97,7 +98,8 @@
     try {
       const identity = await verifySession(
         me?.sessionTag,
-        AbortSignal.any([signal, AbortSignal.timeout(15_000)])
+        AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+        denied
       );
       if (signal.aborted) return;
       // A denial from this very session remains authoritative. Only a
@@ -124,7 +126,8 @@
       }
     } catch (err) {
       if (signal.aborted) return;
-      if (denied || unauthorized(err)) clear();
+      if (me && err instanceof PendingAccountChange) verification = 'pending-change';
+      else if (denied || unauthorized(err)) clear();
       else if (!me) error = failure(err);
       else verification = 'offline';
     } finally {
@@ -160,7 +163,7 @@
       return scope;
     },
     get verificationFailed() {
-      return verification === 'offline';
+      return verification === 'offline' || verification === 'pending-change';
     },
     get verified() {
       return !!me && verification === 'verified' && !signingOut;
@@ -255,7 +258,7 @@
       </BitsConfig>
     {/key}
   </div>
-  {#if verification === 'offline'}
+  {#if verification === 'offline' || verification === 'pending-change'}
     <Dialog.Root open>
       <Dialog.Content
         class="gap-4 p-5"
@@ -265,7 +268,11 @@
       >
         <Dialog.Title>Check your session</Dialog.Title>
         <Dialog.Description role="alert">
-          Could not verify your session. Check your connection and try again.
+          {#if verification === 'pending-change'}
+            An account change is still pending. Wait for it to finish, then retry.
+          {:else}
+            Could not verify your session. Check your connection and try again.
+          {/if}
         </Dialog.Description>
         <Button class="self-start" onclick={check}>Retry</Button>
       </Dialog.Content>
