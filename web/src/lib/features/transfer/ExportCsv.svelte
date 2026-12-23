@@ -12,11 +12,13 @@
   import * as Dialog from '$lib/components/ui/dialog';
   import { focusWhenScrollable } from '$lib/scrollable';
   import { failure } from '$lib/state/requests';
+  import { useSession } from '$lib/state/session';
   import { denied, stalePreview, useTransferRequest } from './access';
   import { exportOptions, issueCount } from './csv';
   import Sample from './Sample.svelte';
 
   let { project, ids, filters }: { project: Project; ids?: string[]; filters?: string } = $props();
+  const session = useSession();
   const guard = untrack(() => useTransferRequest(project.id));
   let options = $state.raw(exportOptions());
   let selection = $state.raw<CsvSelection>({ scope: 'all' });
@@ -61,7 +63,7 @@
   }
 
   async function download() {
-    if (!preview?.count || downloading) return;
+    if (!session.verified || !preview?.count || downloading) return;
     request = new AbortController();
     const { signal } = request;
     downloading = true;
@@ -79,6 +81,10 @@
         )
       );
       if (signal.aborted) return;
+      if (!session.verified) {
+        problem = 'Verify your session, then download the file again.';
+        return;
+      }
       const link = document.createElement('a');
       link.download = file.fileName;
       const url = URL.createObjectURL(new Blob([file.csv], { type: 'text/csv;charset=utf-8' }));
@@ -140,7 +146,7 @@
           the filters too.
         </p>
       {/if}
-      {#if preview}
+      {#if session.verified && preview}
         <div class="grid gap-2">
           <p role="status" class="font-medium">
             {#if preview.count}
@@ -169,7 +175,7 @@
       {#if problem && !preview}
         <Button onclick={() => load(selection)}>Preview again</Button>
       {:else}
-        <Button onclick={download} disabled={!preview?.count || downloading}>
+        <Button onclick={download} disabled={!session.verified || !preview?.count || downloading}>
           <Download aria-hidden="true" />{downloading ? 'Downloading…' : 'Download CSV'}
         </Button>
       {/if}

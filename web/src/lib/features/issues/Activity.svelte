@@ -84,6 +84,7 @@
 
   async function commentShortcut(event: KeyboardEvent) {
     if (
+      !session.verified ||
       event.key.toLowerCase() !== 'm' ||
       event.repeat ||
       event.defaultPrevented ||

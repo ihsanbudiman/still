@@ -550,6 +550,7 @@
     const selectedText = () => copySelection(instance);
     const keyboard = (event: KeyboardEvent) => {
       if (
+        !session.verified ||
         event.isComposing ||
         !discuss ||
         (!event.metaKey && !event.ctrlKey) ||

@@ -2,7 +2,10 @@
   import '@fontsource-variable/geist';
   import '@fontsource-variable/geist-mono';
   import '../app.css';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
+  import { BitsConfig } from 'bits-ui';
+  import { Button } from '$lib/components/ui/button';
+  import * as Dialog from '$lib/components/ui/dialog';
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { QueryClient, QueryClientProvider, MutationCache } from '@tanstack/svelte-query';
@@ -22,10 +25,12 @@
   let me = $state.raw<Me>();
   let client = $state.raw<QueryClient>();
   let checking = $state(true);
+  let verification = $state<'verified' | 'checking' | 'offline'>('verified');
   let error = $state('');
   let signOutError = $state('');
   let signingOut = $state(false);
   let controller: AbortController | undefined;
+  let returnFocus: HTMLElement | undefined;
   const loginPage = $derived(page.route.id === '/login');
   const handoffPage = $derived(
     page.route.id === '/invite' || page.route.id === '/reset' || page.route.id === '/join'
@@ -39,6 +44,8 @@
     clearIssueDrafts();
     client = undefined;
     me = undefined;
+    verification = 'verified';
+    returnFocus = undefined;
     checking = false;
     signOutError = '';
     error = '';
@@ -65,20 +72,38 @@
     controller?.abort();
     controller = new AbortController();
     const { signal } = controller;
+    if (me) {
+      const active = document.activeElement;
+      if (
+        verification === 'verified' &&
+        active instanceof HTMLElement &&
+        active.closest('#still-session')
+      )
+        returnFocus = active;
+      verification = 'checking';
+    }
     error = '';
     try {
-      const identity = await getMe(signal);
+      const identity = await getMe(AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
       if (signal.aborted) return;
       if (!me || !sameAuthority(identity, me)) signedIn(identity);
       else {
         if (JSON.stringify(identity) !== JSON.stringify(me)) me = identity;
+        verification = 'verified';
+        await tick();
+        if (signal.aborted) return;
+        // Only restore focus within the same user's still-mounted form.
+        const target = returnFocus;
+        returnFocus = undefined;
+        if (target?.isConnected && document.activeElement === document.body)
+          target.focus({ preventScroll: true });
         await client?.invalidateQueries();
       }
     } catch (err) {
       if (signal.aborted) return;
       if (unauthorized(err)) clear();
       else if (!me) error = failure(err);
-      else await client?.invalidateQueries();
+      else verification = 'offline';
     } finally {
       if (!signal.aborted) checking = false;
     }
@@ -110,6 +135,9 @@
     },
     get scope() {
       return scope;
+    },
+    get verified() {
+      return !!me && verification === 'verified' && !signingOut;
     },
     get signingOut() {
       return signingOut;
@@ -171,17 +199,50 @@
     if (me && !signingOut) void check();
   }}
 />
+<svelte:document
+  onvisibilitychange={() => {
+    if (!document.hidden && me && !signingOut) void check();
+  }}
+/>
 <svelte:head><title>Still</title></svelte:head>
 {#if error}
   <Notice message={error} retry={check} />
 {:else if handoffPage && !checking}
   {@render children()}
 {:else if me && client && !loginPage}
-  {#key client}
-    <QueryClientProvider {client}>
-      {@render children()}
-    </QueryClientProvider>
-  {/key}
+  <!-- Keep unsaved work mounted while checking the shared browser cookie.
+       Menus and dialogs must disappear along with the page they belong to. -->
+  <div
+    id="still-session"
+    style:display={verification === 'verified' ? 'contents' : 'none'}
+    inert={verification !== 'verified'}
+  >
+    {#key client}
+      <BitsConfig defaultPortalTo="#still-session">
+        <QueryClientProvider {client}>
+          {@render children()}
+        </QueryClientProvider>
+      </BitsConfig>
+    {/key}
+  </div>
+  {#if verification === 'offline'}
+    <Dialog.Root open>
+      <Dialog.Content
+        class="gap-4 p-5"
+        showCloseButton={false}
+        escapeKeydownBehavior="ignore"
+        interactOutsideBehavior="ignore"
+      >
+        <Dialog.Title>Check your session</Dialog.Title>
+        <Dialog.Description role="alert">
+          Could not verify your session. Check your connection and try again.
+        </Dialog.Description>
+        <Button class="self-start" onclick={check}>Retry</Button>
+      </Dialog.Content>
+    </Dialog.Root>
+  {:else if verification === 'checking'}
+    <Notice message="Checking your session…" />
+  {/if}
 {:else if loginPage && !checking && !me}
   {@render children()}
 {:else}

@@ -349,6 +349,7 @@
 
   function keyboard(event: KeyboardEvent) {
     if (
+      !session.verified ||
       event.isComposing ||
       event.defaultPrevented ||
       event.repeat ||

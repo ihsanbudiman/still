@@ -117,7 +117,13 @@
     clearDialog();
     void session.refresh();
   }
-  onMount(() => watchForeground((focused) => void verifyLink(focused)));
+  onMount(() => watchForeground((focused) => void verifyLink(focused && session.verified)));
+  $effect(() => {
+    const verified = session.verified;
+    untrack(() => {
+      if (privateLink) void verifyLink(verified && inForeground());
+    });
+  });
 
   async function copy() {
     if (!linkVerified || !inForeground()) return;
@@ -148,7 +154,7 @@
             if (disposed) return;
             privateLink = pendingLink;
             pendingLink = '';
-            void verifyLink(inForeground());
+            void verifyLink(inForeground() && session.verified);
           }
         }
       );

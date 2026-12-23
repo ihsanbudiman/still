@@ -7,6 +7,7 @@ export const [useSession, provideSession] = createContext<{
   readonly me: Me;
   readonly scope: readonly string[];
   readonly signingOut: boolean;
+  readonly verified: boolean;
   movesFor: (projectId: string) => ProjectMoves;
   deletionsFor: (projectId: string) => Deletions;
   signOut: () => Promise<void>;

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { test, expect, loginAPI } from './fixtures';
-import { button, field, heading, link, visitor } from './account-fixtures';
+import { authPost, button, field, heading, link, refocus, visitor } from './account-fixtures';
 import { loseFirstReceipt } from './collaboration-fixtures';
 import { newProject, read } from './issue-fixtures';
 import { auditReport } from './reports-fixtures';
@@ -91,7 +91,16 @@ test('CSV mapping, hierarchical preview, lost receipt, historical report and saf
   await lost.committed();
   await expect(page.getByText(/Couldn’t refresh project access/)).toBeVisible();
   await expect(button(page, 'Retry import')).toBeEnabled();
+  await page.route('**/api/v1/me', (route) =>
+    route.fulfill({ status: 503, json: { code: 'unavailable', message: 'Offline' } })
+  );
+  await refocus(page);
+  await expect(page.getByRole('alert')).toContainText('verify');
+  await expect(button(page, 'Retry import')).not.toBeVisible();
+  await expect(page.locator('body')).not.toContainText('January release');
+  await page.unroute('**/api/v1/me');
   await page.unroute(directory);
+  await button(page, 'Retry').click();
   await button(page, 'Retry import').click();
   await expect(page.getByText('Imported 3 issues into ' + p.key + '.')).toBeVisible();
   lost.check();
@@ -290,4 +299,57 @@ test('Back cannot reopen transfers after Details denies access and the project d
   await page.unroute('**/api/v1/projects');
   await button(page, 'Retry').first().click();
   await expect(field(page, 'Jira CSV file')).toBeVisible();
+});
+
+test('a CSV preview stays private until the same account is verified after a tab change', async ({
+  browser
+}) => {
+  const guest = await visitor(browser);
+  try {
+    await loginAPI(guest.request, 'admin');
+    await guest.goto('/p/WR/settings/data');
+    const sample = 'Unpublished release draft';
+    await choose(guest, 'Issue key,Summary\nWR-829731,' + sample + '\n');
+    await button(guest, 'Preview import').click();
+    const submit = button(guest, 'Import 1 issue');
+    await expect(submit).toBeEnabled();
+    const sibling = await guest.context().newPage();
+    const verifyOffline = async () => {
+      let release!: () => void;
+      const hold = new Promise<void>((resolve) => (release = resolve));
+      await guest.route('**/api/v1/me', async (route) => {
+        await hold;
+        await route.fulfill({ status: 503, json: { code: 'unavailable', message: 'Offline' } });
+      });
+      try {
+        const started = guest.waitForRequest('**/api/v1/me');
+        await refocus(guest);
+        await started;
+        await expect(guest.locator('body')).not.toContainText(sample);
+        await expect(submit).not.toBeVisible();
+      } finally {
+        release();
+      }
+      await expect(guest.getByRole('alert')).toContainText('verify');
+      await expect(guest.locator('body')).not.toContainText(sample);
+      await expect(button(guest, 'Export CSV')).not.toBeVisible();
+      await guest.unroute('**/api/v1/me');
+      await button(guest, 'Retry').click();
+    };
+
+    await verifyOffline();
+    await expect(guest.getByText(sample, { exact: true })).toBeVisible();
+    await expect(submit).toBeEnabled();
+    await sibling.bringToFront();
+    await authPost(sibling.request, 'logout', undefined, 204);
+    await loginAPI(sibling.request, 'viewer');
+    expect((await sibling.request.get('/api/v1/projects/WR')).status()).toBe(200);
+    await verifyOffline();
+    await expect(guest.getByRole('alert')).toContainText('unavailable');
+    await expect(guest.locator('body')).not.toContainText(sample);
+    await expect(field(guest, 'Jira CSV file')).toHaveCount(0);
+    await expect(button(guest, 'Export CSV')).toHaveCount(0);
+  } finally {
+    await guest.context().close();
+  }
 });

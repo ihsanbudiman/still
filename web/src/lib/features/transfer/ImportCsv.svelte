@@ -23,7 +23,8 @@
 
   let { project }: { project: Project } = $props();
   const client = useQueryClient();
-  const scope = [...useSession().scope];
+  const session = useSession();
+  const scope = [...session.scope];
   const guard = untrack(() => useTransferRequest(project.id));
   const lifetime = new AbortController();
   const { signal } = lifetime;
@@ -84,6 +85,16 @@
       }
     }
     if (!file) return;
+    // The native file picker can return before the foreground check finishes.
+    if (!session.verified) {
+      await session.refresh();
+      await tick();
+      if (signal.aborted || !session.verified) {
+        pending = '';
+        problem = 'Verify your session, then retry the preview.';
+        return;
+      }
+    }
     pending = 'Checking file and project…';
     try {
       const [result, options] = await Promise.all([
@@ -105,6 +116,7 @@
 
   async function confirm() {
     if (
+      !session.verified ||
       pending ||
       stale ||
       step !== 'Preview' ||
@@ -175,7 +187,9 @@
         </ol>
       {/if}
     </header>
-    {#if receipt}
+    {#if !session.verified && (file || receipt)}
+      <p role="status">Checking your session…</p>
+    {:else if receipt}
       <p role="status" class="flex items-center gap-2 font-medium">
         <Check class="text-[var(--green)]" aria-hidden="true" />Imported {issueCount(
           receipt.counts.issues
@@ -279,7 +293,7 @@
       {/if}
     {/if}
   </div>
-  {#if file && !receipt && (step !== 'File' || problem)}
+  {#if session.verified && file && !receipt && (step !== 'File' || problem)}
     <footer class="dialog-footer flex-wrap rounded-b-xl">
       {#if step === 'File'}
         <Button disabled={!!pending} onclick={() => check('Mapping')}>Retry preview</Button>

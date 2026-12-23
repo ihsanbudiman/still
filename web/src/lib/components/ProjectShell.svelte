@@ -327,6 +327,7 @@
   }
   function keyboard(event: KeyboardEvent) {
     if (
+      !session.verified ||
       event.defaultPrevented ||
       event.isComposing ||
       event.repeat ||

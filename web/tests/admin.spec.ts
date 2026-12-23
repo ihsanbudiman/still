@@ -226,3 +226,30 @@ for (const { method, late, revoked } of [
     }
   );
 }
+
+test('a project search keeps the cursor after a same-account session check', async ({ page }) => {
+  await page.goto('/admin/projects');
+  const input = field(page, 'Find a project');
+  await input.fill('Warung');
+  await input.press('ArrowLeft');
+  await expect(input).toBeFocused();
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/api/v1/me', async (route) => {
+    await hold;
+    await route.continue();
+  });
+  const refreshed = page.waitForResponse(
+    (r) => r.url().endsWith('/api/v1/admin/projects') && r.status() === 200
+  );
+  try {
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(input).toBeHidden();
+  } finally {
+    release();
+  }
+  await refreshed;
+  await expect(input).toHaveValue('Warung');
+  await expect(input).toBeFocused();
+  expect(await input.evaluate((node: HTMLInputElement) => node.selectionStart)).toBe(5);
+});

@@ -11,6 +11,8 @@ Still runs one workspace. An administrator can open **Workspace settings** befor
 
 ## Account security
 
+When you return to a tab, Still checks which account is signed in before showing the workspace again. If you see **Check your session**, restore the connection and choose **Retry**. Leave the tab open to preserve work in progress. An expired session returns you to sign-in. A change of account, workspace, role or permissions starts a fresh view and drops the previous account’s drafts.
+
 In the profile menu, choose **Account security**. Enter the current password to set up an authenticator. Scan the local QR code or enter its setup key, then confirm with the password and a fresh six-digit code. Store the ten recovery codes separately from the authenticator. After dismissal the app cannot display the same list again.
 
 Each recovery code can substitute for a single authenticator code. A time step can only be used once. If you just used the app code, wait for a fresh one. Setup and sign-in challenges expire in five minutes. Changing the password, enabling or disabling two-step sign-in, or replacing recovery codes ends other sessions. Keep at least one unused recovery code. If you lose both factors, a password reset alone cannot regain access. Keep another administrator available and preserve the authenticator encryption key.

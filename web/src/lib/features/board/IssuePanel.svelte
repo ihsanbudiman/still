@@ -154,6 +154,7 @@
   }
   function keyboard(event: KeyboardEvent) {
     if (
+      !session.verified ||
       !direct ||
       event.key !== 'Escape' ||
       event.defaultPrevented ||
