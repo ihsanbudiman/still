@@ -305,10 +305,12 @@
   {:else}
     {#if notice}<p role="status" class="rounded-lg bg-accent p-3">{notice}</p>{/if}
     {#if !step && error}<p role="alert" class="text-destructive">{error}</p>{/if}
-    {#if kit}
+    {#if kit && session.verified}
       <div class="grid gap-4 rounded-xl bg-card p-4 shadow-raised">
         <RecoveryCodes codes={kit.recoveryCodes} saved={() => load(true)} />
       </div>
+    {:else if kit}
+      <p role="status">Checking your session…</p>
     {:else if step}
       {const title = $derived(
         step === 'confirm' && security.enabled ? titles.replace : titles[step]

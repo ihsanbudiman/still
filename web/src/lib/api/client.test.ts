@@ -4,6 +4,8 @@ import {
   PreviousSessionError,
   retirePendingSession,
   verifySession,
+  onSessionDenied,
+  changePassword,
   getVersion,
   type Version,
   createIssue,
@@ -175,3 +177,57 @@ it('keeps pending results behind the latest of two overlapping identity reads', 
   await current;
   expect(await result).toBeInstanceOf(PreviousSessionError);
 });
+
+it('shares a single identity read when several earlier requests fail before focus', async () => {
+  const probe = Promise.withResolvers<Response>();
+  const fetcher = vi.fn<typeof fetch>(() => probe.promise);
+  vi.stubGlobal('fetch', fetcher);
+  const check = vi.fn(() => verifySession('first', new AbortController().signal));
+  const stop = onSessionDenied(check);
+  try {
+    const pending = Promise.all(
+      [1, 2].map(() =>
+        getVersion(async () => new Response(null, { status: 401 })).catch((e: unknown) => e)
+      )
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    probe.resolve(Response.json({ sessionTag: 'new' }));
+    for (const error of await pending) expect(error).toBeInstanceOf(PreviousSessionError);
+  } finally {
+    stop();
+  }
+});
+
+it.each([204, 401])(
+  'waits for a cookie change without blocking its own response (%i)',
+  async (status) => {
+    const change = Promise.withResolvers<Response>();
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockReturnValueOnce(change.promise)
+      .mockResolvedValueOnce(Response.json({ sessionTag: status === 204 ? 'new' : 'old' }));
+    vi.stubGlobal('fetch', fetcher);
+    const saving = changePassword({
+      currentPassword: 'synthetic-old',
+      password: 'synthetic-new'
+    }).catch((e: unknown) => e);
+    const checking = verifySession('old', new AbortController().signal);
+    const result = getVersion(async () => new Response(null, { status: 401 })).catch(
+      (e: unknown) => e
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    change.resolve(new Response(null, { status }));
+    await checking;
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    if (status === 204) {
+      expect(await saving).toBeUndefined();
+      expect(await result).toBeInstanceOf(PreviousSessionError);
+    } else {
+      expect(await saving).toMatchObject({ status: 401 });
+      expect(await result).toMatchObject({ status: 401 });
+    }
+  }
+);

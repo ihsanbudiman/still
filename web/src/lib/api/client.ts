@@ -33,6 +33,16 @@ export class ApiError extends Error {
 // without replacing the user's query client or their pending operations.
 let sessionMarker = Symbol();
 let verification: { signal: AbortSignal; settled: Promise<void> } | undefined;
+let changingSession: Promise<void> | undefined;
+let checkDeniedSession: (() => void) | undefined;
+
+export function onSessionDenied(check: () => void) {
+  checkDeniedSession = check;
+  return () => {
+    if (checkDeniedSession === check) checkDeniedSession = undefined;
+  };
+}
+
 export function retirePendingSession() {
   sessionMarker = Symbol();
 }
@@ -51,6 +61,7 @@ type RequestOptions = {
   retryKey?: string;
   signal?: AbortSignal;
   fetcher?: typeof fetch;
+  changesSession?: boolean;
 };
 
 export async function request<T>(route: keyof paths, options: RequestOptions = {}): Promise<T> {
@@ -78,10 +89,13 @@ export async function request<T>(route: keyof paths, options: RequestOptions = {
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    if (response.status === 401) {
-      // Let the layout finish checking the shared cookie before deciding
-      // whether a pending operation belongs to the current sign-in. The
-      // identity request must never wait for itself or an aborted check.
+    if (response.status === 401 && !options.changesSession) {
+      signal?.throwIfAborted();
+      // A different tab may have changed the cookie before this tab regains
+      // focus. Start one identity check and share it across concurrent denials.
+      if (issued === sessionMarker && !verification) checkDeniedSession?.();
+      // Neither the identity read nor a cookie-changing request can wait
+      // for a check that depends on its own response.
       while (
         issued === sessionMarker &&
         verification &&
@@ -135,6 +149,10 @@ export async function verifySession(
   const current = { signal, settled: promise };
   verification = current;
   try {
+    // A committed change invalidates the old cookie before the response
+    // carrying its replacement necessarily reaches the browser.
+    if (changingSession) await changingSession;
+    signal.throwIfAborted();
     const identity = await getMe(signal);
     if (!signal.aborted && previousTag !== identity.sessionTag) retirePendingSession();
     return identity;
@@ -1198,28 +1216,33 @@ export function beginTotpSetup(input: PasswordProof, signal?: AbortSignal) {
   return request<TotpSetup>('/api/v1/me/security/setup', { method: 'POST', data: input, signal });
 }
 
+async function changeSession<T>(route: keyof paths, data: unknown, signal?: AbortSignal) {
+  // The account form submits one change at a time. Share only completion
+  // with the layout, never the request or the returned recovery kit.
+  const { promise, resolve } = Promise.withResolvers<void>();
+  changingSession = promise;
+  try {
+    return await request<T>(route, { method: 'POST', data, signal, changesSession: true });
+  } finally {
+    if (changingSession === promise) changingSession = undefined;
+    resolve();
+  }
+}
+
 export function confirmTotp(input: FactorProof, signal?: AbortSignal) {
-  return request<RecoveryKit>('/api/v1/me/security/confirm', {
-    method: 'POST',
-    data: input,
-    signal
-  });
+  return changeSession<RecoveryKit>('/api/v1/me/security/confirm', input, signal);
 }
 
 export function refreshRecoveryCodes(input: FactorProof, signal?: AbortSignal) {
-  return request<RecoveryKit>('/api/v1/me/security/recovery-codes', {
-    method: 'POST',
-    data: input,
-    signal
-  });
+  return changeSession<RecoveryKit>('/api/v1/me/security/recovery-codes', input, signal);
 }
 
 export function disableTotp(input: FactorProof, signal?: AbortSignal) {
-  return request<void>('/api/v1/me/security/disable', { method: 'POST', data: input, signal });
+  return changeSession<void>('/api/v1/me/security/disable', input, signal);
 }
 
 export function changePassword(input: ChangePasswordInput, signal?: AbortSignal) {
-  return request<void>('/api/v1/me/password', { method: 'POST', data: input, signal });
+  return changeSession<void>('/api/v1/me/password', input, signal);
 }
 
 export type CsvStatus = Schemas['CsvStatus'];

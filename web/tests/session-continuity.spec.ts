@@ -39,7 +39,8 @@ async function rotate(
   guest: Page,
   user: ReturnType<typeof account>,
   watched: string,
-  duringCheck?: () => Promise<void>
+  duringCheck?: () => Promise<void>,
+  beforeFocus?: () => Promise<void>
 ) {
   const sibling = await guest.context().newPage();
   const before = await read<Me>(guest.request, '/me');
@@ -51,6 +52,7 @@ async function rotate(
   expect(changed.status()).toBe(204);
   user.password = password;
   expect((await read<Me>(guest.request, '/me')).sessionTag === before.sessionTag).toBe(false);
+  await beforeFocus?.();
   const refreshed = guest.waitForResponse(
     (r) => new URL(r.url()).pathname === '/api/v1' + watched && r.status() === 200
   );
@@ -205,7 +207,12 @@ for (const mode of ['lookup', 'creation'] as const) {
   );
 }
 
-for (const kind of ['invitation', 'import', 'import during verification'] as const) {
+for (const kind of [
+  'invitation',
+  'import',
+  'import during verification',
+  'import before refocus'
+] as const) {
   test(`a delayed 401 on ${kind} preserves the retry receipt after rotation`, async ({
     page,
     browser
@@ -266,7 +273,25 @@ for (const kind of ['invitation', 'import', 'import during verification'] as con
               ).toBeVisible();
             }
           : undefined;
-      await rotate(guest, user, kind === 'invitation' ? '/admin/people' : '/projects', duringCheck);
+      const beforeFocus =
+        kind === 'import before refocus'
+          ? async () => {
+              const response = guest.waitForResponse(
+                (r) => r.url().endsWith(endpoint) && r.status() === 401
+              );
+              hold.resolve();
+              await (await response).finished();
+              // No focus or visibility event has told this tab about the changed cookie.
+              await expect(retry).toBeEnabled();
+            }
+          : undefined;
+      await rotate(
+        guest,
+        user,
+        kind === 'invitation' ? '/admin/people' : '/projects',
+        duringCheck,
+        beforeFocus
+      );
       hold.resolve();
       await expect(retry).toBeEnabled();
       await retry.click();
@@ -396,48 +421,80 @@ test('a verified replacement kit owns the next invitation before acknowledgement
   }
 });
 
-test('a delayed settings response cannot dismiss newly verified recovery codes', async ({
-  page,
-  browser
-}) => {
-  const guest = await visitor(browser);
-  const hold = Promise.withResolvers<void>();
-  try {
-    const user = await administrator(guest, page);
-    const p = await newProject(guest.request);
-    const endpoint = '/api/v1' + p.route + '/settings';
-    await guest.goto('/p/' + p.key + '/settings/general');
-    await field(guest, 'Project name').fill('Zinc proposed ' + p.key);
-    await guest.route('**' + endpoint, async (route) => {
-      if (route.request().method() !== 'PATCH') return route.continue();
-      await hold.promise;
-      await route.fulfill(expired);
-    });
-    const pending = guest.waitForRequest(
-      (r) => r.method() === 'PATCH' && r.url().endsWith(endpoint)
-    );
-    await button(guest, 'Save changes').click();
-    await pending;
-    await link(guest, 'Account security').click();
-    await button(guest, 'Set up two-step sign-in').click();
-    await field(guest, 'Current password').fill(user.password);
-    await button(guest, 'Continue').click();
-    await enterCode(guest);
-    await field(guest, 'Current password').fill(user.password);
-    await button(guest, 'Enable two-step sign-in').click();
-    const list = guest.locator('li > code');
-    await expect(list).toHaveCount(10);
-    const denial = guest.waitForResponse((r) => r.url().endsWith(endpoint) && r.status() === 401);
-    hold.resolve();
-    await (await denial).finished();
-    await expect(button(guest, 'I saved my recovery codes')).toBeVisible();
-    await button(guest, 'I saved my recovery codes').click({ timeout: 5_000 });
-    await expect(button(guest, 'Replace authenticator')).toBeVisible();
-  } finally {
-    hold.resolve();
-    await guest.context().close();
-  }
-});
+for (const early of [true, false]) {
+  test(
+    'a delayed settings response ' +
+      (early ? 'before delivery' : 'after delivery') +
+      ' cannot discard new recovery codes',
+    async ({ page, browser }) => {
+      const guest = await visitor(browser);
+      const hold = Promise.withResolvers<void>();
+      const deliver = Promise.withResolvers<void>();
+      try {
+        const user = await administrator(guest, page);
+        const p = await newProject(guest.request);
+        const endpoint = '/api/v1' + p.route + '/settings';
+        await guest.goto('/p/' + p.key + '/settings/general');
+        await field(guest, 'Project name').fill('Zinc proposed ' + p.key);
+        await guest.route('**' + endpoint, async (route) => {
+          if (route.request().method() !== 'PATCH') return route.continue();
+          await hold.promise;
+          await route.fulfill(expired);
+        });
+        const pending = guest.waitForRequest(
+          (r) => r.method() === 'PATCH' && r.url().endsWith(endpoint)
+        );
+        await button(guest, 'Save changes').click();
+        await pending;
+        await link(guest, 'Account security').click();
+        await button(guest, 'Set up two-step sign-in').click();
+        await field(guest, 'Current password').fill(user.password);
+        await button(guest, 'Continue').click();
+        await enterCode(guest);
+        await field(guest, 'Current password').fill(user.password);
+        const committed = Promise.withResolvers<number>();
+        if (early) {
+          await guest.route('**/api/v1/me/security/confirm', async (route) => {
+            const confirmation = await route.fetch();
+            committed.resolve(confirmation.status());
+            await deliver.promise;
+            await route.fulfill({ response: confirmation });
+          });
+        }
+        await button(guest, 'Enable two-step sign-in').click();
+        const list = guest.locator('li > code');
+        if (early) expect(await committed.promise).toBe(200);
+        else await expect(list).toHaveCount(10);
+        const denial = guest.waitForResponse(
+          (r) => r.url().endsWith(endpoint) && r.status() === 401
+        );
+        hold.resolve();
+        await (await denial).finished();
+        if (early) {
+          // The other response must be handled while the enrollment is still in flight.
+          await guest.evaluate(
+            () =>
+              new Promise<void>((resolve) =>
+                requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+              )
+          );
+          deliver.resolve();
+        }
+        await expect(list).toHaveCount(10);
+        await expect(
+          guest.getByRole('heading', { name: 'Save your recovery codes' })
+        ).toBeFocused();
+        await expect(button(guest, 'I saved my recovery codes')).toBeVisible();
+        await button(guest, 'I saved my recovery codes').click({ timeout: 5_000 });
+        await expect(button(guest, 'Replace authenticator')).toBeVisible();
+      } finally {
+        hold.resolve();
+        deliver.resolve();
+        await guest.context().close();
+      }
+    }
+  );
+}
 
 test('a late project edit denial retires an in-flight Activity log and refreshes access', async ({
   page,

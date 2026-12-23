@@ -9,7 +9,13 @@
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { QueryClient, QueryClientProvider, MutationCache } from '@tanstack/svelte-query';
-  import { logout, retirePendingSession, verifySession, type Me } from '$lib/api/client';
+  import {
+    logout,
+    onSessionDenied,
+    retirePendingSession,
+    verifySession,
+    type Me
+  } from '$lib/api/client';
   import { sessionCache } from '$lib/state/session-cache';
   import { failure, unauthorized } from '$lib/state/requests';
   import { provideSession, sameAuthority, scopeFor } from '$lib/state/session';
@@ -69,7 +75,11 @@
     client = sessionClient;
   }
 
-  async function check() {
+  function check() {
+    return verify(false);
+  }
+
+  async function verify(denied: boolean) {
     controller?.abort();
     controller = new AbortController();
     const { signal } = controller;
@@ -90,7 +100,10 @@
         AbortSignal.any([signal, AbortSignal.timeout(15_000)])
       );
       if (signal.aborted) return;
-      if (!me || !sameAuthority(identity, me)) signedIn(identity);
+      // A denial from this very session remains authoritative. Only a
+      // different verified session can resume the pending work.
+      if (denied && identity.sessionTag === me?.sessionTag) clear();
+      else if (!me || !sameAuthority(identity, me)) signedIn(identity);
       else {
         if (JSON.stringify(identity) !== JSON.stringify(me)) me = identity;
         verification = 'verified';
@@ -111,7 +124,7 @@
       }
     } catch (err) {
       if (signal.aborted) return;
-      if (unauthorized(err)) clear();
+      if (denied || unauthorized(err)) clear();
       else if (!me) error = failure(err);
       else verification = 'offline';
     } finally {
@@ -179,6 +192,9 @@
   });
 
   onMount(() => {
+    const stop = onSessionDenied(() => {
+      if (me && !signingOut) void verify(true);
+    });
     void check();
     // A browser Back/Forward cache restore can outlive the authenticated cookie.
     function restore(event: PageTransitionEvent) {
@@ -189,6 +205,7 @@
     }
     window.addEventListener('pageshow', restore);
     return () => {
+      stop();
       window.removeEventListener('pageshow', restore);
       controller?.abort();
     };
