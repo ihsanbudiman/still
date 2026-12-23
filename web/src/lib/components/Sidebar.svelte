@@ -160,6 +160,7 @@
     }
   }
   .projects {
+    position: relative;
     flex: 1;
     min-height: 64px;
     overflow-y: auto;

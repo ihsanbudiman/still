@@ -227,7 +227,7 @@
     {@attach focusWhenScrollable}
     role="region"
     aria-label="Issue details"
-    class="overflow-auto focus-visible:outline-offset-[-2px] wrap-anywhere flex-1"
+    class="relative overflow-auto focus-visible:outline-offset-[-2px] wrap-anywhere flex-1"
   >
     {#if !valid || (failed && !stale)}
       <div class="p-5">

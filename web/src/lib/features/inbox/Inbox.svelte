@@ -140,7 +140,7 @@
   }
 </script>
 
-<div class="min-h-0 flex-1 overflow-auto">
+<div class="relative min-h-0 flex-1 overflow-auto">
   <div class="mx-auto max-w-[760px] px-3 py-5 sm:px-5 sm:py-8 wrap-anywhere">
     <header class="mb-5 flex flex-wrap items-center justify-between gap-3">
       <div>

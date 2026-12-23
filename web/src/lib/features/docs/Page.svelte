@@ -217,7 +217,8 @@
       gap: 14px;
     }
     aside {
-      position: static;
+      position: relative;
+      top: auto;
       max-height: 32dvh;
       display: flex;
       flex-wrap: wrap;

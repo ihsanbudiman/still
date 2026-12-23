@@ -485,7 +485,7 @@
   role="region"
   aria-label="Issue list"
   aria-busy={view.isFetching}
-  class="flex-1 min-h-0 overflow-auto scroll-pt-9 outline-offset-[-2px]"
+  class="relative flex-1 min-h-0 overflow-auto scroll-pt-9 outline-offset-[-2px]"
 >
   {#if data && entries.length}
     <IssueTable

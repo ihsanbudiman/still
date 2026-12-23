@@ -112,6 +112,7 @@
     padding: 8px 8px 8px 0;
   }
   main {
+    position: relative;
     min-width: 0;
     min-height: 0;
     overflow: auto;
