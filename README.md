@@ -1,71 +1,215 @@
-# Still
+<div align="center">
+  <img src="web/static/still.svg" width="64" height="64" alt="Still logo" />
+  <h1>Still</h1>
+  <p><strong>Self-hosted project tracking, sprints, and docs in one workspace.</strong></p>
+  <p>
+    <img src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white" alt="Go 1.26" />
+    <img src="https://img.shields.io/badge/SvelteKit-2-FF3E00?logo=svelte&logoColor=white" alt="SvelteKit 2" />
+    <img src="https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL 17" />
+    <img src="https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white" alt="Docker Compose" />
+  </p>
+</div>
 
-Still is a self-hosted project tracker. The Go application serves a SvelteKit frontend and a same-origin JSON API. PostgreSQL stores the durable records. Valkey is an optional cache and RustFS provides private object storage.
+Still is a self-hosted project tracker. One Go binary serves a SvelteKit frontend and a same-origin JSON API. PostgreSQL stores durable records, RustFS stores private attachments, and Valkey provides an optional cache. Boards, Backlog, Sprints, Timeline, Burndown, Docs, Inbox, and workspace administration share one permission model and run without external cloud accounts or third-party integrations.
 
-See the [implementation tracker](IMPLEMENTATION_PLAN.md) for current scope, the [quality record](docs/quality/README.md) for checks performed, and the [interactive prototype](mockups/list-view.html) for the design reference. The prototype contains fictional data.
+**Quick links:** [Screenshots](#screenshots) · [Quick start](#quick-start) · [Features](#features) · [Architecture](#architecture) · [Configuration](#configuration-and-secrets) · [Development](#development-and-testing) · [Operations](#operations-and-backups) · [Repository map](#repository-map)
 
-## Run locally
+![Still Board view showing To do, In progress, In review, and Done columns with estimates, due dates, sub-task progress, and assignees](docs/images/board.png)
 
-Install Docker with Compose, Make and OpenSSL. From the repository root run
+## Screenshots
+
+| Issue detail                                                                                                                        | Docs with live issue lists                                                                                                          |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| [![Issue panel with inline properties, labels, links, and description](docs/images/issue-detail.png)](docs/images/issue-detail.png) | [![Docs page with a live story issue list, task checklist, outline, and linked issues](docs/images/docs.png)](docs/images/docs.png) |
+| Inline properties, labels, issue links, sub-tasks, attachments, and discussion.                                                     | Rich pages with headings, checklists, linked issues, and live `/story` blocks.                                                      |
+
+| Burndown                                                                                                                                | Timeline                                                                                                          |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| [![Sprint burndown chart with remaining work, guideline, and sprint changes table](docs/images/burndown.png)](docs/images/burndown.png) | [![Timeline view with sprint bands and scheduled issue bars](docs/images/timeline.png)](docs/images/timeline.png) |
+| Story-point or issue-count burndown, guideline, and daily sprint changes.                                                               | Schedules across sprints, epics, and work items with a live Today line.                                           |
+
+> These are captures of the real application running locally, checked in the **Ardia** browser: board navigation and card opening, the Priority picker and Escape dismissal, Docs live story lists and task items, keyboard burndown inspection, and Timeline. They were taken from an isolated temporary workspace containing fictional demo data. The [interactive prototype](mockups/list-view.html) is a separate design reference with fictional static data.
+
+## Quick start
+
+### Prerequisites
+
+For the containerized application you only need:
+
+- **Docker** with **Docker Compose 2.24.4 or later** (Compose 2.24.4+ is also required by the test override files)
+- **Make**
+- **OpenSSL**
+- Access to container registries on the first build
+
+Go and Node.js do not need to be installed on the host to run `make up`; the Docker build compiles both.
+
+### 1. Clone and start
 
 ```sh
+git clone https://github.com/ihsanbudiman/still.git
+cd still
 make up
 ```
 
-On a new deployment, provision the first workspace and administrator from a terminal with
+`make up` handles the full local setup:
+
+1. Creates a private `.env` with random credentials if one does not exist.
+2. Builds the SvelteKit frontend and Go server into an unprivileged container image.
+3. Starts PostgreSQL, Valkey, and RustFS and waits for their health checks.
+4. Creates the private `still-files` bucket, refuses to run with a public bucket, and provisions a restricted S3 identity for the app.
+5. Runs database migrations and starts the app, waiting for its health check.
+
+Open **[http://127.0.0.1:8787](http://127.0.0.1:8787)**. The port is bound to `127.0.0.1` only. PostgreSQL, Valkey, and RustFS are reachable only on the internal Docker `backend` network and are not published to the host.
+
+### 2. Create the first administrator
+
+On a fresh database, bootstrap the workspace and administrator from a terminal:
 
 ```sh
 make bootstrap
 ```
 
-The command prompts for the workspace name, administrator name, email and a password of at least 12 characters. Password input is hidden. A second bootstrap is refused. Keep the password in your own password manager. There are no default accounts or sample projects in the application.
+The command prompts for:
 
-Open [Still on localhost](http://127.0.0.1:8787). Sign in and select **Create project**. The project opens on Board. Use **Create** or the plus button in a column to add a card. Open a card and use **Move to** and **Position** to move it without dragging. Use the same origin for browser and API calls. The app binds to loopback. PostgreSQL, Valkey and RustFS are internal services. The first build needs access to the image and package registries.
+- Workspace name
+- Administrator name
+- Administrator email
+- Password (**at least 12 characters**; input is hidden)
 
-Keep the generated `.env` private. The RustFS administrator is used only for storage and provisioning. Each `make up` ensures a separate identity for the app with get, put and delete access to `still-files/attachments/*`. The first upgrade adds missing attachment credentials and a separate 32-byte `STILL_TOTP_KEY`. The original database and storage credentials stay intact. Keep the key with the deployment secrets. Enrolled authenticators depend on it. Back up the updated file separately from the data. See [RustFS identity and access management](https://docs.rustfs.com/en/security-compliance/iam) for the policy model.
+Bootstrap succeeds **once** per deployment; a second attempt is refused. Still has **no default accounts, sample projects, or seeded credentials**. Keep the password in your password manager.
 
-`make logs` follows service logs. `make down` stops the project and preserves its data volumes. Run `make up` again after a code change. Keep local credentials private and preserve them alongside local volumes. Replacing the credentials file does not rotate credentials inside existing databases.
+After signing in, choose **Create project** or press **C** anywhere in a project to create your first issue. Keep browser and API requests on the **same origin** (`http://127.0.0.1:8787`).
 
-The local HTTP setup is for development. Deployments handling real users need TLS, independently managed credentials, protected backups and a verified restore procedure. No external integrations or cloud accounts are required.
+### Everyday local commands
 
-## Set up a workspace
+| Command          | Effect                                                                                                  |
+| ---------------- | ------------------------------------------------------------------------------------------------------- |
+| `make up`        | Rebuilds the app from the current working tree, runs migrations and storage setup, and starts services. |
+| `make logs`      | Follows container logs (Ctrl+C stops following without stopping containers).                            |
+| `make down`      | Stops the project **while keeping database and file volumes**.                                          |
+| `make bootstrap` | Interactive first-time workspace and administrator creation.                                            |
 
-- In **Workspace settings**, invite users, manage roles, set the time zone and review activity. Use **Account security** in the profile menu to set up an authenticator and save your recovery codes. Read the [administration guide](docs/operations/administration.md) before requiring two-step sign-in.
-- Use **Project settings** to manage private access. Administrators can import an offline Jira CSV file after reviewing mappings and validation messages. Members and administrators can export matching issues from **All issues**. See the [CSV guide and example](docs/operations/csv.md).
-- Review **Operations** for request timings, connection waits, cache errors and attachment cleanup. Follow the [recovery runbook](docs/operations/restore.md) for coordinated PostgreSQL and RustFS restores. The development stack does not schedule backups.
+Run `make up` again after changing code to rebuild and restart the app. For non-interactive provisioning scripts, pipe the same four newline-delimited fields (workspace, name, email, password) into `docker compose run --rm -T --no-deps app bootstrap --stdin`.
 
-## Work with issues
+> **Back up `.env` together with your volumes.** `make up` creates `.env` with mode `0600` and may append newly introduced keys on upgrade, without rotating existing database or storage passwords. Replacing `.env` on an existing deployment breaks access to PostgreSQL and RustFS and invalidates enrolled TOTP authenticators if `STILL_TOTP_KEY` changes. If `.env` is missing while `still` Compose volumes exist, `make up` refuses to generate new credentials over them. Never run `docker compose down -v` unless you intend to delete local data permanently.
 
-- Press **C** or choose **Create** to start an issue. Enter a title and use the controls below the description for common properties. Choose **…** (More fields) for reporter, points, start date, release, labels and flag. Press **Cmd+Enter** or **Ctrl+Enter** to create the issue. Turn on **Create another** to reuse the chosen properties.
-- **Board** shows stories, tasks and bugs. **My work** opens the current project’s default Board with your open cards across all sprints, including the backlog. The badge counts those same cards. Filtering or revealing more cards leaves the saved order intact.
-- Use the board name above the columns to switch boards. An administrator can create a shared view for one epic, assignee, label or issue type. Removing a board keeps its issues. Choose **Display** to arrange cards in rows by epic or assignee.
-- Use the menu on a card to change fields, move it, duplicate it or add a child. To move into an empty epic, group by epic, choose **Move** and then **Find another epic**. Changing the row can take the card outside the saved board scope. You can still find it in **All issues**.
-- Administrators can reorder columns by dragging a heading or using its menu. Column changes apply to every board in the project. A work-in-progress limit counts all cards in that column within the saved board scope, including cards hidden by personal filters. It warns when exceeded and still permits moves. Review the affected counts before changing a category or deleting a column. The destination also applies to deleted issues if restored later.
-- **All issues** shows epics, their stories, tasks and bugs, and the sub-tasks beneath them. Search results retain the path to each match. Select up to 200 visible issues for an atomic bulk update. If a single edit fails, the entire update rolls back.
-- Open a card or row for the issue panel. **Full view** has its own link. If a field changed elsewhere, read the current value before reapplying your draft and saving. Deletion includes descendants. **Undo** restores that deletion batch only. Undo notices and unsaved drafts live in the current signed-in page session. A full reload clears them.
-- Press **?** for shortcuts. Use **/** to filter, **J** and **K** to navigate, **Enter** to open and **Esc** to close. **Shift+F10** opens card actions. **M** moves a focused card or focuses the comment editor on an open issue. Editors can use **C** to create and **X** to select a focused issue in All issues.
+## Features
 
-## Plan a sprint and read the burndown
+### Issues, boards, and personal work
 
-1. Open **Backlog** and choose **Create sprint**. Set the dates, time zone and non-working days. Drag cards into the sprint or use **Move** to choose the sprint and position.
-2. Choose **Start sprint** and review the initial scope. A project can have one active sprint. Starting it locks the time zone and non-working days.
-3. Open **Burndown** and select the sprint. **Story points** measures remaining estimates. **Issues** counts unfinished stories, tasks and bugs, including those without estimates. Epics and sub-tasks do not count separately. Compare **Remaining** with the dashed **Guideline**. Use the arrow keys on the chart to inspect a date. **Home** and **End** jump to the first and last dates in the current chart. Expand **Daily values** for the table. **Sprint changes** explains changes in scope and remaining work.
-4. Choose **Complete sprint** in Backlog. Review the totals and send unfinished cards to the backlog or a planned sprint. Completion freezes the report before the cards move. This action cannot be undone.
+- **Hierarchy and fields:** Epics, stories, tasks, bugs, and sub-tasks with type, status/column, priority, assignee, reporter, points, start/due dates, release, labels, parent, flag, and rich-text description.
+- **Board and My work:** Board is the first and default project view. **My work** shows the current user's open cards across all sprints, including the backlog. Filtering or revealing more cards does not change saved order.
+- **Custom boards and grouping:** Administrators can create shared flow or scoped boards (by epic, assignee, label, or issue type), switch boards from the board name, and group rows by epic or assignee.
+- **Columns and WIP limits:** Administrators can reorder columns by dragging headings or using their menus. WIP limits count cards in scope, including cards hidden by personal filters, and warn without blocking moves. Column deletions show affected counts and keep destinations consistent for restored issues.
+- **All issues and bulk edits:** A hierarchical list with ancestor context for matching children. Select up to **200** visible issues for an atomic bulk edit—if any item fails, the entire update rolls back. Issue and document search is available from **Search** (`⌘K` / `Ctrl+K`).
+- **Issue panel and full view:** Edit properties inline, add sub-tasks, manage directional links (including changing a link's relationship type), link pages, attach files, log time, and discuss. Concurrent edits surface a conflict so you can read current values before reapplying a draft. Deletion includes descendants; **Undo** restores that deletion batch in the current signed-in page session.
+- **Labels and releases:** Create labels and releases from issue controls. Unused labels can be deleted; labels still referenced by issues or boards are protected.
 
-The guideline starts at the initial remaining work and falls on working days after day one. If no working days remain after day one, Still uses calendar days. An open story with no estimate counts as one issue and zero points. Historical sprints imported without events show **No burndown history**.
+### Keyboard-first workflow
 
-Use **Timeline** to see the schedule across epics, work items and sprints. **Today** recenters the calendar. Open an issue to edit its dates. The bars are read-only.
+| Key         | Action                                                                  |
+| ----------- | ----------------------------------------------------------------------- |
+| `C`         | Create an issue (`Cmd+Enter` or `Ctrl+Enter` submits from the composer) |
+| `?`         | Open the shortcuts reference                                            |
+| `/`         | Focus filter / search within the current view                           |
+| `J` / `K`   | Move to the next or previous issue                                      |
+| `Enter`     | Open the focused issue                                                  |
+| `Esc`       | Close a picker, menu, or dialog (topmost layer first)                   |
+| `M`         | Move a focused card, or focus the comment editor on an open issue       |
+| `Shift+F10` | Open card actions                                                       |
+| `X`         | Select a focused issue in **All issues**                                |
 
-## Collaborate on issues and pages
+Menus, selects, date pickers, dialogs, and chart points support keyboard operation and return focus to their trigger on dismissal. High-contrast (`forced-colors`) mode preserves visible system outlines. See the [Design System](docs/design-system.md) and [UI parity notes](docs/quality/ui-parity.md) for tokens, primitives, and focus rules.
 
-- Use **Watch** for issue updates. Type **@** to mention a teammate. Reply to comments, add a reaction or copy the discussion link. **Inbox** shows updates for projects you can access. Opening one marks it read. Use **Unread** for pending items or **Undo** after a dismissal.
-- In **Time**, enter a duration such as `2h 30m`. A bare number represents hours. A day represents eight hours. Time estimates and logs are independent of story points. **Link issue** supports directional relationships. **Link page** adds a manual link that can coexist with a reference in the page text.
-- In **Docs**, start a blank page or choose a template. Type **/** for block commands and **#** for project issues. Type **/story** and pick a story or epic to list its issues and linked issues with their current status. The list follows the story, so the page needs no edits. Save with **Ctrl+S** or **⌘S**. Restore an older version to publish a new version. Highlight saved text and press **Ctrl+Alt+M** or **⌘+Option+M** to start a discussion. For overlapping selections use **Show passage** in the thread or the keyboard links above the page. An ambiguous or missing passage keeps its original quote in the discussion.
-- Save a page or issue before attaching files. **Attach a file** accepts PNG, JPEG, PDF and UTF-8 text up to 25 MiB each. Paste a PNG or JPEG into the editor to insert an authenticated image. Files still used by a document version, issue or comment stay protected from removal. Someone opening a file link must sign in and have access to its project.
+### Sprints, burndown, and timeline
 
-## Develop and verify
+1. **Plan in Backlog:** Create a sprint with dates, time zone, non-working days, and a goal. Drag cards into it or use **Move** to choose sprint and position.
+2. **Start:** A project can have one active sprint at a time. Starting reviews the initial scope and locks the sprint's time zone and non-working days.
+3. **Read Burndown:** Measure by **Story points** or **Issues** (unfinished stories, tasks, and bugs; epics and sub-tasks are not double-counted). Compare **Remaining** against the dashed **Guideline** on working days (falling back to calendar days when needed). Use arrow keys, Home, and End to inspect dates, expand **Daily values**, and review **Sprint changes**. Unestimated open stories count as 0 points and 1 issue. Sprints imported without event history show **No burndown history**.
+4. **Complete:** **Complete sprint** is available from both Backlog and active-sprint views and shows the same confirmation. Completion freezes the report before moving unfinished cards to the backlog or a planned sprint and **cannot be undone**. Scheduled sprints cannot be closed early.
 
-The test runners require Compose 2.24.4 or later for configuration overrides, plus curl. The web toolchain uses Node.js 22.12 or later within Node 22 and npm. The API requires Go 1.26. For browser checks, install the Chromium build matching the npm lockfile.
+**Timeline** lays out sprints and dated issues across a scrollable calendar. Use **Today** to recenter, and open an issue to edit its dates (timeline bars themselves are read-only).
+
+### Docs, collaboration, and attachments
+
+- **Pages and blocks:** Create blank pages or start from templates, nest pages in a tree, and use `/` block commands. Docs supports rich text, lists, task lists, tables, headings, code blocks, blockquotes, dividers, authenticated images, and private file blocks.
+- **Live story blocks:** Type `/story` and choose a story or epic to embed its current child issues and statuses. Only the parent reference is stored, so the block stays current as work changes.
+- **Mentions and issue references:** Type `@` to mention a teammate and `#` to reference project issues as status-aware chips. Press **Ctrl+S** or **⌘S** to save.
+- **Version history and restore:** Revisions preserve page history and provenance. Restoring an older revision publishes a new version rather than rewriting history.
+- **Inline discussions:** Highlight saved text and press **Ctrl+Alt+M** or **⌘+Option+M** to comment on a passage. Anchors live separately from editable document content; after edits Still re-locates a passage only when its quote and context identify it clearly. Ambiguous or missing passages keep their original quote and can be inspected with **Show passage** or marked resolved. Viewers can comment without changing document text or version numbers.
+- **Threads and Inbox:** Reply to comments, add reactions, copy links to discussions, and **Watch** issues or pages. **Inbox** collects updates for projects you can access with **Unread** filtering, mark-read controls, and **Undo** for dismissals. Opening an Inbox item marks it read.
+- **Time tracking:** Log durations such as `2h 30m`, a bare number of hours, or a day (8 hours). Time estimates and worklogs are independent of story points. Durations and issue links can be edited in place.
+
+#### Attachments and file safety
+
+Save the page or issue before attaching files. Each upload accepts **one file up to 25 MiB** with a safe filename of up to 240 characters. Leading dots, leading or trailing whitespace, non-printable characters, and `<`, `>`, `:`, `"`, `/`, `\`, `|`, `?`, or `*` in the name are rejected.
+
+- **Images:** Only fully validated PNG and JPEG files (with safe, bounded dimensions) are marked as images and eligible for inline display, including pasted images in the editor. All image responses enforce `nosniff` and strict content security policy.
+- **PDF and text:** Valid `.pdf` and UTF-8 `.txt` files with matching media types keep their media type and download as attachments.
+- **Other files:** Other non-empty files are stored and served strictly as **inert `application/octet-stream` downloads** with `Content-Disposition: attachment` and `nosniff`—never rendered inline.
+- **Private and permission-checked:** Objects live in a private RustFS bucket. The app stores no public URLs: every download verifies the file's digest and re-checks current project access, live references, and membership.
+- **Reference protection and cleanup:** Files still referenced by a live issue, page version, or comment cannot be deleted. Abandoned staged uploads and pending removals are cleaned up by the app.
+
+### Administration, security, and CSV transfer
+
+- **Access and roles:** Invite people, manage workspace roles, approve or hand off access, set workspace time zone, and control private project access in **Project settings**.
+- **Two-step sign-in:** Users can enroll a TOTP authenticator in **Account security** and save recovery codes. Administrators can require two-step sign-in for the workspace. Read the [administration guide](docs/operations/administration.md) before enforcing mandatory enrollment.
+- **Visibility and operations:** Review workspace audit/activity and **Operations** metrics for request timings, connection waits, cache errors, and attachment cleanup.
+- **Offline CSV import and export:** Administrators can import an offline Jira CSV after reviewing field mappings and validation messages. Members and administrators can export matching issues from **All issues**. See the [CSV guide and example](docs/operations/csv.md).
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Browser["Browser"] -->|"HTTP · 127.0.0.1:8787"| App["Still binary<br/>SvelteKit build + /api/v1"]
+    App -->|"SQL / pgx"| DB[("PostgreSQL 17<br/>durable records")]
+    App -->|"optional cache"| Cache[("Valkey 8<br/>disposable cache")]
+    App -->|"S3 API"| S3[("RustFS<br/>private objects")]
+```
+
+| Layer                            | Details                                                                                                                                                                                                                           |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Server**                       | Go 1.26, standard `net/http`, pgx/v5, Goose migrations, oapi-codegen types, AWS SDK for Go v2, go-redis                                                                                                                           |
+| **Web client**                   | Svelte 5, SvelteKit 2 (static build), TypeScript, Tailwind CSS 4, Bits UI, Tiptap 3, TanStack Query, locally bundled Geist fonts                                                                                                  |
+| **Data and storage**             | PostgreSQL 17 for durable state; Valkey 8 as an optional, disposable cache (`--save ""`, append-only off); RustFS (S3-compatible) for private objects                                                                             |
+| **Network boundary**             | App joins `default` and `backend` networks and publishes `127.0.0.1:8787:8080`. Database, cache, and storage sit only on the internal `backend` network.                                                                          |
+| **Container hardening**          | `FROM scratch`, non-root UID `65532`, read-only root filesystem, bounded `noexec`/`nosuid`/`nodev` tmpfs at `/tmp`, `cap_drop: [ALL]`, and `no-new-privileges`                                                                    |
+| **Availability and consistency** | Idempotency keys on mutations, revision/version preconditions on concurrent edits, project-locked write transactions, and S3 digests verified before download. Valkey is not required by the app health check or readiness check. |
+
+## Configuration and secrets
+
+`.env` is created automatically on first `make up` (see [`.env.example`](.env.example)). Keep it private and store it with your deployment backups.
+
+| Variable                                            | Purpose                                                                                                                       |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `STILL_POSTGRES_PASSWORD`                           | PostgreSQL cluster administrator password (used by initialization/health administration; the app never connects as superuser) |
+| `STILL_DB_PASSWORD`                                 | Password for the restricted `still` application database role                                                                 |
+| `STILL_S3_ACCESS_KEY` / `STILL_S3_SECRET_KEY`       | RustFS administrator credentials, used only for storage provisioning and bucket setup                                         |
+| `STILL_FILES_ACCESS_KEY` / `STILL_FILES_SECRET_KEY` | Application S3 identity restricted to get/put/delete on `still-files/attachments/*`                                           |
+| `STILL_TOTP_KEY`                                    | Independent 32-byte hex key that encrypts enrolled TOTP secrets; losing it breaks authenticators                              |
+
+In `compose.yaml`, `APP_ORIGIN` defaults to `http://127.0.0.1:8787` and `HTTP_ADDR` is `:8080` inside the container.
+
+### Production notes
+
+The default local stack uses plain HTTP on loopback and is intended for development and evaluation. For real users, put Still behind **TLS** at a trusted reverse proxy with a matching `APP_ORIGIN`, manage secrets independently, and protect database/object backups. Keep local `.env` files out of version control. Still's application image, Compose policy, and recovery tooling are designed to support that setup; you are responsible for the external TLS and backup infrastructure.
+
+## Operations and backups
+
+- **Day-to-day administration:** [Administration guide](docs/operations/administration.md) covers roles, two-step sign-in policy, and account recovery safeguards.
+- **CSV workflows:** [CSV guide](docs/operations/csv.md) documents mappings, validation, and export behavior.
+- **Backups and point-in-time recovery:** Follow the [restore runbook](docs/operations/restore.md) for coordinated PostgreSQL and RustFS recovery and an empty cache after restore.
+- **Development limitation:** The local Compose stack **does not schedule backups**. Valkey is disposable and must never be treated as a source of truth.
+
+## Development and testing
+
+Host toolchains are needed only when running code generation, checks, or tests outside Docker:
+
+- **Go 1.26** (module declares Go `1.26.0`)
+- **Node.js `^22.12.0`** (within Node 22) and npm
+- **Docker Compose 2.24.4+**, `curl`, `make`, and `openssl`
+
+### Install dependencies and run checks
 
 ```sh
 npm --prefix web ci --no-audit --no-fund
@@ -73,35 +217,53 @@ make browsers
 make generate
 make check
 make test
-make up
-make e2e
-make test-dependencies
-make test-policy
-make test-restore
 ```
 
-By default `make browsers` installs Chromium into the ignored project-local `.browsers/` directory. Set `PLAYWRIGHT_BROWSERS_PATH` to use a shared browser cache. `make e2e` runs the session continuity cases and the remaining tests in two sequential, disposable Compose projects. Each starts with fresh synthetic accounts so repeated sign-ins stay within the normal limits. Only those test projects are removed on exit. To pass Playwright options to both groups, use `sh ci/verify-stack.sh --suite --reporter=list`. For other engines on a machine with Docker, run
+- `make generate` regenerates Go OpenAPI types from `api/openapi.yaml`, TypeScript API types, and `sqlc` database code.
+- `make browsers` installs the lockfile-matching Chromium build into the ignored project-local `.browsers/` directory (override with `PLAYWRIGHT_BROWSERS_PATH`).
+- `make check` verifies `gofmt`, runs `go vet` and a `CGO_ENABLED=0` server build, checks Prettier formatting, runs Svelte/TypeScript checks (`svelte-check` and `tsc --noEmit`), and builds the production web bundle including `build/200.html`.
+- `make test` runs `go test ./...` and Vitest unit tests. For the full Go integration suite against a fresh disposable PostgreSQL instance, run `sh ci/test-go.sh`.
+
+### Integration and browser suites
+
+All stack-level runners create **isolated, randomly named Compose projects** with fresh synthetic credentials and tear down only what they created. Your normal `still` project and its data stay untouched.
+
+| Command                  | Coverage                                                                                                                                      |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `make e2e`               | Session-continuity suite and remaining Playwright suite in two sequential disposable stacks (keeps sign-in traffic within normal rate limits) |
+| `make test-cache`        | Disposable Valkey cache warm-up, revision invalidation, outage, PostgreSQL fallback, and recovery                                             |
+| `make test-dependencies` | Valkey and RustFS outages and recovery, committed-upload retries, metadata availability, and startup cleanup                                  |
+| `make test-policy`       | Mandatory two-step enrollment policy on a separate temporary workspace                                                                        |
+| `make test-restore`      | Point-in-time PostgreSQL recovery on loopback port `18793` with matching private files and an empty cache                                     |
+| `make test-scale`        | Optional 10,000-issue workload (API percentiles, burndown units, document history/upgrade costs, browser navigation)                          |
+
+Pass extra Playwright flags to `make e2e` via the script form:
 
 ```sh
+# List reporter for a focused run
+sh ci/verify-stack.sh --focused tests/board-resilience.spec.ts --reporter=list
+
+# Full suite with list reporter (continuity cases still run in their own stack)
+sh ci/verify-stack.sh --suite --reporter=list
+
+# WebKit or Firefox in a pinned, non-root Playwright container (needs web/node_modules)
 STILL_BROWSER=webkit STILL_DOCKER_BROWSER=1 make e2e
 STILL_BROWSER=firefox STILL_DOCKER_BROWSER=1 make e2e
 ```
 
-The Docker browser option runs a pinned, non-root Playwright image sharing the test app’s loopback network. It needs the web dependencies installed and does not require host browser downloads. Browser reports and traces contain only disposable data but may include test credentials. Keep them private.
+The Docker browser option shares the disposable test app's loopback network and does not require host browser downloads. By default, local browser reports and traces go under `web/` (`web/playwright-report/`, `web/test-results/`). They contain only synthetic data but may include test credentials and signed-in sessions—keep them private and never publish them.
 
-Run `make test-cache` for the disposable Valkey check. It warms project configuration and both burndown units, verifies revision changes, stops the test cache, compares PostgreSQL responses and checks for hits after recovery.
+### Full CI script
 
-Run `make test-policy` for mandatory enrollment on a separate temporary workspace. `make test-restore` uses loopback port 18793 and restores a named PostgreSQL point in time, matching private files and an empty cache on new disposable volumes.
-
-Run `make test-scale` for the optional [10,000-issue workload](docs/quality/README.md#m7). It measures API percentiles, checks both burndown units against 10,000 changes, verifies large document history and upgrade costs, and exercises browser navigation beyond the first visible cards.
-
-Run [the CI script](ci/check.sh) on a clean checkout with those toolchains and a Docker daemon.
+Run [the CI script](ci/check.sh) on a clean checkout with the host toolchains above and a running Docker daemon:
 
 ```sh
 sh ci/check.sh
 ```
 
-For a lower-impact local run, limit compiler and test parallelism and give other processes priority. Run this command by itself on a clean checkout. The limits apply to this command and its children. Docker and the browser still use multiple processes.
+It checks that generated files match the checkout, verifies formatting and types, runs tests with Go race detection, builds the stack, and runs browser suites in disposable Compose projects. By default it uses loopback port `18787`; set `STILL_TEST_PORT` to choose another port.
+
+To reduce host load on a shared machine, run it by itself with bounded compiler/test parallelism and lower scheduling priority:
 
 ```sh
 GOMAXPROCS=1 GOFLAGS=-p=1 VITEST_MAX_WORKERS=1 \
@@ -109,18 +271,27 @@ GOMAXPROCS=1 GOFLAGS=-p=1 VITEST_MAX_WORKERS=1 \
   nice -n 15 sh ci/check.sh
 ```
 
-The script runs its checks in disposable Compose projects. By default, the browser runs use loopback port 18787. Set `STILL_TEST_PORT` to select another port. The script compares regenerated files against the checkout, checks formatting and types, runs tests including Go race detection, builds the stack and exercises the served app in Chromium. The local Playwright HTML report contains the reference and application screenshots. Container browser runs print the test summary to the terminal.
+## Documentation and reference
 
-For a faster iteration, `sh ci/test-go.sh` creates a disposable PostgreSQL instance for the Go suite. `sh ci/verify-stack.sh` checks migration replay, anonymous bucket denial, Valkey failure, database loss, recovery and browser behavior. For one UI change, use `sh ci/verify-stack.sh --focused tests/board-resilience.spec.ts`. This still creates a clean stack and runs one browser worker. It skips the duplicate migration, storage smoke tests and service interruptions covered by the default run. Both commands tear down only the temporary resources they created. The normal development services stay online.
-
-Use `make test-dependencies` to exercise Valkey and RustFS outages and recovery on a disposable stack. The storage check verifies committed upload retries, readable metadata during downtime, resumed downloads and startup cleanup of abandoned uploads and pending removals.
+- [Implementation plan and milestone scope](IMPLEMENTATION_PLAN.md) — shipped milestones and deferred integrations (GitHub and Jira Cloud/Confluence integrations are **deferred**; external transfers currently use offline CSV)
+- [Design System](docs/design-system.md) — tokens, CSS primitives, and reusable Svelte components matched to the mockup
+- [UI parity notes](docs/quality/ui-parity.md) — visual, focus, accessibility, and interaction checks against the mockup
+- [Quality record](docs/quality/README.md) — milestone gates, verification evidence, retests, and known limitations
+- [Permissions model](docs/quality/permissions.md) — authorization and permission checks
+- [Interactive prototype](mockups/list-view.html) — static HTML design reference with fictional data
 
 ## Repository map
 
-| Path | Purpose |
-|---|---|
-| [web](web/) | SvelteKit, TypeScript, shadcn-svelte, Tailwind, browser tests |
-| [api](api/) | OpenAPI specification and generation entry point |
-| [server](server/) | Go application, PostgreSQL migrations and backend tests |
-| [compose.yaml](compose.yaml) | Local containers, health checks, network and persistent volumes |
-| [docs/quality](docs/quality/) | Evidence, retests and outstanding limitations for each milestone |
+| Path                                                       | Purpose                                                                                           |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| [`server/`](server/)                                       | Go HTTP server, OpenAPI handlers, domain packages, SQL migrations, and tests                      |
+| [`web/`](web/)                                             | SvelteKit frontend, TypeScript, Tiptap editor, Vitest unit tests, and Playwright suites           |
+| [`web/src/lib/design-system/`](web/src/lib/design-system/) | Design tokens, CSS primitives, and shared accessible Svelte controls                              |
+| [`api/`](api/)                                             | `openapi.yaml` specification and Go/TypeScript/`sqlc` generation scripts                          |
+| [`mockups/`](mockups/)                                     | Interactive HTML design reference (`list-view.html`)                                              |
+| [`compose.yaml`](compose.yaml)                             | Local services, internal networking, health checks, hardening, and persistent volumes             |
+| [`ops/`](ops/)                                             | Local lifecycle script (`local.sh`), `.env` generator, database init, and S3 policy setup         |
+| [`ci/`](ci/)                                               | Isolated Compose overrides, synthetic fixtures, integration runners, restore tests, and CI checks |
+| [`docs/`](docs/)                                           | Administration, CSV, restore, design-system, quality, and UI parity documentation                 |
+| [`Dockerfile`](Dockerfile)                                 | Multi-stage Node/Go build producing the minimal non-root runtime image                            |
+| [`Makefile`](Makefile)                                     | Local lifecycle, generation, check, and test entry points                                         |
