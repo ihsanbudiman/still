@@ -271,6 +271,7 @@ export function moveIssue(
 export type EmptyAction = Schemas['EmptyAction'];
 export type RichText = Schemas['RichText'];
 export type Label = Schemas['Label'];
+export type DeletedLabel = Schemas['DeletedLabel'];
 export type Release = Schemas['Release'];
 export type CreateLabelInput = Schemas['CreateLabelInput'];
 export type CreateReleaseInput = Schemas['CreateReleaseInput'];
@@ -381,6 +382,16 @@ export function createLabel(
     method: 'POST',
     path: { key },
     data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function deleteLabel(key: string, id: string, retryKey: string, signal?: AbortSignal) {
+  return request<DeletedLabel>('/api/v1/projects/{key}/labels/{id}', {
+    method: 'DELETE',
+    path: { key, id },
+    data: {},
     retryKey,
     signal
   });
@@ -722,6 +733,7 @@ export type EstimateInput = Schemas['EstimateInput'];
 export type WorklogPage = Schemas['WorklogPage'];
 export type IssueLink = Schemas['IssueLink'];
 export type LinkIssueInput = Schemas['LinkIssueInput'];
+export type EditLinkInput = Schemas['EditLinkInput'];
 export type DocLink = Schemas['DocLink'];
 export type IssueLinks = Schemas['IssueLinks'];
 export type LinkDocInput = Schemas['LinkDocInput'];
@@ -998,6 +1010,16 @@ export function linkIssue(
 ) {
   return request<IssueLink>('/api/v1/issues/{id}/links', {
     method: 'POST',
+    path: { id },
+    data: input,
+    retryKey,
+    signal
+  });
+}
+
+export function editLink(id: string, input: EditLinkInput, retryKey: string, signal?: AbortSignal) {
+  return request<IssueLink>('/api/v1/issue-links/{id}', {
+    method: 'PATCH',
     path: { id },
     data: input,
     retryKey,

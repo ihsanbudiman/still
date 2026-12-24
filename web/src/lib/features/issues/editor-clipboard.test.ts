@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { getSchema } from '@tiptap/core';
-import { EditorState, TextSelection, type Transaction } from '@tiptap/pm/state';
+import { EditorState, NodeSelection, TextSelection, type Transaction } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { extensions } from './extensions';
 import { editorClipboard } from './editor-clipboard';
@@ -62,6 +62,25 @@ describe('editor clipboard', () => {
     expect(clipboard.paste(view, event, false)).toBe(true);
     expect(view.state.doc.eq(doc)).toBe(true);
     expect(report).not.toHaveBeenCalled();
+  });
+
+  it('cuts and pastes a story list', () => {
+    const { view, event, clipboard } = fixture();
+    const page = schema.node('doc', null, [
+      schema.node('issueChildren', { id }),
+      schema.node('paragraph')
+    ]);
+    view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, page.content));
+    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, 0)));
+    expect(clipboard.copy(view, event)).toBe(true);
+    expect(view.state.doc.textContent).toBe('');
+    expect(view.state.doc.firstChild?.type.name).toBe('paragraph');
+    expect(clipboard.paste(view, event, false)).toBe(true);
+    let found = 0;
+    view.state.doc.descendants((node) => {
+      if (node.type.name === 'issueChildren' && node.attrs.id === id) found++;
+    });
+    expect(found).toBe(1);
   });
 
   it('rejects foreign, revoked, forged and plain-text pastes', () => {

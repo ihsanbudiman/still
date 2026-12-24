@@ -7,16 +7,16 @@ import { body, newProject, read, write } from './issue-fixtures';
 async function holdSave(page: Page, path: string) {
   const captured = Promise.withResolvers<number>();
   const gate = Promise.withResolvers<void>();
-  await page.route(
-    '**/api/v1' + path,
-    async (route) => {
-      const response = await route.fetch();
-      captured.resolve(response.status());
-      await gate.promise;
-      await route.fulfill({ response });
-    },
-    { times: 1 }
-  );
+  let held = false;
+  await page.route('**/api/v1' + path, async (route) => {
+    // Reads of the same address pass; only the first write is held.
+    if (held || route.request().method() === 'GET') return route.fallback();
+    held = true;
+    const response = await route.fetch();
+    captured.resolve(response.status());
+    await gate.promise;
+    await route.fulfill({ response });
+  });
   return { status: captured.promise, release: gate.resolve };
 }
 
@@ -28,11 +28,10 @@ test('finishing a delayed title save leaves the caret in a new comment', async (
   await page.locator('[data-issue-key="' + issue.key + '"]').click();
   const panel = page.getByRole('dialog');
   await panel.getByRole('button', { name: 'Edit title: Current title' }).click();
-  await panel.getByRole('textbox', { name: 'Issue title' }).fill('Updated title');
   const delayed = await holdSave(page, '/issues/' + issue.id);
   const comment = panel.getByRole('textbox', { name: 'Comment', exact: true });
   try {
-    await panel.getByRole('button', { name: 'Save title' }).click();
+    await panel.getByRole('textbox', { name: 'Issue title' }).fill('Updated title');
     expect(await delayed.status).toBe(200);
     await comment.fill('Writing a comment');
   } finally {
@@ -182,7 +181,7 @@ const editors = [
 
 for (const { field, label, edit } of editors) {
   for (const status of [200, 409]) {
-    test(`${field}: focus refresh keeps the draft locked until the delayed ${status}`, async ({
+    test(`${field}: focus refresh keeps the draft until the delayed ${status}`, async ({
       page
     }) => {
       const errors: string[] = [];
@@ -211,7 +210,9 @@ for (const { field, label, edit } of editors) {
         name: label,
         exact: true
       });
-      const save = button(field === 'points' ? 'Save changes' : 'Save ' + field);
+      // Title and fields save on their own. Rich text waits for its Save button.
+      const auto = !rich;
+      const save = button('Save ' + field);
       const reapply = button('Reapply my draft');
 
       async function replaceDraft(value: string) {
@@ -267,7 +268,10 @@ for (const { field, label, edit } of editors) {
 
       await page.goto('/issue/' + issue.key);
       if (edit) await button(edit).click();
-      await replaceDraft(submitted);
+      if (!auto) await replaceDraft(submitted);
+      // Points remember the value they replace when typed, so the page must show
+      // the old one before someone else changes it.
+      if (field === 'points') await expect(input).toHaveValue(String(issue.points));
       if (status === 409) await changeOnServer();
 
       // A visible marker from the same GET proves the new snapshot reached the UI,
@@ -279,17 +283,20 @@ for (const { field, label, edit } of editors) {
       }
       const delayed = await holdSave(page, savePath);
       try {
-        await save.click();
+        if (auto) await replaceDraft(submitted);
+        else await save.click();
         expect(await delayed.status).toBe(status);
         await page.evaluate(() => window.dispatchEvent(new Event('focus')));
         await expect(detail).toContainText(comment ? '· Edited' : 'Flagged. This needs attention.');
         await expect(
           detail.getByRole('button', { name: 'Reapply my draft', disabled: false })
         ).toHaveCount(0);
-        await expect(button('Cancel')).toBeDisabled();
-        await expect(save.or(button('Saving…'))).toBeDisabled();
-        if (rich) await expect(input).toHaveAttribute('contenteditable', 'false');
-        else await expect(input).toBeDisabled();
+        if (auto) await expect(input).toBeEditable();
+        else {
+          await expect(button('Cancel')).toBeDisabled();
+          await expect(save.or(button('Saving…'))).toBeDisabled();
+          await expect(input).toHaveAttribute('contenteditable', 'false');
+        }
         await expectDraft(submitted);
       } finally {
         delayed.release();
@@ -297,21 +304,31 @@ for (const { field, label, edit } of editors) {
 
       if (status === 409) {
         await expect(reapply).toBeEnabled();
-        await expect(save).toBeDisabled();
+        if (!auto) await expect(save).toBeDisabled();
         await expectDraft(submitted);
+        await expectPersisted(concurrent, 2);
         await reapply.click();
-        await expect(save).toBeEnabled();
+        if (!auto) await expect(save).toBeEnabled();
       } else {
         await expect(button('Cancel')).toHaveCount(0);
         await expect(reapply).toHaveCount(0);
-        if (edit) await button(edit).click();
+        if (edit && !auto) await button(edit).click();
       }
-      await expectDraft(submitted);
-      await expectPersisted(status === 409 ? concurrent : submitted, 2);
-      await replaceDraft(revised);
-      await save.click();
-      await expect(button('Cancel')).toHaveCount(0);
-      await expectPersisted(revised, 3);
+      if (auto) {
+        await expect(() => expectPersisted(submitted, 2)).toPass({ timeout: 5000 });
+        if (field === 'title') await button('Edit title: ' + submitted).click();
+        await expectDraft(submitted);
+        await replaceDraft(revised);
+        await expect(() => expectPersisted(revised, 3)).toPass({ timeout: 5000 });
+        await expect(reapply).toHaveCount(0);
+      } else {
+        await expectDraft(submitted);
+        await expectPersisted(status === 409 ? concurrent : submitted, 2);
+        await replaceDraft(revised);
+        await save.click();
+        await expect(button('Cancel')).toHaveCount(0);
+        await expectPersisted(revised, 3);
+      }
       expect(errors).toEqual([]);
     });
   }

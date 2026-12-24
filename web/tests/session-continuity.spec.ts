@@ -429,7 +429,6 @@ test('a newer private project denial supersedes an older directory refresh', asy
     ).click();
     await first;
     await link(guest, 'Details').click();
-    await field(guest, 'Project name').fill('Zinc pending ' + p.key);
     await guest.route('**' + settings, async (route) => {
       if (route.request().method() === 'PATCH') await edit.promise;
       await route.continue();
@@ -437,7 +436,7 @@ test('a newer private project denial supersedes an older directory refresh', asy
     const second = guest.waitForRequest(
       (r) => r.method() === 'PATCH' && r.url().endsWith(settings)
     );
-    await button(guest, 'Save changes').click();
+    await field(guest, 'Project name').fill('Zinc pending ' + p.key);
     await second;
     await link(guest, 'Admin').click();
     await link(guest, 'Projects').click();
@@ -515,7 +514,6 @@ for (const early of [true, false]) {
         const p = await newProject(guest.request);
         const endpoint = '/api/v1' + p.route + '/settings';
         await guest.goto('/p/' + p.key + '/settings/general');
-        await field(guest, 'Project name').fill('Zinc proposed ' + p.key);
         await guest.route('**' + endpoint, async (route) => {
           if (route.request().method() !== 'PATCH') return route.continue();
           await hold.promise;
@@ -524,7 +522,7 @@ for (const early of [true, false]) {
         const pending = guest.waitForRequest(
           (r) => r.method() === 'PATCH' && r.url().endsWith(endpoint)
         );
-        await button(guest, 'Save changes').click();
+        await field(guest, 'Project name').fill('Zinc proposed ' + p.key);
         await pending;
         await link(guest, 'Admin').click();
         await link(guest, 'Account security').click();
@@ -598,7 +596,6 @@ test('a late project edit denial retires an in-flight Activity log and refreshes
     };
     await grant(true);
     await guest.goto('/p/' + p.key + '/settings/general');
-    await field(guest, 'Project name').fill('Zinc proposed ' + p.key);
     const endpoint = '/api/v1' + p.route + '/settings';
     await guest.route('**' + endpoint, async (route) => {
       if (route.request().method() === 'PATCH') await edit.promise;
@@ -607,7 +604,7 @@ test('a late project edit denial retires an in-flight Activity log and refreshes
     const pending = guest.waitForRequest(
       (r) => r.method() === 'PATCH' && r.url().endsWith(endpoint)
     );
-    await button(guest, 'Save changes').click();
+    await field(guest, 'Project name').fill('Zinc proposed ' + p.key);
     await pending;
     const captured = Promise.withResolvers<boolean>();
     let reads = 0;

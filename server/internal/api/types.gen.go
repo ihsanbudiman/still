@@ -1037,6 +1037,11 @@ type DeletedColumn struct {
 	Id            string `json:"id"`
 }
 
+// DeletedLabel defines model for DeletedLabel.
+type DeletedLabel struct {
+	Id string `json:"id"`
+}
+
 // DirectoryEntry defines model for DirectoryEntry.
 type DirectoryEntry struct {
 	Active       bool       `json:"active"`
@@ -1138,6 +1143,13 @@ type EditIssueInput struct {
 	AddLabelIds    *[]string      `json:"addLabelIds,omitempty"`
 	Changes        *[]FieldChange `json:"changes,omitempty"`
 	RemoveLabelIds *[]string      `json:"removeLabelIds,omitempty"`
+}
+
+// EditLinkInput Both kinds read from issueId, one of the two linked issues.
+type EditLinkInput struct {
+	Expected string `json:"expected"`
+	IssueId  string `json:"issueId"`
+	Kind     string `json:"kind"`
 }
 
 // EditWorklogInput defines model for EditWorklogInput.
@@ -2076,6 +2088,12 @@ type UnlinkIssueParams struct {
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
 
+// EditLinkParams defines parameters for EditLink.
+type EditLinkParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
 // DeleteIssueParams defines parameters for DeleteIssue.
 type DeleteIssueParams struct {
 	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
@@ -2317,6 +2335,12 @@ type CreateLabelParams struct {
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
 
+// DeleteLabelParams defines parameters for DeleteLabel.
+type DeleteLabelParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
 // CreateReleaseParams defines parameters for CreateRelease.
 type CreateReleaseParams struct {
 	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
@@ -2473,6 +2497,9 @@ type UpdateInboxJSONRequestBody = InboxAction
 // UnlinkIssueJSONRequestBody defines body for UnlinkIssue for application/json ContentType.
 type UnlinkIssueJSONRequestBody = EmptyAction
 
+// EditLinkJSONRequestBody defines body for EditLink for application/json ContentType.
+type EditLinkJSONRequestBody = EditLinkInput
+
 // DeleteIssueJSONRequestBody defines body for DeleteIssue for application/json ContentType.
 type DeleteIssueJSONRequestBody = EmptyAction
 
@@ -2577,6 +2604,9 @@ type BulkIssuesJSONRequestBody = BulkInput
 
 // CreateLabelJSONRequestBody defines body for CreateLabel for application/json ContentType.
 type CreateLabelJSONRequestBody = CreateLabelInput
+
+// DeleteLabelJSONRequestBody defines body for DeleteLabel for application/json ContentType.
+type DeleteLabelJSONRequestBody = EmptyAction
 
 // CreateReleaseJSONRequestBody defines body for CreateRelease for application/json ContentType.
 type CreateReleaseJSONRequestBody = CreateReleaseInput

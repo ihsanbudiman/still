@@ -4,8 +4,10 @@ import {
   boardURL,
   button,
   card,
+  choose,
   chooseBoardAction,
   combo,
+  expectValue,
   item,
   namedBoard,
   rows,
@@ -45,9 +47,9 @@ test('keyboard and drag each change a grouped row, rank and status in a single w
   await page.keyboard.press('m');
   const dialog = page.getByRole('dialog', { name: 'Move ' + one.key });
   await expect(dialog).toBeVisible();
-  await combo(dialog, 'Epic row').selectOption(second.id);
-  await combo(dialog, 'Move to').selectOption(two.columnId);
-  await combo(dialog, 'Position').selectOption(two.id);
+  await choose(combo(dialog, 'Epic row'), second.id);
+  await choose(combo(dialog, 'Move to'), two.columnId);
+  await choose(combo(dialog, 'Position'), two.id);
   await button(dialog, 'Move issue').click();
   await expect.poll(async () => (await p.get(one.number)).parent?.id).toBe(second.id);
   const cell = page.locator(
@@ -109,9 +111,9 @@ test('context actions support keyboard and pointer field edits, ordering, duplic
   await expect(target).toBeFocused();
   await target.click({ button: 'right' });
   await item(page, 'Priority').click();
-  await combo(dialog, 'Priority').selectOption('highest');
-  await submitDialog(page, 'Save');
-  expect((await p.get(second.number)).priority).toBe('highest');
+  await choose(combo(dialog, 'Priority'), 'highest');
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(async () => (await p.get(second.number)).priority).toBe('highest');
   await actions(page, second.key, 'Assign to me');
   await expect.poll(async () => (await p.get(second.number)).assignee?.id).toBe(p.me.user.id);
   await actions(page, second.key, 'Add flag');
@@ -133,7 +135,7 @@ test('context actions support keyboard and pointer field edits, ordering, duplic
   await expect(button(page, 'Undo')).toHaveCount(0);
 });
 
-test('a delayed move stays scoped to its original board while switching and preserves a reopened draft', async ({
+test('a delayed move stays scoped to its original board while switching and keeps a title edited meanwhile', async ({
   page
 }) => {
   const p = await newProject(page.request);
@@ -152,7 +154,7 @@ test('a delayed move stays scoped to its original board while switching and pres
   await card(page, bug.key).focus();
   await page.keyboard.press('m');
   const dialog = page.getByRole('dialog');
-  await combo(dialog, 'Move to').selectOption(p.options.columns[3].id);
+  await choose(combo(dialog, 'Move to'), p.options.columns[3].id);
   const moved = page.waitForResponse((r) => r.url().endsWith('/move'));
   await button(dialog, 'Move issue').click();
   await intercepted.promise;
@@ -167,7 +169,9 @@ test('a delayed move stays scoped to its original board while switching and pres
     gate.resolve();
   }
   expect((await moved).ok()).toBe(true);
-  await expect(dialog.getByLabel('Issue title')).toHaveValue('Keep draft across refresh');
+  await expect
+    .poll(async () => (await p.get(story.number)).title)
+    .toBe('Keep draft across refresh');
   await button(dialog, 'Close').click();
   await expect(card(page, bug.key)).toHaveCount(0);
   await chooseBoardAction(page, 'Planning', 'Triage');
@@ -176,7 +180,7 @@ test('a delayed move stays scoped to its original board while switching and pres
   ).toHaveAttribute('data-issue-key', bug.key);
   await chooseBoardAction(page, 'Triage', 'Planning');
   await card(page, story.key).click();
-  await expect(dialog.getByLabel('Issue title')).toHaveValue('Keep draft across refresh');
+  await expect(button(dialog, 'Edit title: Keep draft across refresh')).toBeVisible();
 });
 
 test('a viewer can inspect and switch boards but cannot configure, delete or move', async ({
@@ -232,7 +236,7 @@ test('a viewer can inspect and switch boards but cannot configure, delete or mov
   }
 });
 
-test('a title save remains locked when the same issue is reopened on another board', async ({
+test('a title save still finishes after its panel closes and the issue is reopened on another board', async ({
   page
 }) => {
   const p = await newProject(page.request);
@@ -243,7 +247,6 @@ test('a title save remains locked when the same issue is reopened on another boa
   const input = panel.getByLabel('Issue title', { exact: true });
   await card(page, issue.key).click();
   await panel.getByRole('button', { name: /^Edit title: / }).click();
-  await input.fill('Review schedule');
   const committed = Promise.withResolvers<number>();
   const gate = Promise.withResolvers<void>();
   const path = '/api/v1/issues/' + issue.id;
@@ -261,23 +264,19 @@ test('a title save remains locked when the same issue is reopened on another boa
     (r) => r.request().method() === 'PATCH' && r.url().endsWith(path)
   );
   try {
-    await button(panel, 'Save title').click();
+    await input.fill('Review schedule');
     expect(await committed.promise).toBe(200);
     await button(panel, 'Close').click();
     await chooseBoardAction(page, 'Board', 'Shared view');
     await expect(switcher(page, 'Shared view')).toBeVisible();
     await card(page, issue.key).click();
-    await expect(input).toHaveValue('Review schedule');
-    await expect(input).toBeDisabled();
-    await expect(button(panel, 'Save title')).toBeDisabled();
-    await expect(button(panel, 'Cancel')).toBeDisabled();
+    await expect(panel.getByRole('button', { name: /^Edit title: / })).toBeVisible();
   } finally {
     gate.resolve();
   }
   expect((await response).ok()).toBe(true);
   await button(panel, 'Edit title: Review schedule').click();
   await input.fill('Send schedule');
-  await button(panel, 'Save title').click();
   await expect(button(panel, 'Edit title: Send schedule')).toBeVisible();
   await button(panel, 'Close').click();
   await chooseBoardAction(page, 'Shared view', 'Board');
@@ -303,7 +302,7 @@ test('moving to an empty epic rolls back on an intervening config change and suc
     await expect(search).toBeFocused();
     await search.fill(empty.key);
     await dialog.getByRole('button', { name: /Finish documentation/ }).click();
-    await expect(combo(dialog, 'Epic row')).toHaveValue(empty.id);
+    await expectValue(combo(dialog, 'Epic row'), empty.id);
     await expect(dialog).toContainText('will leave this board');
   }
   await selectEmptyEpic();

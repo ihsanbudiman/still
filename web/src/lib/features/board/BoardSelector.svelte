@@ -36,7 +36,7 @@
     const choices: MenuAction[] = options.boards.map((item) => ({
       name: item.id === board.id ? board.name : item.name,
       icon: item.kind === 'flow' ? SquareKanban : RefreshCw,
-      selected: item.id === board.id,
+      current: item.id === board.id,
       run: () => selectBoard(item.id)
     }));
     if (canManage) {

@@ -3,6 +3,7 @@
   import { createQuery } from '@tanstack/svelte-query';
   import { FileText, Plus, X } from '@lucide/svelte';
   import {
+    editLink,
     getDocs,
     getLinks,
     linkDoc,
@@ -14,10 +15,12 @@
     type IssueOptions
   } from '$lib/api/client';
   import { Button } from '$lib/components/ui/button';
+  import { Badge, Select } from '$lib/design-system';
   import { failure, retryable } from '$lib/state/requests';
   import { useSession } from '$lib/state/session';
   import IssueType from '../board/IssueType.svelte';
   import { useWrite } from '../issues/write';
+  import { relationships } from './relationships';
   import ReadError from './ReadError.svelte';
   import Pager from './Pager.svelte';
 
@@ -33,15 +36,7 @@
     openIssue: (key: string) => void;
   } = $props();
 
-  const kinds: Record<string, string> = {
-    relates: 'Relates to',
-    blocks: 'Blocks',
-    blocked_by: 'Is blocked by',
-    duplicates: 'Duplicates',
-    duplicated_by: 'Is duplicated by',
-    causes: 'Causes',
-    caused_by: 'Is caused by'
-  };
+  const kinds = Object.entries(relationships).map(([value, label]) => ({ value, label }));
   type Form = {
     type: 'issue' | 'doc';
     kind: string;
@@ -148,6 +143,23 @@
     if (result) status = 'Link added.';
     if (result || draft.conflict) await refresh();
   }
+  // Show the new relationship right away. It goes back if the save fails.
+  let changing = $state.raw<{ id: string; kind: string }>();
+  async function relate(link: IssueLink, kind: string) {
+    if (!writable || draft.pending || form || kind === link.kind) return;
+    status = '';
+    changing = { id: link.id, kind };
+    const input = { issueId, expected: link.kind, kind };
+    try {
+      const result = await save({ linkId: link.id, ...input }, (key) =>
+        editLink(link.id, input, key)
+      );
+      if (result) status = 'Relationship changed.';
+      if (result || draft.conflict) await refresh();
+    } finally {
+      changing = undefined;
+    }
+  }
   async function unlink(type: Form['type'], id: string) {
     if (!writable || draft.pending || form) return;
     status = '';
@@ -183,21 +195,19 @@
   {#if writable && form?.type === kind}
     <div class="border rounded-lg p-2 mb-2 space-y-2">
       {#if form.type === 'issue'}
-        <label class="block">
+        <label class="field">
           Relationship
-          <select
-            class="w-full rounded-md border p-2 bg-card"
+          <Select
+            label="Relationship"
             disabled={draft.pending}
-            value={form.kind}
-            onchange={(e) => update({ kind: e.currentTarget.value })}
-          >
-            {#each Object.entries(kinds) as [key, label]}<option value={key}>{label}</option>{/each}
-          </select>
+            options={kinds}
+            bind:value={() => (form?.type === 'issue' ? form.kind : ''), (kind) => update({ kind })}
+          />
         </label>
       {/if}
       <input
         bind:this={search}
-        class="w-full rounded-md px-2 py-1.5 border"
+        class="control"
         maxlength="200"
         aria-label={form.type === 'issue' ? 'Search issues' : 'Search pages'}
         placeholder={form.type === 'issue' ? 'Search by issue key or title' : 'Search pages'}
@@ -259,21 +269,43 @@
       Nothing linked. Show what blocks this, or what it relates to.
     </p>
   {:else if data.issues.length}
-    <div class="rounded-lg shadow-raised divide-y">
+    <div class="ds-box">
       {#each data.issues as link (link.id)}
-        <div class="flex items-center gap-1 px-1">
+        {const column = $derived(options.columns.find((x) => x.id === link.issue.columnId))}
+        <div class="ds-list-row">
+          {#if writable}
+            <Select
+              variant="ghost"
+              class="-ms-2 shrink-0 px-2 font-normal text-muted-foreground"
+              label={'Relationship to ' + link.issue.key}
+              title="Change relationship"
+              disabled={draft.pending || !!form}
+              options={kinds}
+              bind:value={
+                () => (changing?.id === link.id ? changing.kind : link.kind),
+                (kind) => void relate(link, kind)
+              }
+            />
+          {/if}
           <button
             type="button"
-            class="flex flex-wrap items-center gap-x-2 min-w-0 grow rounded-md p-2 hover:bg-hover"
+            class="flex flex-wrap items-center gap-x-2 min-w-0 grow min-h-[30px] rounded-[7px] px-2 py-1 hover:bg-hover-strong {writable
+              ? ''
+              : '-ms-2'}"
             title={link.issue.title}
             onclick={() => openIssue(link.issue.key)}
           >
-            <span class="text-muted-foreground">{kinds[link.kind] ?? link.kind}</span>
+            {#if !writable}
+              <span class="text-muted-foreground">{relationships[link.kind] ?? link.kind}</span>
+            {/if}
             <span class="inline-flex items-center gap-1">
               <IssueType type={link.issue.type} />{link.issue.key}
             </span>
             <span class="text-start truncate">{link.issue.title}</span>
           </button>
+          {#if column}
+            <Badge variant="tinted" tone={column.color}>{column.name}</Badge>
+          {/if}
           {#if writable}
             <Button
               size="icon-sm"
@@ -296,11 +328,11 @@
   {#if !data.docCount}
     <p class="text-muted-foreground">No docs linked to this issue.</p>
   {:else if data.docs.length}
-    <div class="rounded-lg shadow-raised divide-y">
+    <div class="ds-box">
       {#each data.docs as doc (doc.id)}
-        <div class="flex items-center gap-1 px-1">
+        <div class="ds-list-row">
           <a
-            class="flex items-center gap-2 min-w-0 grow p-2 hover:bg-hover rounded-md"
+            class="flex items-center gap-2 min-w-0 grow min-h-[30px] rounded-[7px] px-2 -ms-2 py-1 hover:bg-hover-strong"
             href={'/docs/' + doc.id}
             title={doc.title}
           >

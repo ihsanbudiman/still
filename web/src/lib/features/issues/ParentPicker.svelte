@@ -73,7 +73,7 @@
       <button
         type="button"
         data-choice
-        class="w-full flex items-center gap-2 rounded-md py-2 px-1 hover:bg-hover"
+        class="ds-option"
         onmousedown={(e) => e.preventDefault()}
         onclick={() => select(item)}
       >
@@ -94,6 +94,7 @@
     {#if types.length}
       <input
         type="search"
+        class="ds-popover-search"
         aria-label="Search parent issues"
         placeholder="Find an issue"
         maxlength="200"
@@ -107,7 +108,7 @@
       />
     {/if}
     {#if parent}
-      <button type="button" data-choice onclick={() => select(null)}>
+      <button type="button" data-choice class="ds-option" onclick={() => select(null)}>
         <X />Remove parent
       </button>
     {/if}
@@ -137,7 +138,7 @@
     {#if types.length}
       <input
         type="search"
-        class="w-full rounded-md py-1 px-1 hover:bg-hover focus:bg-card"
+        class="control"
         aria-label="Search parent issues"
         placeholder={type === 'subtask' ? 'Search stories, tasks or bugs' : 'Search epics'}
         maxlength="200"
@@ -158,7 +159,7 @@
         }}
       />
       {#if open}
-        <div class="rounded-lg p-1 shadow-raised bg-card max-h-44 overflow-y-auto">
+        <div class="ds-popover max-h-44">
           {@render choices()}
         </div>
       {/if}

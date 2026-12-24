@@ -12,7 +12,7 @@
   once. You won’t see this list again.
 </p>
 <ul
-  class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-x-3 gap-y-2 rounded-lg bg-muted p-3 text-center"
+  class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-x-3 gap-y-2 rounded-[9px] bg-muted p-3 text-center"
 >
   {#each codes as code}
     <li><code class="break-all font-mono text-xs">{code}</code></li>

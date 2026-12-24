@@ -1,102 +1,73 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { views, viewPath, type View } from '$lib/state/navigation';
-  let { view, projectKey }: { view: View; projectKey: string } = $props();
+  import { SegmentedControl } from '$lib/design-system';
 
-  function move(event: KeyboardEvent, index: number) {
-    const offset = { ArrowLeft: -1, ArrowRight: 1, Home: -index, End: views.length - 1 - index }[
-      event.key
-    ];
-    if (offset === undefined) return;
-    event.preventDefault();
-    const next = (index + views.length + offset) % views.length;
-    (event.currentTarget as HTMLElement).parentElement?.querySelectorAll('a')[next].focus();
-  }
+  let { view, projectKey }: { view: View; projectKey: string } = $props();
+  const items = $derived(
+    views.map((tab) => ({
+      id: tab.id,
+      label: tab.name,
+      icon: tab.icon,
+      href: viewPath(projectKey, tab.id)
+    }))
+  );
 </script>
 
-<div role="tablist" aria-label="Project views">
-  {#each views as tab, index (tab.id)}
-    <a
-      role="tab"
-      href={viewPath(projectKey, tab.id)}
-      aria-label={tab.name}
-      title={tab.name}
-      aria-selected={tab.id === view}
-      aria-controls="project-view"
-      id={'tab-' + tab.id}
-      tabindex={tab.id === view ? 0 : -1}
-      onkeydown={(event) => {
-        if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
-        if (event.key === ' ' || event.key === 'Enter') {
-          event.preventDefault();
-          void goto(viewPath(projectKey, tab.id), { keepFocus: true }).then(() => {
-            document.getElementById('tab-' + tab.id)?.focus({ preventScroll: true });
-          });
-        } else move(event, index);
-      }}
-      data-sveltekit-keepfocus
-    >
-      <tab.icon class="size-3.5" />{tab.name}
-    </a>
-  {/each}
+<div class="views">
+  <SegmentedControl
+    kind="tabs"
+    label="Project views"
+    idPrefix="tab-"
+    controls="project-view"
+    {items}
+    value={view}
+    navigate={(tab) => {
+      void goto(viewPath(projectKey, tab.id), { keepFocus: true }).then(() => {
+        document.getElementById('tab-' + tab.id)?.focus({ preventScroll: true });
+      });
+    }}
+  />
 </div>
 
 <style>
-  div {
-    display: inline-flex;
-    flex: none;
-    gap: 2px;
-    padding: 2px;
-    border-radius: 8px;
-    background: var(--muted);
+  .views {
+    display: contents;
   }
-  a {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    height: 26px;
-    padding: 0 10px;
-    border-radius: 6px;
-    font-weight: 500;
-    color: var(--muted-foreground);
+  .views :global(a) {
     white-space: nowrap;
   }
-  a:hover {
-    color: var(--foreground);
-  }
-  a[aria-selected='true'] {
-    color: var(--foreground);
-    background: light-dark(white, oklch(0.33 0.008 80));
-  }
   @container (min-width:761px) and (max-width:880px) {
-    a {
+    .views :global(a) {
       font-size: 12px;
       padding: 0 5px;
       gap: 4px;
     }
   }
   @container ((min-width:561px) and (max-width:760px)) or (max-width:389px) {
-    a[aria-selected='false'] {
+    .views :global(a[aria-selected='false']) {
       font-size: 0;
       gap: 0;
       padding: 0 9px;
     }
   }
   @container (max-width:560px) {
-    div {
+    .views :global(.ds-segmented) {
       width: 100%;
     }
-    a {
+    .views :global(a) {
       flex: 1 0 auto;
+      justify-content: center;
+      gap: 4px;
+      padding: 0 6px;
     }
   }
   @container (min-width:390px) and (max-width:499px) {
-    a {
+    .views :global(a) {
       font-size: 12px;
       padding: 0 5px;
     }
-    a :global(svg) {
+    .views :global(a svg) {
       display: none;
     }
   }

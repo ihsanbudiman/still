@@ -32,6 +32,7 @@ func (h handler) registerCollaboration(mux *http.ServeMux) {
 	register("PUT /api/v1/issues/{id}/estimate", h.setEstimate)
 	register("GET /api/v1/issues/{id}/links", h.links)
 	register("POST /api/v1/issues/{id}/links", h.linkIssue)
+	register("PATCH /api/v1/issue-links/{id}", h.editLink)
 	register("DELETE /api/v1/issue-links/{id}", h.unlinkIssue)
 	register("PUT /api/v1/issues/{id}/docs", h.linkDoc)
 }

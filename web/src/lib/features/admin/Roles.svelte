@@ -79,12 +79,13 @@
     margin: auto;
     width: 15px;
     height: 15px;
-    border-radius: 4px;
-    box-shadow: inset 0 0 0 1px var(--input);
+    border-radius: 4.5px;
+    box-shadow: inset 0 0 0 1.3px var(--input);
+    background: var(--card);
   }
   .allowed {
     background: var(--accent-foreground);
-    color: var(--card);
+    color: light-dark(#fff, #111);
     box-shadow: none;
   }
   @media (forced-colors: active) {

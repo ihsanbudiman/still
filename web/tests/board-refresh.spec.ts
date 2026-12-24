@@ -5,8 +5,10 @@ import {
   boardURL,
   button,
   card,
+  choose,
   chooseBoardAction,
   combo,
+  expectValue,
   item,
   namedBoard,
   submitDialog,
@@ -35,9 +37,15 @@ for (const editing of [false, true]) {
       const dialog = page.getByRole('dialog');
       const priority = combo(dialog, 'Priority');
       const focused = card(page, second.key);
+      const save = Promise.withResolvers<void>();
       if (editing) {
+        // Hold the automatic save so the editor is still open during the refresh.
+        await page.route('**/issues/' + second.id, async (r) => {
+          if (r.request().method() === 'PATCH') await save.promise;
+          await r.continue();
+        });
         await action(page, second.key, 'Priority');
-        await priority.selectOption('highest');
+        await choose(priority, 'highest');
       } else {
         await card(page, first.key).focus();
         await page.keyboard.press('j');
@@ -72,16 +80,17 @@ for (const editing of [false, true]) {
         await expect(page.locator('aside').getByText('My work', { exact: false })).toContainText(
           '1'
         );
-        if (editing) await expect(priority).toHaveValue('highest');
+        if (editing) await expectValue(priority, 'highest');
         else await expect(focused).toBeFocused();
       } finally {
         hold.resolve();
       }
       await expect(page.locator('[aria-label="Switch board: Triage tasks"]')).toBeVisible();
       if (editing) {
-        await expect(priority).toHaveValue('highest');
-        await submitDialog(page, 'Save');
-        expect((await p.get(second.number)).priority).toBe('highest');
+        await expectValue(priority, 'highest');
+        save.resolve();
+        await expect(dialog).toHaveCount(0);
+        await expect.poll(async () => (await p.get(second.number)).priority).toBe('highest');
       } else await expect(focused).toBeFocused();
     }
   );
@@ -95,20 +104,20 @@ test('confirmed board settings survive a failure of both follow-up reads', async
   await page.goto(boardURL(p, view.id));
   await expect(card(page, out.key)).toBeVisible();
   const dialog = await chooseBoardAction(page, view.name, 'Board settings');
-  await combo(dialog, 'Scope').selectOption('type');
-  await combo(dialog, 'Issue type').selectOption('bug');
   await page.route('**/boards/' + view.id + '/cards', busy);
   await page.route('**/issue-options', busy);
   const saved = page.waitForResponse(
     (r) => r.request().method() === 'PUT' && r.url().endsWith('/boards/' + view.id)
   );
-  await submitDialog(page, 'Save');
+  await choose(combo(dialog, 'Scope'), 'type');
+  await expectValue(combo(dialog, 'Issue type'), 'bug');
+  await submitDialog(page, 'Done');
   expect((await saved).status()).toBe(200);
   await expect(page.getByRole('alert')).toContainText('refresh');
   await expect(card(page, out.key)).toHaveCount(0);
   await expect(card(page, inside.key)).toBeVisible();
   await button(page, 'Add issue to To do').click();
-  await expect(button(dialog, 'Type: Bug')).toBeVisible();
+  await expectValue(combo(dialog, 'Type'), 'bug');
 });
 
 test('Assign to me removes an unassigned card and updates My work when cards cannot refresh', async ({
@@ -145,7 +154,6 @@ for (const name of ['Priority', 'Duplicate']) {
       await action(page, issue.key, name);
       const dialog = page.getByRole('dialog');
       const duplicate = name === 'Duplicate';
-      if (!duplicate) await combo(dialog, 'Priority').selectOption('highest');
       const path = '/issues/' + issue.id + (duplicate ? '/duplicate' : '');
       let submissions = 0;
       const pause = Promise.withResolvers<void>();
@@ -161,13 +169,15 @@ for (const name of ['Priority', 'Duplicate']) {
         (r) => r.url().endsWith(path) && r.request().method() !== 'GET'
       );
       try {
-        await button(dialog, duplicate ? 'Duplicate issue' : 'Save').click();
+        if (duplicate) await button(dialog, 'Duplicate issue').click();
+        else await choose(combo(dialog, 'Priority'), 'highest');
         await started.promise;
         await page.goBack();
         await expect(switcher(page, 'Board')).toBeVisible();
         await action(page, issue.key, name);
-        await expect(button(dialog, 'Saving…')).toBeDisabled();
-        if (!duplicate) await expect(combo(dialog, 'Priority')).toHaveValue('highest');
+        if (duplicate) await expect(button(dialog, 'Saving…')).toBeDisabled();
+        else await expect(dialog.getByRole('status').filter({ hasText: 'Saving…' })).toBeVisible();
+        if (!duplicate) await expectValue(combo(dialog, 'Priority'), 'highest');
       } finally {
         pause.resolve();
       }
@@ -196,12 +206,15 @@ for (const name of ['Epic', 'Move']) {
       await action(page, issue.key, name);
       const dialog = page.getByRole('dialog');
       const moving = name === 'Move';
-      const submit = button(dialog, moving ? 'Move issue' : 'Save');
+      const submit = button(dialog, 'Move issue');
+      // An epic pick saves by itself. Refuse the first save so its draft stays open.
+      const path = '**/issues/' + issue.id;
+      if (!moving) await page.route(path, busy);
       async function select(key: string, title: string) {
         if (moving) await button(dialog, 'Find another epic').click();
         await dialog.getByLabel('Search parent issues').fill(key);
         await dialog.getByRole('button', { name: new RegExp(title) }).click();
-        await expect(submit).toBeEnabled();
+        if (moving) await expect(submit).toBeEnabled();
       }
       await select(epic.key, epic.title);
       await write(page.request, 'DELETE', '/issues/' + epic.id, {});
@@ -210,9 +223,10 @@ for (const name of ['Epic', 'Move']) {
       expect((await loaded).status()).toBe(200);
       await expect(dialog).toContainText(/epic is unavailable/i);
       await expect(dialog).not.toContainText(epic.title);
-      await expect(submit).toBeDisabled();
+      if (moving) await expect(submit).toBeDisabled();
+      else await page.unroute(path, busy);
       await select(other.key, other.title);
-      await submit.click();
+      if (moving) await submit.click();
       await expect.poll(async () => (await p.get(issue.number)).parent?.id).toBe(other.id);
     }
   );

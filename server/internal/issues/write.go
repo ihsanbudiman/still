@@ -201,8 +201,8 @@ func insert(ctx context.Context, tx *change.Tx, i store.Issue, labels []string, 
 			return nil, err
 		}
 	}
-	if len(content.Images) > 0 {
-		if err := collab.BindImages(ctx, tx, content.Images, collab.Binding{IssueID: saved.ID}); err != nil {
+	if attachments := content.Attachments(); len(attachments) > 0 {
+		if err := collab.BindImages(ctx, tx, attachments, collab.Binding{IssueID: saved.ID}); err != nil {
 			return nil, err
 		}
 	}
@@ -251,7 +251,7 @@ func (h handler) body(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return nil, err
 			}
-			if err := collab.BindImages(ctx, tx, content.Images, collab.Binding{IssueID: id}); err != nil {
+			if err := collab.BindImages(ctx, tx, content.Attachments(), collab.Binding{IssueID: id}); err != nil {
 				return nil, err
 			}
 			if err := tx.Record(ctx, "api", "body", change.Transition{Before: &before, After: after, Mentions: collab.NewMentions(previous, content.Mentions)}); err != nil {

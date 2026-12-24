@@ -59,7 +59,7 @@
       write.draft.value ? 'max-w-[min(780px,100%_-_24px)]' : 'max-w-[min(640px,100%_-_24px)]'
     ]}
   >
-    <Dialog.Header class="gap-1 pt-5 pl-[22px] pr-12">
+    <Dialog.Header class="gap-1 pl-[22px] pr-12 pt-5 pb-3.5">
       <Dialog.Title class="font-semibold leading-6">
         {parent ? 'Add child page' : 'New page'}
       </Dialog.Title>
@@ -75,7 +75,7 @@
         {/if}
       </Dialog.Description>
     </Dialog.Header>
-    <div class="min-h-0 overflow-y-auto px-[22px] py-5">
+    <div class="min-h-0 overflow-y-auto px-[22px] pt-1 pb-5">
       {#if write.draft.value}
         <PageEditor
           {write}
@@ -90,7 +90,7 @@
           {#each templates as template}
             {const Icon = $derived(icons[template.name] ?? File)}
             <button
-              class="flex items-center gap-[13px] rounded-[10px] px-3.5 py-[13px] bg-muted hover:bg-hover-strong"
+              class="ds-radio-card"
               onclick={() => {
                 write.draft.value = {
                   title: template.name === 'Blank page' ? '' : template.name,
@@ -99,8 +99,8 @@
                 };
               }}
             >
-              <span class="grid size-9 shrink-0 place-items-center rounded-[9px] bg-card">
-                <Icon class="size-[17px]" />
+              <span class="ds-icon-tile">
+                <Icon />
               </span>
               <span>
                 <strong class="block font-medium">{template.name}</strong><span

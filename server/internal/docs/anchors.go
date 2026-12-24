@@ -12,6 +12,9 @@ import (
 	"still/internal/collab"
 )
 
+// Characters saved on each side of a selection to find it again after edits.
+const anchorContext = 64
+
 // CreateAnchor runs after the collaboration handler inserts the root, in the
 // same project-locked transaction. The comment is the only new editable data.
 func CreateAnchor(ctx context.Context, tx *change.Tx, docID, commentID string, in api.InlineCommentInput) error {
@@ -38,8 +41,8 @@ func CreateAnchor(ctx context.Context, tx *change.Tx, docID, commentID string, i
 	if in.Start < 0 || in.End <= in.Start || in.End > len(chars) || in.End-in.Start > 2048 || string(chars[in.Start:in.End]) != in.Quote {
 		return change.Invalid("Select 1–2048 characters from the saved page.")
 	}
-	prefix := string(chars[max(0, in.Start-64):in.Start])
-	suffix := string(chars[in.End:min(len(chars), in.End+64)])
+	prefix := string(chars[max(0, in.Start-anchorContext):in.Start])
+	suffix := string(chars[in.End:min(len(chars), in.End+anchorContext)])
 	if !strings.HasSuffix(prefix, in.Prefix) || !strings.HasPrefix(suffix, in.Suffix) {
 		return change.Invalid("The selection context does not match the saved page.")
 	}
@@ -104,28 +107,118 @@ func LoadAnchors(ctx context.Context, tx *change.Tx, docID string, items []api.I
 }
 
 // On the source version, offsets disambiguate even identical selections.
-// Later, only a unique quote or a unique full context can identify a match.
-// Index and LastIndex also detect overlapping occurrences (e.g. "aa" in "aaa").
+// Later, the quote and the text saved around it must point to one place.
 func place(a *api.CommentAnchor, version int64, text string) {
 	a.PlacementVersion = version
-	start := a.Start
+	start, end := a.Start, a.End
 	if version != a.SourceVersion {
-		pos := strings.Index(text, a.Quote)
-		if pos < 0 {
+		from, to, ok := locate(a.Prefix, a.Quote, a.Suffix, text)
+		if !ok {
 			return
 		}
-		if pos != strings.LastIndex(text, a.Quote) {
-			context := a.Prefix + a.Quote + a.Suffix
-			pos = strings.Index(text, context)
-			if pos < 0 || pos != strings.LastIndex(text, context) {
-				return
-			}
-			pos += len(a.Prefix)
-		}
-		start = utf8.RuneCountInString(text[:pos])
+		start = utf8.RuneCountInString(text[:from])
+		end = start + utf8.RuneCountInString(text[from:to])
 	}
-	end := start + (a.End - a.Start)
 	a.CurrentStart, a.CurrentEnd = &start, &end
+}
+
+// The repeat of a quote whose surroundings fit best must beat every other
+// repeat by this many characters. A near tie is left unplaced.
+const clearMatch = 3
+
+// locate returns the byte range of a selection in a later version. An edit
+// inside the selection comes first: the same words may now occur only
+// somewhere else on the page.
+func locate(prefix, quote, suffix, text string) (int, int, bool) {
+	if from, to, ok := edited(prefix, quote, suffix, text); ok {
+		return from, to, true
+	}
+	best, second, at := -1, -1, -1
+	for from := 0; ; {
+		// Step by one character to include overlapping repeats ("aa" in "aaa").
+		i := strings.Index(text[from:], quote)
+		if i < 0 {
+			break
+		}
+		pos := from + i
+		fit := commonEnd(text[:pos], prefix) + commonStart(text[pos+len(quote):], suffix)
+		if fit > best {
+			best, second, at = fit, best, pos
+		} else {
+			second = max(second, fit)
+		}
+		_, size := utf8.DecodeRuneInString(text[pos:])
+		from = pos + size
+	}
+	if at < 0 || second >= 0 && best-second < clearMatch {
+		return 0, 0, false
+	}
+	return at, at + len(quote), true
+}
+
+// edited finds the text between unchanged surroundings, if at least half of
+// the selection survives there. Context shorter than its limit reached the
+// start or end of the page and has to do so again.
+func edited(prefix, quote, suffix, text string) (int, int, bool) {
+	if prefix == "" && suffix == "" {
+		return 0, 0, false
+	}
+	from := 0
+	if utf8.RuneCountInString(prefix) < anchorContext {
+		if !strings.HasPrefix(text, prefix) {
+			return 0, 0, false
+		}
+	} else if from = strings.Index(text, prefix); from < 0 || from != strings.LastIndex(text, prefix) {
+		return 0, 0, false
+	}
+	from += len(prefix)
+	to := len(text) - len(suffix)
+	if utf8.RuneCountInString(suffix) < anchorContext {
+		if to < from || !strings.HasSuffix(text, suffix) {
+			return 0, 0, false
+		}
+	} else {
+		i := strings.Index(text[from:], suffix)
+		if i < 0 || i != strings.LastIndex(text[from:], suffix) {
+			return 0, 0, false
+		}
+		to = from + i
+	}
+	found := text[from:to]
+	length := utf8.RuneCountInString(quote)
+	if found == "" || utf8.RuneCountInString(found) > length+2048 {
+		return 0, 0, false
+	}
+	kept := commonStart(found, quote) + commonEnd(found, quote)
+	return from, to, 2*kept >= length
+}
+
+func commonStart(a, b string) int {
+	count := 0
+	for a != "" && b != "" {
+		x, size := utf8.DecodeRuneInString(a)
+		y, other := utf8.DecodeRuneInString(b)
+		if x != y {
+			break
+		}
+		a, b = a[size:], b[other:]
+		count++
+	}
+	return count
+}
+
+func commonEnd(a, b string) int {
+	count := 0
+	for a != "" && b != "" {
+		x, size := utf8.DecodeLastRuneInString(a)
+		y, other := utf8.DecodeLastRuneInString(b)
+		if x != y {
+			break
+		}
+		a, b = a[:len(a)-size], b[:len(b)-other]
+		count++
+	}
+	return count
 }
 
 // Recheck live ownership and the actor's current permissions both under the

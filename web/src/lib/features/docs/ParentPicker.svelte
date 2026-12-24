@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import type { IssueOptions } from '$lib/api/client';
   import { failure } from '$lib/state/requests';
-  import { Button } from '$lib/components/ui/button';
+  import { Button, Select } from '$lib/design-system';
   import { useDirectory } from './queries';
   import { possibleParents } from './pages';
 
@@ -27,17 +27,17 @@
 
 <label class="field">
   Parent page
-  <select
+  <Select
+    label="Parent page"
     {disabled}
-    value={value ?? ''}
-    onchange={(event) => choose(event.currentTarget.value || null)}
-  >
-    <option value="">Top level</option>
-    {#if value && !candidates.some((item) => item.id === value)}<option disabled {value}>
-        Parent outside loaded pages
-      </option>{/if}
-    {#each candidates as item (item.id)}<option value={item.id}>{item.title}</option>{/each}
-  </select>
+    options={[
+      { value: '', label: 'Top level' },
+      ...candidates.map((x) => ({ value: x.id, label: x.title }))
+    ]}
+    searchPlaceholder="Find a page"
+    unavailableLabel="Parent outside loaded pages"
+    bind:value={() => value ?? '', (parent) => choose(parent || null)}
+  />
 </label>
 {#if directory.isError}
   <p role="alert">

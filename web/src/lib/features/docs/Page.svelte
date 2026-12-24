@@ -1,14 +1,24 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { tick, untrack, type Snippet } from 'svelte';
-  import { ArrowUp, ChevronDown, CircleCheck, Circle, MessageSquare, Pencil } from '@lucide/svelte';
+  import {
+    ArrowUp,
+    ChevronDown,
+    CircleCheck,
+    Circle,
+    MessageSquare,
+    Pencil,
+    X
+  } from '@lucide/svelte';
   import { relativeTime } from '$lib/relative-time';
   import type { DocDetail, IssueComment, IssueOptions } from '$lib/api/client';
   import Avatar from '$lib/components/Avatar.svelte';
   import { Button } from '$lib/components/ui/button';
+  import { ProgressRing } from '$lib/design-system';
   import { useSession } from '$lib/state/session';
   import Attachments from '../files/Attachments.svelte';
   import Discussion from '../collaboration/Discussion.svelte';
+  import type { IssueSeed } from '../board/configuration';
   import NewPage from './NewPage.svelte';
   import PageActions from './PageActions.svelte';
   import Versions from './Versions.svelte';
@@ -22,12 +32,14 @@
     detail,
     refresh,
     header,
+    createIssue,
     children
   }: {
     options: IssueOptions;
     detail: DocDetail;
     refresh: () => Promise<void>;
     header: Snippet<[string, Snippet?]>;
+    createIssue?: (seed: IssueSeed) => void;
     children: Snippet;
   } = $props();
   let expanded = $state(false);
@@ -46,6 +58,7 @@
   const editing = $derived(canWrite && !!write.draft.value);
   const outline = $derived(headings(detail.body));
   const done = $derived(detail.issues.filter((link) => link.done).length);
+  let editor = $state<ReturnType<typeof PageEditor>>();
   let reader = $state<HTMLDivElement>();
   let discussion = $state<HTMLElement>();
   let threads = $state.raw<IssueComment[]>([]);
@@ -92,7 +105,31 @@
 
 {#snippet actions()}
   <Versions {doc} body={detail.body} {source} {refresh} />
-  {#if canWrite && !editing}
+  {#if editing}
+    {const status = $derived(editor?.status())}
+    <Button
+      variant="ghost"
+      class="@max-[600px]:w-[30px] @max-[600px]:px-0"
+      aria-label="Discard draft"
+      title="Discard draft"
+      data-page-save
+      disabled={status?.busy ?? true}
+      onclick={() => editor?.discard()}
+    >
+      <X class="hidden @max-[600px]:block" /><span class="@max-[600px]:hidden">Discard</span>
+    </Button>
+    <Button
+      variant="outline"
+      aria-label={status?.label ?? 'Save page'}
+      title="Ctrl / ⌘ + S"
+      aria-keyshortcuts="Control+S Meta+S"
+      data-page-save
+      disabled={status?.disabled ?? true}
+      onclick={() => editor?.submit()}
+    >
+      {!status || status.label === 'Save page' ? 'Save' : status.label}
+    </Button>
+  {:else if canWrite}
     <Button
       variant="ghost"
       class="@max-[600px]:w-[30px] @max-[600px]:px-0"
@@ -108,7 +145,7 @@
 {/snippet}
 
 {@render header(doc.title, actions)}
-<div class="min-h-0 flex-1 overflow-auto scroll-py-12">
+<div class="relative min-h-0 flex-1 overflow-auto scroll-py-12">
   {@render children()}
   <div class="sheet">
     <header>
@@ -179,13 +216,9 @@
       <section>
         <h2 class="mb-1.5 text-xs font-medium">Linked issues</h2>
         {#if detail.issues.length}
-          <p class="mb-1 flex items-center gap-1.5 text-xs tabular-nums">
-            <span
-              aria-hidden="true"
-              class="progress size-3 rounded-full"
-              style:--done={done / detail.issues.length}
-            ></span>
-            {done} / {detail.issues.length} done
+          <p class="mb-1 flex items-center gap-2.5 text-xs tabular-nums">
+            <ProgressRing {done} total={detail.issues.length} />
+            <span class="text-muted-foreground">done</span>
           </p>
           {#each detail.issues as link (link.issue.id)}
             <a
@@ -224,10 +257,18 @@
     </aside>
     <div>
       {#if editing}
-        <PageEditor {write} {options} {detail} {refresh} />
+        <PageEditor bind:this={editor} {write} {options} {detail} {refresh} />
       {:else}
         <div bind:this={reader}>
-          <Reader {source} {detail} {threads} {activeHighlight} thread={showThread} {refresh} />
+          <Reader
+            {source}
+            {detail}
+            {threads}
+            {activeHighlight}
+            thread={showThread}
+            {refresh}
+            {createIssue}
+          />
         </div>
       {/if}
       <div class="mt-8"><Attachments {target} {options} {refresh} /></div>
@@ -266,11 +307,6 @@
   }
   .disclosure {
     display: none;
-  }
-  .progress {
-    background:
-      radial-gradient(circle, var(--background) 45%, transparent 50%),
-      conic-gradient(var(--accent-foreground) calc(var(--done) * 1turn), var(--input) 0);
   }
   aside {
     grid-column: 2;

@@ -14,7 +14,15 @@
   style:--tint={'var(--' + tint + ')'}
   style:width={size + 'px'}
   style:height={size + 'px'}
-  style:font-size={size === 20 ? '9px' : size === 26 ? '10px' : '11px'}
+  style:font-size={size <= 18
+    ? '8px'
+    : size <= 20
+      ? '9px'
+      : size <= 24
+        ? '9.5px'
+        : size <= 26
+          ? '10px'
+          : '11px'}
 >
   {#if !person}<UserRound class="size-[11px]" />
   {:else}{person.name
@@ -33,12 +41,13 @@
     border-radius: 50%;
     font-weight: 600;
     letter-spacing: 0.01em;
-    color: color-mix(in oklab, var(--tint) 25%, var(--foreground));
+    color: color-mix(in oklab, var(--tint) 55%, var(--foreground));
     background: color-mix(in oklab, var(--tint) 26%, var(--card));
+    box-shadow: none;
   }
   .avatar.empty {
     color: var(--muted-foreground);
     background: none;
-    box-shadow: inset 0 0 0 1px var(--input);
+    box-shadow: inset 0 0 0 1.2px var(--input);
   }
 </style>

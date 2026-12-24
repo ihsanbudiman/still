@@ -41,6 +41,40 @@ func (h handler) label(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (h handler) removeLabel(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	change.Write(w, r, h.pool, change.Mutation{
+		Input: &struct{}{}, Status: http.StatusOK, Permission: "issue.write",
+		Resolve: projects.ResolveByKey(r.PathValue("key")),
+		Apply: func(ctx context.Context, tx *change.Tx) (any, error) {
+			if !change.ValidID(id) {
+				return nil, change.NotFound
+			}
+			var present, usedByIssues, usedByBoards bool
+			err := tx.DB().QueryRow(ctx, `SELECT
+				EXISTS(SELECT FROM labels WHERE project_id=$1 AND id=$2),
+				EXISTS(SELECT FROM issue_labels WHERE project_id=$1 AND label_id=$2),
+				EXISTS(SELECT FROM boards WHERE project_id=$1 AND scope_label_id=$2)`, tx.ProjectID, id).Scan(&present, &usedByIssues, &usedByBoards)
+			if err != nil {
+				return nil, err
+			}
+			if !present {
+				return nil, change.NotFound
+			}
+			if usedByIssues {
+				return nil, change.Conflict("label_in_use", "This label is still used by issues. Remove it from them and save before deleting it.")
+			}
+			if usedByBoards {
+				return nil, change.Conflict("label_in_use", "This label is used by a board. Change the board before deleting it.")
+			}
+			if _, err := tx.DB().Exec(ctx, `DELETE FROM labels WHERE project_id=$1 AND id=$2`, tx.ProjectID, id); err != nil {
+				return nil, err
+			}
+			return api.DeletedLabel{Id: id}, nil
+		},
+	})
+}
+
 func (h handler) release(w http.ResponseWriter, r *http.Request) {
 	var input api.CreateReleaseInput
 	change.Write(w, r, h.pool, change.Mutation{

@@ -47,6 +47,7 @@ func RegisterWithCache(mux *http.ServeMux, pool *pgxpool.Pool, c cache.Store) {
 	mux.HandleFunc("POST /api/v1/delete-batches/{id}/restore", auth.Require(pool, h.restore))
 	mux.HandleFunc("POST /api/v1/projects/{key}/issues/bulk", auth.Require(pool, h.bulk))
 	mux.HandleFunc("POST /api/v1/projects/{key}/labels", auth.Require(pool, h.label))
+	mux.HandleFunc("DELETE /api/v1/projects/{key}/labels/{id}", auth.Require(pool, h.removeLabel))
 	mux.HandleFunc("POST /api/v1/projects/{key}/releases", auth.Require(pool, h.release))
 	mux.HandleFunc("GET /api/v1/issues/{id}/history", auth.Require(pool, h.history))
 	mux.HandleFunc("GET /api/v1/issues/{id}/comments", auth.Require(pool, h.comments))

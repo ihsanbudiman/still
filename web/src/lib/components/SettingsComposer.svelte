@@ -26,7 +26,7 @@
   );
   const board = $derived(options && defaultBoard(options));
   const initial = $derived(board?.columns.find((c) => c.category !== 'done') ?? board?.columns[0]);
-  const sprint = $derived(board && options ? effectiveSprint(board, options, {}) : 'all');
+  const sprint = $derived(board && options ? effectiveSprint(options, {}) : 'all');
   let active = true;
   onDestroy(() => (active = false));
   async function created(issue: Issue, another = false) {

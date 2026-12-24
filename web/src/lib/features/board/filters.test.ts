@@ -109,10 +109,9 @@ describe('board filters', () => {
     >;
     const raw = parseFilters(new URLSearchParams('q=name&sprint=invalid'));
     expect(filterQuery(raw)).toBe('q=name');
-    expect(effectiveSprint(board, options, raw)).toBe('all');
-    expect(effectiveSprint({ kind: 'sprint' }, options, raw)).toBe(active);
-    expect(effectiveSprint({ kind: 'sprint' }, { sprints: [] }, {})).toBe('all');
-    expect(effectiveSprint({ kind: 'sprint' }, options, mine)).toBe('all');
+    expect(effectiveSprint(options, raw)).toBe(active);
+    expect(effectiveSprint({ sprints: [] }, {})).toBe('all');
+    expect(effectiveSprint(options, mine)).toBe('all');
     const scoped = {
       ...board,
       columns: [{ ...board.columns[0], wipLimit: 1 }, board.columns[1]],

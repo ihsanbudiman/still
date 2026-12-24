@@ -36,6 +36,7 @@ The local HTTP setup is for development. Deployments handling real users need TL
 
 ## Work with issues
 
+- Press **C** or choose **Create** to start an issue. Enter a title and use the controls below the description for common properties. Choose **…** (More fields) for reporter, points, start date, release, labels and flag. Press **Cmd+Enter** or **Ctrl+Enter** to create the issue. Turn on **Create another** to reuse the chosen properties.
 - **Board** shows stories, tasks and bugs. **My work** opens the current project’s default Board with your open cards across all sprints, including the backlog. The badge counts those same cards. Filtering or revealing more cards leaves the saved order intact.
 - Use the board name above the columns to switch boards. An administrator can create a shared view for one epic, assignee, label or issue type. Removing a board keeps its issues. Choose **Display** to arrange cards in rows by epic or assignee.
 - Use the menu on a card to change fields, move it, duplicate it or add a child. To move into an empty epic, group by epic, choose **Move** and then **Find another epic**. Changing the row can take the card outside the saved board scope. You can still find it in **All issues**.
@@ -59,7 +60,7 @@ Use **Timeline** to see the schedule across epics, work items and sprints. **Tod
 
 - Use **Watch** for issue updates. Type **@** to mention a teammate. Reply to comments, add a reaction or copy the discussion link. **Inbox** shows updates for projects you can access. Opening one marks it read. Use **Unread** for pending items or **Undo** after a dismissal.
 - In **Time**, enter a duration such as `2h 30m`. A bare number represents hours. A day represents eight hours. Time estimates and logs are independent of story points. **Link issue** supports directional relationships. **Link page** adds a manual link that can coexist with a reference in the page text.
-- In **Docs**, start a blank page or choose a template. Type **/** for block commands and **#** for project issues. Save with **Ctrl+S** or **⌘S**. Restore an older version to publish a new version. Highlight saved text and press **Ctrl+Alt+M** or **⌘+Option+M** to start a discussion. For overlapping selections use **Show passage** in the thread or the keyboard links above the page. An ambiguous or missing passage keeps its original quote in the discussion.
+- In **Docs**, start a blank page or choose a template. Type **/** for block commands and **#** for project issues. Type **/story** and pick a story or epic to list its issues and linked issues with their current status. The list follows the story, so the page needs no edits. Save with **Ctrl+S** or **⌘S**. Restore an older version to publish a new version. Highlight saved text and press **Ctrl+Alt+M** or **⌘+Option+M** to start a discussion. For overlapping selections use **Show passage** in the thread or the keyboard links above the page. An ambiguous or missing passage keeps its original quote in the discussion.
 - Save a page or issue before attaching files. **Attach a file** accepts PNG, JPEG, PDF and UTF-8 text up to 25 MiB each. Paste a PNG or JPEG into the editor to insert an authenticated image. Files still used by a document version, issue or comment stay protected from removal. Someone opening a file link must sign in and have access to its project.
 
 ## Develop and verify

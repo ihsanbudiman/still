@@ -8,7 +8,8 @@ import type {
   ColumnImpact,
   DeleteColumnInput,
   IssueOptions,
-  IssueRef
+  IssueRef,
+  RichText
 } from '$lib/api/client';
 import { ApiError, getIssue } from '$lib/api/client';
 import { parseIssueKey } from '$lib/state/navigation';
@@ -84,6 +85,9 @@ export function useParentReference(
   };
 }
 
+/** Text that starts a new issue, such as a selection on a page. Each source keeps its own draft. */
+export type IssueSeed = { id: string; title: string; body: RichText };
+
 // Keep the original slot (including its pending write, retry key and nested
 // actions). A surviving column's own draft always takes precedence.
 export function creationOwner(
@@ -92,9 +96,11 @@ export function creationOwner(
   boardId: string,
   columns: Column[],
   initialId: string,
-  parentId?: string
+  parentId?: string,
+  seedId?: string
 ) {
   const prefix = `create:${boardId}:`;
+  if (seedId) return prefix + 'text:' + seedId;
   if (parentId) return prefix + 'child:' + parentId;
   const owner = prefix + initialId + ':';
   const owners = draftOwners(scope, projectId);

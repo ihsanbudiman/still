@@ -2,12 +2,13 @@ import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { test, expect, loginAPI } from './fixtures';
 import { authPost, button, field, heading, link, refocus, visitor } from './account-fixtures';
+import { choose, combo, expectValue } from './board-fixtures';
 import { loseFirstReceipt } from './collaboration-fixtures';
 import { newProject, read } from './issue-fixtures';
 import { auditReport } from './reports-fixtures';
 import type { IssueOptions } from '../src/lib/api/client';
 
-async function choose(page: Page, contents: string | Buffer) {
+async function uploadCsv(page: Page, contents: string | Buffer) {
   await field(page, 'Jira CSV file').setInputFiles({
     name: 'issues.csv',
     mimeType: 'text/csv',
@@ -72,18 +73,18 @@ test('CSV mapping, hierarchical preview, lost receipt, historical report and saf
   ].join('\r\n');
   await page.goto(base + 'settings/data');
   await expect(heading(page, 'Import and export')).toBeVisible();
-  await choose(page, file);
-  await field(page, 'Map Ticket').selectOption('key');
-  const shipped = field(page, 'Status: Shipped');
-  await shipped.selectOption(p.options.columns[3].id);
+  await uploadCsv(page, file);
+  await choose(combo(page, 'Map Ticket'), 'key');
+  const shipped = combo(page, 'Status: Shipped');
+  await choose(shipped, p.options.columns[3].id);
   await shipped.press('ControlOrMeta+k');
   const search = page.getByRole('dialog', { name: 'Search' });
   await expect(search).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(search).toBeHidden();
   await expect(page).toHaveURL(base + 'settings/data');
-  await expect(field(page, 'Map Ticket')).toHaveValue('key');
-  await expect(shipped).toHaveValue(p.options.columns[3].id);
+  await expectValue(combo(page, 'Map Ticket'), 'key');
+  await expectValue(shipped, p.options.columns[3].id);
   await shipped.focus();
   const renewed = page.waitForResponse(
     (r) => r.url().endsWith('/api/v1/projects') && r.status() === 200
@@ -91,7 +92,7 @@ test('CSV mapping, hierarchical preview, lost receipt, historical report and saf
   await refocus(page);
   await renewed;
   await expect(shipped).toBeFocused();
-  await expect(shipped).toHaveValue(p.options.columns[3].id);
+  await expectValue(shipped, p.options.columns[3].id);
   await button(page, 'Preview import').click();
   await expect(button(page, 'Import 3 issues')).toBeEnabled();
   expect((await p.board()).cards).toHaveLength(0);
@@ -143,7 +144,7 @@ test('CSV mapping, hierarchical preview, lost receipt, historical report and saf
   expect(csv.indexOf(p.key + '-90')).toBeLessThan(csv.indexOf(p.key + '-1,'));
   expect(csv.indexOf(p.key + '-1,')).toBeLessThan(csv.indexOf(p.key + '-2,'));
   await button(page, 'Import another file').click();
-  await choose(page, csv);
+  await uploadCsv(page, csv);
   await button(page, 'Preview import').click();
   await expect(button(page, 'Import 4 issues')).toBeDisabled();
   await expect(page.getByText(/already uses that key/).first()).toBeVisible();
@@ -162,10 +163,10 @@ test('rejects malformed text, shows a stale preview and requires review again be
   await page.setViewportSize({ width: 360, height: 720 });
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('/p/' + p.key + '/settings/data');
-  await choose(page, Buffer.from([0xff, 0xf0]));
+  await uploadCsv(page, Buffer.from([0xff, 0xf0]));
   await expect(page.getByRole('alert')).toContainText('UTF-8');
-  await choose(page, 'Issue key,Summary,Status\n' + p.key + '-25,No surprises,To do');
-  await expect(field(page, 'Map Summary')).toHaveValue('title');
+  await uploadCsv(page, 'Issue key,Summary,Status\n' + p.key + '-25,No surprises,To do');
+  await expectValue(combo(page, 'Map Summary'), 'title');
   await auditReport(page, info, 'csv-mapping-mobile', 360);
   await button(page, 'Preview import').click();
   await expect(button(page, 'Import 1 issue')).toBeEnabled();
@@ -192,13 +193,13 @@ test('All issues export honors selection and filters while viewer access exclude
   await field(page, 'Select ' + bug.key).check();
   await button(page, 'Export CSV').click();
   const dialog = page.getByRole('dialog', { name: 'Export CSV' });
-  const select = dialog.getByRole('combobox', { name: 'Issues to export' });
-  await expect(select).toHaveValue('selected');
+  const select = combo(dialog, 'Issues to export');
+  await expectValue(select, 'selected');
   const csv = await download(page, p.key);
   expect(csv).toContain(bug.key);
   expect(csv).not.toContain(other.key);
   await button(page, 'Export CSV').click();
-  await select.selectOption('filtered');
+  await choose(select, 'filtered');
   await expect(dialog).toContainText('2 issues to export');
   const filtered = await download(page, p.key);
   expect(filtered).toContain(other.key);
@@ -232,7 +233,7 @@ for (const { late, status } of [
       await expect(page.getByText(secret, { exact: true })).toBeVisible();
       await link(page, 'Project settings').click();
       await link(page, 'Import and export').click();
-      await choose(page, 'Issue key,Summary\n' + p.key + '-27,Private sample\n');
+      await uploadCsv(page, 'Issue key,Summary\n' + p.key + '-27,Private sample\n');
       const preview = button(page, 'Preview import');
       await expect(preview).toBeEnabled();
       let release!: () => void;
@@ -334,7 +335,7 @@ test('a CSV preview stays private until the same account is verified after a tab
     await loginAPI(guest.request, 'admin');
     await guest.goto('/p/WR/settings/data');
     const sample = 'Unpublished release draft';
-    await choose(guest, 'Issue key,Summary\nWR-829731,' + sample + '\n');
+    await uploadCsv(guest, 'Issue key,Summary\nWR-829731,' + sample + '\n');
     await button(guest, 'Preview import').click();
     const submit = button(guest, 'Import 1 issue');
     await expect(submit).toBeEnabled();
@@ -385,7 +386,7 @@ test('CSV error details retain keyboard focus after the same account is verified
   const p = await newProject(page.request);
   await page.goto('/p/' + p.key + '/settings/data');
   const rows = Array.from({ length: 12 }, (_, index) => p.key + '-' + (index + 1) + ',');
-  await choose(page, ['Issue key,Summary', ...rows].join('\n'));
+  await uploadCsv(page, ['Issue key,Summary', ...rows].join('\n'));
   await button(page, 'Preview import').click();
   const diagnostics = page.getByRole('region', { name: 'CSV diagnostics' });
   await expect(diagnostics).toHaveAttribute('tabindex', '0');

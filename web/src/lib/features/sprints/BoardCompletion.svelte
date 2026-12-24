@@ -76,7 +76,7 @@
     reveal(
       control?.isConnected && !control.matches(':disabled')
         ? control
-        : region.querySelector<HTMLElement>('select[aria-label="Sprint"]')
+        : region.querySelector<HTMLElement>('[role="combobox"][aria-label="Sprint"]')
     );
   }
 </script>

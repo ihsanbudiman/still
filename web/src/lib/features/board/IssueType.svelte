@@ -1,14 +1,14 @@
 <script lang="ts">
-  import { Bookmark, Bug, Check, CopyCheck, Zap } from '@lucide/svelte';
+  import { Bookmark, Bug, Check, GitBranch, Zap } from '@lucide/svelte';
   import type { Issue } from '$lib/api/client';
   let { type }: { type: Issue['type'] } = $props();
-  const icons = { story: Bookmark, bug: Bug, task: Check, epic: Zap, subtask: CopyCheck };
+  const icons = { story: Bookmark, bug: Bug, task: Check, epic: Zap, subtask: GitBranch };
   const colors = {
     story: 'green',
     bug: 'destructive',
     task: 'blue',
     epic: 'violet',
-    subtask: 'blue'
+    subtask: 'teal'
   };
   const Icon = $derived(icons[type]);
 </script>

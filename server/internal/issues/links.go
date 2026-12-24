@@ -184,6 +184,72 @@ func (h handler) linkIssue(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// editLink changes how two issues relate without replacing the link itself.
+func (h handler) editLink(w http.ResponseWriter, r *http.Request) {
+	var in api.EditLinkInput
+	id := r.PathValue("id")
+	change.Write(w, r, h.pool, change.Mutation{
+		Input: &in, Status: http.StatusOK, Permission: "link.write",
+		Resolve: func(ctx context.Context, tx *change.Tx) (string, error) {
+			link, err := lookupLink(ctx, tx, id, false)
+			return link.project, err
+		},
+		CheckReplay: func(ctx context.Context, tx *change.Tx, _ json.RawMessage) error {
+			_, err := lookupLink(ctx, tx, id, false)
+			return err
+		},
+		Apply: func(ctx context.Context, tx *change.Tx) (any, error) {
+			link, err := lookupLink(ctx, tx, id, false)
+			if err != nil {
+				return nil, err
+			}
+			issue, other := strings.ToLower(in.IssueId), link.target
+			if issue == link.target {
+				other = link.source
+			} else if issue != link.source {
+				return nil, change.NotFound
+			}
+			saved := func() (api.IssueLink, error) {
+				rows, err := tx.DB().Query(ctx, linkProjection+`AND l.id=$3`, tx.ProjectID, issue, id)
+				if err != nil {
+					return api.IssueLink{}, err
+				}
+				return pgx.CollectExactlyOneRow(rows, scanLink)
+			}
+			source, target, kind, err := canonicalLink(issue, api.LinkIssueInput{TargetId: other, Kind: in.Kind})
+			if err != nil {
+				return nil, err
+			}
+			current, err := saved()
+			if err != nil {
+				return nil, err
+			}
+			if current.Kind != in.Expected {
+				return nil, change.Conflict("version_conflict", "This relationship changed. Refresh and try again.")
+			}
+			if current.Kind == in.Kind {
+				return current, nil
+			}
+			tag, err := tx.DB().Exec(ctx, `UPDATE issue_links l SET source_id=$3,target_id=$4,kind=$5
+				WHERE l.project_id=$1 AND l.id=$2 AND NOT EXISTS (SELECT FROM issue_links o WHERE o.project_id=$1
+					AND o.source_id=$3 AND o.target_id=$4 AND o.kind=$5 AND o.deleted_at IS NULL)`, tx.ProjectID, id, source, target, kind)
+			if err != nil {
+				return nil, err
+			}
+			if tag.RowsAffected() == 0 {
+				return nil, change.Conflict("duplicate_link", "These issues already have that relationship.")
+			}
+			// Watchers heard about the link itself. A new label is only history.
+			for _, linked := range []string{source, target} {
+				if err := recordActivity(ctx, tx, linked, "link.update"); err != nil {
+					return nil, err
+				}
+			}
+			return saved()
+		},
+	})
+}
+
 func (h handler) unlinkIssue(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	change.Write(w, r, h.pool, change.Mutation{

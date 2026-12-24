@@ -29,6 +29,8 @@
     workflowWarning
   } from './configuration';
   import { columnOrder } from './lanes';
+  import { Select } from '$lib/design-system';
+  import { Button } from '$lib/components/ui/button';
 
   let {
     board,
@@ -54,7 +56,8 @@
     delete: 'Delete column'
   };
   const origin = untrack(() => ({ board, column, action, refresh }));
-  const { project, columns, workflowVersion: expectedWorkflowVersion } = origin.board;
+  const { project, columns } = origin.board;
+  let workflowVersion = $state(origin.board.workflowVersion);
   const source = origin.column;
   const id = source?.id ?? '';
   const adding = origin.action === 'add';
@@ -69,10 +72,19 @@
   const { draft, save } = useWrite<never, WorkflowResult>(project.id, 'column', id, origin.action);
 
   let active = true;
-  onDestroy(() => (active = false));
+  onDestroy(() => {
+    active = false;
+    clearTimeout(timer);
+  });
   let name = $state(adding ? '' : (source?.name ?? ''));
   let category = $state<ColumnCategory>(adding ? 'active' : (source?.category ?? 'active'));
   let limit = $state<number | undefined>(adding ? undefined : (source?.wipLimit ?? undefined));
+  let savedName = $state(adding ? '' : (source?.name ?? ''));
+  let savedCategory = $state<ColumnCategory>(adding ? 'active' : (source?.category ?? 'active'));
+  let savedLimit = $state<number | null>(adding ? null : (source?.wipLimit ?? null));
+  let attempted = $state('');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const autoEdit = !adding && !moving && !deleting;
   let destination = $state('');
   let impact = $state.raw<ColumnImpact>();
   let renewed = $state(false);
@@ -90,7 +102,7 @@
     try {
       const result = await preview.mutateAsync();
       if (active) impact = result;
-      if (result.workflowVersion !== expectedWorkflowVersion) await origin.refresh();
+      if (result.workflowVersion !== workflowVersion) await origin.refresh();
     } catch (error) {
       // The mutation exposes the error and handles expired sessions.
       if (unavailable(error)) await origin.refresh();
@@ -98,7 +110,7 @@
   }
 
   const input = $derived.by(() => {
-    const base = { expectedWorkflowVersion };
+    const base = { expectedWorkflowVersion: workflowVersion };
     if (moving) return order && { ...base, columnIds: order };
     if (deleting) return impact && columnRemoval(impact, others, destination);
     return {
@@ -111,13 +123,17 @@
     };
   });
   const retry = $derived(!!input && draft.retrying(input));
+  const changed = $derived(
+    autoEdit &&
+      (name.trim() !== savedName || category !== savedCategory || (limit ?? null) !== savedLimit)
+  );
   const stale = $derived(
     !retry &&
-      (board.workflowVersion !== expectedWorkflowVersion ||
-        (!!impact && impact.workflowVersion !== expectedWorkflowVersion))
+      (board.workflowVersion > workflowVersion ||
+        (!!impact && impact.workflowVersion > workflowVersion))
   );
   const outdated = $derived(
-    impact && !retry && !validImpact(impact, id, expectedWorkflowVersion, board.project.revision)
+    impact && !retry && !validImpact(impact, id, workflowVersion, board.project.revision)
   );
   const disabled = $derived(
     !input ||
@@ -125,14 +141,78 @@
       !!warning ||
       !!outdated ||
       (needsPreview && !impact) ||
-      (changing && category === source?.category) ||
+      (changing && category === savedCategory) ||
       (!deleting && !moving && !name.trim())
   );
 
   function cancel() {
+    if (autoEdit && changed && input && !draft.pending && !stale && !outdated && !warning)
+      void saveEdit();
     draft.reset();
     close();
   }
+  async function saveEdit() {
+    if (!autoEdit || !input || !changed || stale || outdated || warning || draft.pending) return;
+    const data = input;
+    if (!('name' in data)) return;
+    const inputKey = JSON.stringify(data);
+    const previousVersion = workflowVersion;
+    const snapshot = { name: name.trim(), category, limit: limit ?? null };
+    attempted = inputKey;
+    const result = await save(data, (token) => updateColumn(project.key, id, data, token));
+    if (!result) {
+      if (draft.conflict && needsPreview && active) {
+        renewed = true;
+        await loadImpact();
+      }
+      if (draft.conflict || unavailable(draft.error)) await origin.refresh();
+      return;
+    }
+    if (!active) {
+      await updates.workflow(previousVersion, result, columns);
+      await origin.refresh();
+      return;
+    }
+    attempted = '';
+    savedName = snapshot.name;
+    savedCategory = snapshot.category;
+    savedLimit = snapshot.limit;
+    workflowVersion = previousVersion + 1;
+    if (
+      name.trim() === snapshot.name &&
+      category === snapshot.category &&
+      (limit ?? null) === snapshot.limit
+    ) {
+      name = snapshot.name;
+      category = snapshot.category;
+      limit = snapshot.limit ?? undefined;
+    }
+    await updates.workflow(previousVersion, result, columns);
+    await origin.refresh();
+    if (needsPreview && active) await loadImpact();
+  }
+
+  $effect(() => {
+    if (!autoEdit) return;
+    const data = input;
+    const inputKey = data ? JSON.stringify(data) : '';
+    const ready =
+      !!data &&
+      changed &&
+      !stale &&
+      !outdated &&
+      !warning &&
+      !draft.pending &&
+      !draft.conflict &&
+      (!needsPreview || !!impact);
+    const failed = !!draft.error;
+    clearTimeout(timer);
+    if (!ready) return;
+    if (failed && inputKey === attempted) return;
+    timer = setTimeout(() => void saveEdit(), 350);
+    return () => clearTimeout(timer);
+  });
+
   async function submit() {
     const data = input;
     if (!data || disabled || draft.pending || settling) return;
@@ -148,7 +228,7 @@
       settling = true;
       if (!moving && active) await close(deleting ? destination : undefined);
       try {
-        await updates.workflow(expectedWorkflowVersion, result, columns);
+        await updates.workflow(workflowVersion, result, columns);
         await origin.refresh();
       } finally {
         if (moving && active) close();
@@ -172,10 +252,12 @@
 <BoardDialog
   title={titles[action]}
   close={cancel}
-  {submit}
+  submit={autoEdit ? saveEdit : submit}
   locked={draft.pending || settling}
   {disabled}
   destructive={deleting}
+  auto={autoEdit}
+  failed={!!draft.error}
   label={retry ? 'Retry' : adding || changing || deleting || moving ? titles[action] : 'Save'}
 >
   <p class="text-muted-foreground">
@@ -192,6 +274,7 @@
         required
         maxlength="30"
         bind:value={name}
+        onblur={() => void saveEdit()}
         autocomplete="off"
         placeholder="Testing"
       />
@@ -200,9 +283,11 @@
   {#if adding || changing}
     <label class="field">
       Category
-      <select bind:value={category}>
-        {#each Object.entries(categories) as [value, text]}<option {value}>{text}</option>{/each}
-      </select>
+      <Select
+        label="Category"
+        options={Object.entries(categories).map(([value, label]) => ({ value, label }))}
+        bind:value={() => category, (id) => (category = id as ColumnCategory)}
+      />
     </label>
   {/if}
   {#if adding || action === 'limit'}
@@ -214,6 +299,7 @@
         max="1000000"
         step="1"
         bind:value={limit}
+        onblur={() => void saveEdit()}
         placeholder="No limit"
       />
     </label>
@@ -230,7 +316,7 @@
     {:else if !impact}
       <p role="status">Checking affected issues…</p>
     {:else if !stale && !outdated}
-      <div role="status" class="grid gap-1 rounded-lg bg-muted p-3">
+      <div role="status" class="ds-box grid gap-1 p-3">
         {#if renewed}<p>Impact refreshed. Review before confirming again.</p>{/if}
         <p class="font-medium">
           Affected issues: {impact.liveCount} live · {impact.deletedCount} deleted
@@ -240,12 +326,13 @@
       {#if populated}
         <label class="field">
           Move to
-          <select required bind:value={destination}>
-            <option value="">Choose a column</option>
-            {#each others as target (target.id)}
-              <option value={target.id}>{target.name}</option>
-            {/each}
-          </select>
+          <Select
+            label="Move to"
+            required
+            placeholder="Choose a column"
+            options={others.map((x) => ({ value: x.id, label: x.name }))}
+            bind:value={destination}
+          />
         </label>
       {/if}
       {#if changing || populated}
@@ -271,6 +358,11 @@
       </button>
     </p>
   {:else if warning || draft.error}
-    <p role="alert" class="text-destructive">{warning || failure(draft.error)}</p>
+    <div role="alert" class="flex flex-wrap items-center gap-2 text-destructive">
+      {warning || failure(draft.error)}
+      {#if retry && autoEdit}
+        <Button size="sm" variant="outline" onclick={() => void saveEdit()}>Retry</Button>
+      {/if}
+    </div>
   {/if}
 </BoardDialog>

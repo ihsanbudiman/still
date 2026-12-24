@@ -1,22 +1,28 @@
 import type { Locator } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { boardURL, button, card, combo } from './board-fixtures';
+import { boardURL, button, card, choose, combo, expectValue } from './board-fixtures';
 import { newProject } from './issue-fixtures';
 
-async function flat(element: Locator) {
+async function noOutline(element: Locator) {
   await expect(element).toHaveCSS('outline-style', 'none');
-  await expect(element).toHaveCSS('box-shadow', 'none');
-  for (const edge of ['top', 'right', 'bottom', 'left']) {
-    await expect(element).toHaveCSS('border-' + edge + '-width', '0px');
-  }
 }
 
-async function keyboardFocus(element: Locator, axis: 'left' | 'bottom') {
+async function hasOutline(element: Locator) {
+  await expect(element).toHaveCSS('outline-style', 'solid');
+  await expect(element).toHaveCSS('outline-width', '2px');
+}
+
+async function keyboardFocus(element: Locator) {
   await expect(element).toBeFocused();
-  await expect(element).toHaveCSS('outline-style', 'none');
-  const offset = axis === 'left' ? /3px 0px/ : /0px -2px/;
-  await expect(element).toHaveCSS('box-shadow', offset);
-  await expect(element).toHaveCSS('box-shadow', /inset/);
+  await hasOutline(element);
+}
+
+async function compactSelect(element: Locator) {
+  const space = await element.evaluate((el) => ({
+    select: el.getBoundingClientRect().width,
+    row: el.parentElement!.getBoundingClientRect().width
+  }));
+  expect(space.select).toBeLessThan(space.row - 24);
 }
 
 for (const [width, colorScheme] of [
@@ -24,127 +30,161 @@ for (const [width, colorScheme] of [
   [390, 'dark']
 ] as const) {
   test(
-    'Board and inline issue fields stay flat through selection and focus return at ' + width + 'px',
+    'Board cards and inline issue fields match the mockup surfaces and focus at ' + width + 'px',
     async ({ page }, info) => {
       await page.setViewportSize({ width, height: 844 });
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
       const project = await newProject(page.request);
       const issue = await project.create('Trace a returned order');
       await page.goto(boardURL(project));
+      const sprintFilter = combo(page, 'Sprint');
+      await sprintFilter.click();
+      await expect(page.locator('.ds-popover')).toBeVisible();
+      await choose(sprintFilter, 'none');
+      await expectValue(sprintFilter, 'none');
+      await page.mouse.move(1, 1);
+      await noOutline(sprintFilter);
       const tile = card(page, issue.key);
       await expect(tile).toBeVisible();
-      await flat(tile);
+      await expect(tile).not.toHaveCSS('box-shadow', 'none');
+      await expect(tile).toHaveCSS('box-shadow', /0px 0px 0px 1px/);
+      await noOutline(tile);
+      const restingShadow = await tile.evaluate((el) => getComputedStyle(el).boxShadow);
       await tile.hover();
-      await flat(tile);
+      await expect(tile).not.toHaveCSS('box-shadow', restingShadow);
+      await expect(tile).toHaveCSS('box-shadow', /0px 3px 8px -2px/);
+      await noOutline(tile);
       await info.attach('Card on hover', {
         body: await tile.locator('..').screenshot(),
         contentType: 'image/png'
       });
       await tile.click();
       const panel = page.getByRole('dialog', { name: issue.title });
+      await expect(panel).toBeVisible();
+      await expect(tile).toHaveAttribute('aria-current', 'true');
+      await expect(tile).toHaveCSS('box-shadow', /0px 0px 0px 1\.5px/);
+      await noOutline(tile);
       const assignee = combo(panel, 'Assignee');
       await expect(assignee).toBeVisible();
-      await assignee.click();
-      await assignee.selectOption(project.me.user.id);
-      await expect(assignee).toHaveValue(project.me.user.id);
+      await choose(assignee, project.me.user.id);
+      await expectValue(assignee, project.me.user.id);
       await page.mouse.move(1, 1);
       await expect(assignee).toBeFocused();
-      await flat(assignee);
-      const space = await assignee.evaluate((el) => ({
-        select: el.getBoundingClientRect().width,
-        row: el.parentElement!.getBoundingClientRect().width
-      }));
-      expect(space.select).toBeLessThan(space.row - 24);
+      await noOutline(assignee);
+      await compactSelect(assignee);
       await info.attach('Assignee after mouse selection', {
         body: await panel.screenshot(),
         contentType: 'image/png'
       });
       await page.keyboard.press('Tab');
-      await keyboardFocus(combo(panel, 'Priority'), 'bottom');
+      await keyboardFocus(combo(panel, 'Priority'));
       await page.keyboard.press('Shift+Tab');
-      await keyboardFocus(assignee, 'bottom');
+      await keyboardFocus(assignee);
       await page.keyboard.press('Shift+Tab');
-      await expect(combo(panel, 'Status')).toBeFocused();
-      await expect(panel.locator('.status .badge')).toHaveCSS('text-decoration-line', 'underline');
+      const status = combo(panel, 'Status');
+      await expect(status).toBeFocused();
+      await hasOutline(status);
       const points = panel.getByLabel('Points', { exact: true });
       await points.press('Shift+Tab');
       await page.keyboard.press('Tab');
-      await keyboardFocus(points, 'bottom');
+      await expect(points).toBeFocused();
+      await noOutline(points);
+      await expect(points).toHaveCSS('box-shadow', /0px 0px 0px 1px/);
+      await expect(points).not.toHaveCSS('box-shadow', /0px 0px 0px 4px/);
       await button(panel, 'More fields').click();
-      for (const label of ['Priority', 'Sprint', 'Reporter']) {
+      for (const label of ['Priority', 'Sprint', 'Reporter', 'Release']) {
         const field = combo(panel, label);
-        await field.click();
-        await field.selectOption(await field.inputValue());
-        await flat(field);
+        await expect(field).toBeVisible();
+        const current = (await field.getAttribute('data-value')) ?? '';
+        await choose(field, current);
+        await noOutline(field);
+        await compactSelect(field);
       }
-      await button(panel, 'Save changes').click();
       await expect
         .poll(async () => (await project.get(issue.number)).assignee?.id)
         .toBe(project.me.user.id);
       await button(panel, 'Close').click();
+      await expect(panel).toBeHidden();
       await expect(tile).toBeFocused();
-      await flat(tile);
+      await noOutline(tile);
+      await expect(tile).not.toHaveCSS('box-shadow', /0px 0px 0px 1\.5px/);
       await tile.press('Enter');
       await expect(panel).toBeVisible();
       await page.keyboard.press('Escape');
-      await keyboardFocus(tile, 'left');
+      await keyboardFocus(tile);
+      await expect(tile).not.toHaveCSS('box-shadow', /0px 0px 0px 1\.5px/);
       await info.attach('Card after keyboard dismissal', {
         body: await tile.locator('..').screenshot(),
         contentType: 'image/png'
       });
       await tile.click();
       await expect(panel).toBeVisible();
-      await flat(tile);
+      await expect(tile).toHaveAttribute('aria-current', 'true');
+      await expect(tile).toHaveCSS('box-shadow', /0px 0px 0px 1\.5px/);
+      await noOutline(tile);
     }
   );
 }
 
-test('Menus restore a keyboard cue and drop it when the pointer takes over', async ({ page }) => {
+test('Menus highlight the focused option and restore the Display trigger cue', async ({ page }) => {
   await page.goto('/p/WR/board');
   const display = button(page, 'Display');
   await display.press('Enter');
   const menu = page.getByRole('menu');
   await expect(menu).toBeVisible();
-  await page.keyboard.press('ArrowDown');
-  const option = menu.locator(':focus');
-  await expect(option).toBeVisible();
-  await keyboardFocus(option, 'bottom');
+  const option = menu.locator('.ds-option:focus');
+  for (let step = 0; step < 6 && !(await option.count()); step++)
+    await page.keyboard.press('ArrowDown');
+  await expect(option).toBeFocused();
+  await noOutline(option);
+  const background = await option.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(background).not.toBe('rgba(0, 0, 0, 0)');
+  expect(background).not.toBe('transparent');
   await page.keyboard.press('Escape');
-  await keyboardFocus(display, 'bottom');
+  await keyboardFocus(display);
   await display.click();
   await expect(menu).toBeVisible();
   await page.mouse.click(1, 1);
   await expect(menu).toBeHidden();
-  await expect(display).toHaveCSS('outline-style', 'none');
-  await expect(display).not.toHaveCSS('box-shadow', /0px -2px/);
+  await noOutline(display);
 });
 
 test.describe('Touch controls', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 }, colorScheme: 'dark' });
 
-  test('Tapping inline properties and dismissing the panel never paints a focus box', async ({
-    page
-  }) => {
+  test('Tapping cards and inline properties leaves no unintended focus rings', async ({ page }) => {
     await page.goto('/p/WR/board');
     const tile = card(page, 'WR-11');
     await tile.tap();
+    await expect(tile).toHaveAttribute('aria-current', 'true');
+    await noOutline(tile);
     const panel = page.getByRole('dialog');
     const assignee = combo(panel, 'Assignee');
+    const current = (await assignee.getAttribute('data-value')) ?? '';
     await assignee.tap();
-    await assignee.selectOption(await assignee.inputValue());
-    await flat(assignee);
+    const list = page.locator('.ds-popover').last();
+    await expect(list).toBeVisible();
+    await list
+      .locator(
+        '[role="option"][data-value="' + current.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"]'
+      )
+      .tap();
+    await expect(list).toBeHidden();
+    await expect(assignee).toHaveCSS('box-shadow', 'none');
     const points = panel.getByLabel('Points', { exact: true });
     await points.tap();
     await expect(points).toBeFocused();
-    await flat(points);
+    await noOutline(points);
+    await expect(points).toHaveCSS('box-shadow', 'none');
     await button(panel, 'Close').tap();
     await expect(panel).toBeHidden();
     await expect(tile).toBeFocused();
-    await flat(tile);
+    await noOutline(tile);
     await button(page, 'Create').tap();
     const title = page.getByRole('textbox', { name: 'Issue title', exact: true });
     await expect(title).toBeFocused();
-    await flat(title);
+    await expect(title).toHaveCSS('outline-width', '0px');
+    await expect(title).toHaveCSS('box-shadow', 'none');
   });
 });
 
@@ -158,33 +198,17 @@ test('Keyboard focus stays visible on selected Display choices', async ({ page }
     .first();
   await pill.press('Shift+Tab');
   await page.keyboard.press('Tab');
-  await keyboardFocus(pill, 'bottom');
+  await keyboardFocus(pill);
   await expect(pill).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Escape');
+  await expect(display).toBeHidden();
 });
 
-// Check the rendered pixels as opaque sticky headers can cover a valid computed style.
-async function visibleScrollMark(region: Locator) {
+async function scrollOutline(region: Locator) {
   await expect(region).toBeFocused();
-  const shot = await region.screenshot({ scale: 'css', animations: 'disabled' });
-  const difference = await region.evaluate(async (el, encoded) => {
-    const img = new Image();
-    img.src = 'data:image/png;base64,' + encoded;
-    await img.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = 2;
-    canvas.height = 1;
-    const ctx = canvas.getContext('2d')!;
-    ctx.drawImage(img, 1, 12, 1, 1, 0, 0, 1, 1);
-    ctx.fillStyle = getComputedStyle(el, '::before').backgroundColor;
-    ctx.fillRect(1, 0, 1, 1);
-    const pixels = ctx.getImageData(0, 0, 2, 1).data;
-    return Math.max(...[0, 1, 2, 3].map((i) => Math.abs(pixels[i] - pixels[i + 4])));
-  }, shot.toString('base64'));
-  expect(difference, 'keyboard marker must be painted above scrolled content').toBeLessThanOrEqual(
-    4
-  );
-  return shot;
+  await expect(region).toHaveCSS('outline-style', 'solid');
+  await expect(region).toHaveCSS('outline-width', '2px');
+  await expect(region).toHaveCSS('outline-offset', '-2px');
 }
 
 for (const [path, label] of [
@@ -192,7 +216,7 @@ for (const [path, label] of [
   ['timeline', 'Project timeline'],
   ['issues', 'Issue list']
 ] as const) {
-  test(label + ' draws its focus mark above scrolled content', async ({ page }, info) => {
+  test(label + ' shows its keyboard focus outline while scrolled', async ({ page }, info) => {
     await page.setViewportSize({ width: 390, height: 440 });
     await page.goto('/p/WR/' + path);
     const region = page.getByRole('region', { name: label, exact: true });
@@ -213,7 +237,8 @@ for (const [path, label] of [
     });
     if (path !== 'issues') expect(scroll.x).toBeGreaterThan(0);
     expect(scroll.y).toBeGreaterThan(0);
-    const body = await visibleScrollMark(region);
+    await scrollOutline(region);
+    const body = await region.screenshot({ scale: 'css', animations: 'disabled' });
     await info.attach(label + ' while scrolled', { body, contentType: 'image/png' });
   });
 }

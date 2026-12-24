@@ -1,12 +1,15 @@
 import { test, expect } from './fixtures';
 import { newProject, write } from './issue-fixtures';
 import {
+  options,
   boardURL,
   button,
   card,
+  choose,
   chooseBoardAction,
   columnAction,
   combo,
+  expectValue,
   item,
   namedBoard,
   submitDialog,
@@ -51,7 +54,7 @@ for (const group of ['none', 'epic']) {
       await item(page, 'Delete column').focus();
       await page.keyboard.press('Enter');
       const dialog = page.getByRole('dialog');
-      await combo(dialog, 'Move to').selectOption(progress.id);
+      await choose(combo(dialog, 'Move to'), progress.id);
       await button(dialog, 'Delete column').press('Enter');
       await expect(from).toHaveCount(0);
       await expect(to).toBeFocused();
@@ -103,7 +106,7 @@ test('a rejected priority proposal survives a concurrent move into a different c
   await keyboardCardAction(page, issue.key, 'Priority');
   const dialog = page.getByRole('dialog');
   const priority = combo(dialog, 'Priority');
-  await priority.selectOption('highest');
+  await expect(priority).toBeVisible();
   await write(page.request, 'PATCH', path, {
     changes: [
       { field: 'priority', expected: 'medium', value: 'low' },
@@ -113,7 +116,7 @@ test('a rejected priority proposal survives a concurrent move into a different c
   const refused = page.waitForResponse(
     (r) => r.url().endsWith(path) && r.request().method() === 'PATCH'
   );
-  await button(dialog, 'Save').click();
+  await choose(priority, 'highest');
   expect((await refused).status()).toBe(409);
   await expect(
     page.locator('[data-column-id="' + p.options.columns[1].id + '"] [data-issue-key]')
@@ -121,15 +124,17 @@ test('a rejected priority proposal survives a concurrent move into a different c
   await expect(dialog).toHaveCount(0);
   await expect(card(page, issue.key)).toBeFocused();
   await keyboardCardAction(page, issue.key, 'Priority');
-  await expect(priority).toHaveValue('highest');
+  await expectValue(priority, 'highest');
   await expect(dialog).toContainText('low');
-  await expect(button(dialog, 'Save')).toBeDisabled();
+  await expect(button(dialog, 'Done')).toBeVisible();
   await button(dialog, 'Reapply my draft').click();
-  await submitDialog(page, 'Save');
-  expect(await p.get(issue.number)).toMatchObject({
-    priority: 'highest',
-    columnId: p.options.columns[1].id
-  });
+  await expect(dialog).toHaveCount(0);
+  await expect
+    .poll(() => p.get(issue.number))
+    .toMatchObject({
+      priority: 'highest',
+      columnId: p.options.columns[1].id
+    });
 });
 
 test('a new directory invalidates stale board data after a failed cards request', async ({
@@ -159,7 +164,7 @@ test('a new directory invalidates stale board data after a failed cards request'
   await expect(card(page, bug.key)).toBeVisible();
   await expect(card(page, task.key)).toHaveCount(0);
   const dialog = await chooseBoardAction(page, view.name, 'Board settings');
-  await expect(combo(dialog, 'Scope')).toHaveValue('type');
+  await expectValue(combo(dialog, 'Scope'), 'type');
 });
 
 test('deleted scope labels and children disappear even if the cards refresh fails', async ({
@@ -221,11 +226,12 @@ test('a removed epic invalidates settings and creation defaults without losing t
   expect(await refocus(page)).toBe(200);
   await expect(dialog).toContainText('This scope is unavailable');
   await expect(dialog).not.toContainText(epic.title);
-  await expect(button(dialog, 'Save')).toBeDisabled();
   await dialog.getByLabel('Search parent issues').fill(replacement.key);
   await dialog.getByRole('button', { name: /Current objective/ }).click();
-  await expect(button(dialog, 'Save')).toBeEnabled();
-  await button(dialog, 'Cancel').click();
+  await submitDialog(page, 'Done');
+  await expect
+    .poll(async () => (await options(page, p)).boards.find((b) => b.id === view.id)?.scope.epicId)
+    .toBe(replacement.id);
   await button(page, 'Add issue to To do').click();
   await expect(title).toHaveValue('Preserve this draft');
   await expect(dialog).not.toContainText(epic.title);
@@ -246,13 +252,9 @@ for (const initialStatus of ['retained', 'removed']) {
       await expect(switcher(page, 'Board')).toBeVisible();
       const dialog = page.getByRole('dialog');
       const title = dialog.getByLabel('Issue title');
-      const status = dialog.getByRole('button', { name: /^Status: / });
+      const status = combo(dialog, 'Status');
       async function selectStatus() {
-        await status.click();
-        await button(
-          page.getByRole('dialog', { name: 'Status', exact: true }),
-          p.options.columns[2].name
-        ).click();
+        await choose(status, p.options.columns[2].id);
       }
       await page.keyboard.press('c');
       await title.fill('Draft for later');
@@ -269,7 +271,7 @@ for (const initialStatus of ['retained', 'removed']) {
         await expect(button(dialog, 'Create issue')).toBeDisabled();
         await selectStatus();
       }
-      await expect(status).toHaveAccessibleName('Status: ' + p.options.columns[2].name);
+      await expectValue(status, p.options.columns[2].id);
       await submitDialog(page, 'Create issue');
       expect(await p.get(1)).toMatchObject({
         title: 'Draft for later',

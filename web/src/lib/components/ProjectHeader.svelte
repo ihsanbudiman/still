@@ -109,11 +109,6 @@
       display: none;
     }
   }
-  kbd {
-    margin-right: -4px;
-    color: inherit;
-    background: light-dark(#ffffff24, #0000001a);
-  }
   @media (max-width: 860px) {
     kbd {
       display: none;

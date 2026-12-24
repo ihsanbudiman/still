@@ -1,15 +1,20 @@
 <script lang="ts">
   import { Info } from '@lucide/svelte';
   import type { CsvPreview } from '$lib/api/client';
+  import { Callout } from '$lib/design-system';
   import { focusWhenScrollable } from '$lib/scrollable';
   import Sample from './Sample.svelte';
   let { preview, diagnosticsId }: { preview: CsvPreview; diagnosticsId: string } = $props();
   const counts = $derived(preview.counts);
 </script>
 
-<dl class="grid grid-cols-2 sm:grid-cols-4 rounded-[10px] shadow-raised">
+<dl
+  class="grid grid-cols-2 overflow-hidden rounded-[10px] shadow-[0_0_0_1px_var(--border)] sm:grid-cols-4"
+>
   {#each [['Issues', counts.issues], ['Epics', counts.epics], ['Sprints', counts.sprints], ['People', counts.people]] as [label, amount]}
-    <div class="flex flex-col-reverse px-3.5 py-3 even:border-l sm:not-first:border-l">
+    <div
+      class="flex flex-col-reverse border-border px-3.5 py-3 even:border-l sm:not-first:border-l"
+    >
       <dt class="text-xs text-muted-foreground">{label}</dt>
       <dd class="text-[22px] leading-tight tracking-tight font-semibold tabular-nums">{amount}</dd>
     </div>
@@ -51,8 +56,8 @@
     <h3 class="font-medium">First {preview.sample.length} of {counts.issues} · Parents first</h3>
     <Sample rows={preview.sample} />
   {/if}
-  <div class="flex gap-2.5 rounded-[10px] bg-muted/55 px-3.5 py-3 text-secondary-foreground">
-    <Info aria-hidden="true" class="mt-0.5 text-muted-foreground" />
+  <Callout tone="amber">
+    {#snippet icon()}<Info aria-hidden="true" />{/snippet}
     <p>
       Only mapped fields are imported. Omitting parent links can break the hierarchy. Descriptions
       are plain text. Comments, attachments, worklogs and history stay behind.
@@ -61,5 +66,5 @@
       {/if}
       Nothing changes in your original file or in Jira.
     </p>
-  </div>
+  </Callout>
 </div>

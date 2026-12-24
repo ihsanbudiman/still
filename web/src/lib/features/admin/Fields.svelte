@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Badge } from '$lib/design-system';
   import Frame from './Frame.svelte';
   import TableScroll from './TableScroll.svelte';
 
@@ -48,11 +49,7 @@
             <tr>
               <th scope="row" class="font-medium">{name}</th>
               <td>
-                <span
-                  class="inline-block rounded-md px-1.5 text-xs leading-5 bg-muted text-secondary-foreground"
-                >
-                  {kind}
-                </span>
+                <Badge variant="solid">{kind}</Badge>
               </td>
               <td class="text-muted-foreground">{heading}</td>
             </tr>

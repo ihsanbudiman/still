@@ -140,7 +140,7 @@
   th,
   td {
     padding: 9px 16px;
-    border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+    border-top: 1px solid var(--border-subtle);
     white-space: nowrap;
   }
   th {
@@ -201,7 +201,7 @@
     color: var(--destructive);
   }
   .decrease {
-    color: color-mix(in oklab, var(--green) 80%, var(--foreground));
+    color: var(--green);
   }
   .caption {
     display: none;

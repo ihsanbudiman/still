@@ -6,8 +6,10 @@ import { useProjectDenial } from '$lib/state/project-denial';
 import { useSession } from '$lib/state/session';
 
 type Options = {
-  success?: () => void;
+  success?: (result: unknown) => void;
   identity?: boolean;
+  /** An automatic save must not interrupt the person who is still typing. */
+  quiet?: boolean;
   resetForm?: boolean;
 };
 
@@ -77,8 +79,9 @@ export class Changes {
       this.clear();
       this.pending = true;
       const tag = this.session.me.sessionTag;
+      let result: unknown;
       try {
-        await send(key);
+        result = await send(key);
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) {
           this.session.expire(tag);
@@ -111,12 +114,13 @@ export class Changes {
         return;
       }
       if (!this.disposed) {
-        options.success?.();
+        options.success?.(result);
         this.notice = notice;
       }
       // Receipts may predate subsequent changes. Always read the current
       // state instead of publishing the mutation response into a query.
-      if (options.identity && !this.disposed) await this.session.refresh();
+      if (options.identity && !this.disposed)
+        await (options.quiet ? this.session.reload() : this.session.refresh());
       else await this.refresh();
       if (options.resetForm) this.generation++;
       this.pending = false;

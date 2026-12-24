@@ -1,7 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { Eye } from '@lucide/svelte';
-  import { Popover } from 'bits-ui';
   import { createQuery } from '@tanstack/svelte-query';
   import { getWatchers, setWatching, type IssueWatchers } from '$lib/api/client';
   import { useSession } from '$lib/state/session';
@@ -39,42 +38,17 @@
 </script>
 
 {#if data}
-  <div class={['watchers', { watching: data.watching }]}>
-    <button
-      type="button"
-      title={data.watching ? 'Unwatch' : 'Watch'}
-      aria-label={data.watching ? 'Unwatch' : 'Watch'}
-      disabled={draft.pending || refreshing}
-      onclick={toggle}
-    >
-      <Eye />
-    </button>
-    <Popover.Root>
-      <Popover.Trigger
-        class="h-[30px] pr-[7px] pl-1.5 rounded-md hover:bg-hover-strong"
-        aria-label={data.count + (data.count === 1 ? ' watcher' : ' watchers')}
-        title="Watchers"
-      >
-        {data.count}
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          align="end"
-          sideOffset={4}
-          collisionPadding={8}
-          aria-label="Watchers"
-          class="z-[60] w-56 max-h-52 overflow-auto rounded-lg p-3 bg-popover shadow-popup wrap-anywhere"
-        >
-          <p class="font-medium mb-1">{data.count} {data.count === 1 ? 'watcher' : 'watchers'}</p>
-          <p class="text-secondary-foreground">
-            {data.people.map((p) => p.name).join(', ') || 'No watchers yet.'}
-            {#if data.count > data.people.length}
-              and {data.count - data.people.length} more{/if}
-          </p>
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
-  </div>
+  <button
+    type="button"
+    class={['watchers', { watching: data.watching }]}
+    title={data.watching ? 'Unwatch' : 'Watch'}
+    aria-label={`${data.watching ? 'Unwatch' : 'Watch'}, ${data.count} watching`}
+    disabled={draft.pending || refreshing}
+    onclick={toggle}
+  >
+    <Eye />
+    <span>{data.count}</span>
+  </button>
 {/if}
 {#if watchers.isError || draft.error}
   <div class="watch-error order-last basis-full">
@@ -92,23 +66,29 @@
 
 <style>
   .watchers {
-    display: flex;
+    display: inline-flex;
     flex: none;
     align-items: center;
+    gap: 5px;
+    height: 30px;
+    padding: 0 7px;
     color: var(--secondary-foreground);
     border-radius: 7px;
     font-weight: 500;
+    transition: background 0.12s;
+  }
+  .watchers:hover {
+    background: var(--hover-strong);
   }
   .watchers.watching {
     color: var(--accent-foreground);
     background: var(--accent);
   }
-  .watchers button {
-    padding: 0 2px 0 7px;
-    height: 30px;
-    border-radius: 6px;
+  .watchers.watching:hover {
+    background: color-mix(in oklab, var(--accent), var(--accent-foreground) 8%);
   }
-  .watchers button:hover {
-    background: var(--hover-strong);
+  .watchers :global(svg) {
+    width: 15px;
+    height: 15px;
   }
 </style>

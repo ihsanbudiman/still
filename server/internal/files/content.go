@@ -18,9 +18,9 @@ const ownerLive = `(
 	EXISTS (SELECT FROM issues i WHERE i.project_id=a.project_id AND i.id=a.issue_id AND i.deleted_at IS NULL) OR
 	EXISTS (SELECT FROM docs d WHERE d.project_id=a.project_id AND d.id=a.doc_id AND d.deleted_at IS NULL))`
 
-// A duplicate can retain the same private image. Only a live, bound target in
+// A duplicate can retain the same private attachment. Only a live, bound target in
 // the same project can substitute for a removed parent, never a bare file ID.
-const retainedLive = `(a.image AND EXISTS (
+const retainedLive = `(EXISTS (
 	SELECT FROM attachment_refs r
 	LEFT JOIN comments c ON c.project_id=r.project_id AND c.id=r.comment_id AND c.deleted_at IS NULL
 	LEFT JOIN issues i ON i.project_id=r.project_id AND i.id=coalesce(r.issue_id,c.issue_id) AND i.deleted_at IS NULL

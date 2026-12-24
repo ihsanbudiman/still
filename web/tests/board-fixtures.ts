@@ -51,3 +51,81 @@ export async function rows(page: Page, group: 'Epic' | 'Assignee' | 'None') {
     (url) => url.searchParams.get('group') === (group === 'None' ? null : group.toLowerCase())
   );
 }
+
+/** Open a Design System Select combobox and return its visible listbox locator. */
+export async function openSelect(control: Locator): Promise<Locator> {
+  const page = control.page();
+  if ((await control.getAttribute('aria-expanded')) !== 'true') await control.click();
+  const id = await control.getAttribute('aria-controls');
+  const list = id ? page.locator(`[id="${id}"]`) : page.getByRole('listbox').last();
+  await expect(list).toBeVisible();
+  return list;
+}
+
+/** Pick an option by value or exact label from a Design System Select combobox. */
+export async function choose(control: Locator, choice: string | { label: string }): Promise<void> {
+  const list = await openSelect(control);
+  const option =
+    typeof choice === 'string'
+      ? list.locator(
+          '[role="option"][data-value="' + choice.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"]'
+        )
+      : list.getByRole('option', { name: choice.label, exact: true });
+  if ((await option.count()) === 0) {
+    const search = list.locator('..').locator('.ds-popover-search');
+    if (typeof choice === 'object' && (await search.count())) {
+      await search.fill(choice.label);
+    } else {
+      while ((await option.count()) === 0) {
+        const more = list.locator('..').getByRole('button', { name: /^Show more/ });
+        if ((await more.count()) === 0) break;
+        await more.click();
+      }
+    }
+  }
+  await option.click();
+  await expect(list).toBeHidden();
+}
+
+/** Assert a Design System Select (or DatePicker) control's current value via data-value. */
+export async function expectValue(control: Locator, value: string): Promise<void> {
+  await expect(control).toHaveAttribute('data-value', value);
+}
+
+/** Locate a Design System DatePicker trigger button by its label. */
+export function dateControl(scope: Page | Locator, label: string): Locator {
+  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return scope.getByRole('button', { name: new RegExp('^' + escaped + '(: |$)') });
+}
+
+/** Pick a YYYY-MM-DD date (or '' to clear) in a Design System DatePicker. */
+export async function pickDate(control: Locator, iso: string): Promise<void> {
+  const page = control.page();
+  await control.click();
+  const popover = page.locator('.ds-popover').last();
+  await expect(popover).toBeVisible();
+  if (!iso) {
+    await popover.getByRole('button', { name: 'Clear date', exact: true }).click();
+    await expect(popover).toBeHidden();
+    return;
+  }
+  const target = popover.locator('[data-calendar-value="' + iso + '"]');
+  const [targetYear, targetMonth] = iso.split('-').map(Number);
+  for (let step = 0; step < 36; step++) {
+    if ((await target.count()) > 0) {
+      await target.click();
+      await expect(popover).toBeHidden();
+      return;
+    }
+    const midDay = await popover
+      .locator('[data-calendar-value]')
+      .nth(15)
+      .getAttribute('data-calendar-value');
+    const [curYear, curMonth] = (midDay ?? iso).split('-').map(Number);
+    const forward = targetYear > curYear || (targetYear === curYear && targetMonth > curMonth);
+    await popover
+      .getByRole('button', { name: forward ? 'Next month' : 'Previous month', exact: true })
+      .click();
+  }
+  throw new Error('Could not reach calendar date ' + iso);
+}

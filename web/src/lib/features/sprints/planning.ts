@@ -105,6 +105,17 @@ export function nextCard(group: Group, issue: Issue) {
   if (index >= 0) return group.cards[index + 1];
 }
 
+// Show a dropped issue in its new place while the save and refresh finish.
+// Once a newer board arrives the request no longer applies, so it changes nothing.
+export function projectPlan(board: Board, { id, input }: Plan): Board {
+  const issue = board.cards.find((card) => card.id === id);
+  if (!issue || issue.positionVersion !== input.expectedPositionVersion) return board;
+  const cards = board.cards.filter((card) => card !== issue);
+  const index = input.beforeId ? cards.findIndex((card) => card.id === input.beforeId) : -1;
+  cards.splice(index < 0 ? cards.length : index, 0, { ...issue, sprintId: input.sprintId });
+  return { ...board, cards };
+}
+
 // Only an explicit reset may drop a stale anchor. Keep the chosen destination
 // if it is still available; otherwise show the issue's current placement.
 export function resetPosition(snapshot: Backlog, { id, input }: Plan) {

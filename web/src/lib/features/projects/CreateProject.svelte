@@ -6,11 +6,10 @@
     type Project,
     type CreateProjectInput
   } from '$lib/api/client';
-  import * as Dialog from '$lib/components/ui/dialog';
-  import { Button } from '$lib/components/ui/button';
+  import { Button, Dialog, Select } from '$lib/design-system';
   import { failure, retryKeys, retryable } from '$lib/state/requests';
   import { useSession } from '$lib/state/session';
-  import { leadLabels } from '../admin/project';
+  import { leadLabels, visibilities } from '../admin/project';
 
   let { created }: { created: (project: Project) => Promise<void> } = $props();
   const session = useSession();
@@ -48,9 +47,11 @@
   interactOutsideBehavior={create.isPending ? 'ignore' : 'close'}
   class="max-w-[min(440px,100%_-_32px)]"
 >
-  <Dialog.Title class="px-[18px] pt-4 text-base font-semibold">Create project</Dialog.Title>
+  <Dialog.Title class="pl-[22px] pr-12 pt-5 pb-3.5 text-base font-semibold">
+    Create project
+  </Dialog.Title>
   <form class="flex min-h-0 flex-col" onsubmit={submit}>
-    <fieldset disabled={create.isPending} class="grid gap-3.5 overflow-auto p-[18px]">
+    <fieldset disabled={create.isPending} class="grid gap-3.5 overflow-auto px-[22px] pt-1 pb-5">
       <label class="field">
         Project name<input required maxlength="100" autocomplete="off" bind:value={name} />
       </label>
@@ -70,11 +71,16 @@
       </p>
       <label class="field">
         Lead
-        <select required bind:value={leadId} disabled={!members.data} aria-describedby="lead-hint">
-          {#each members.data ?? [] as member (member.id)}<option value={member.id}>
-              {label(member)}
-            </option>{/each}
-        </select>
+        <Select
+          label="Lead"
+          required
+          searchPlaceholder="Find a person"
+          aria-describedby="lead-hint"
+          disabled={!members.data}
+          options={(members.data ?? []).map((x) => ({ value: x.id, label: label(x) }))}
+          unavailableLabel={members.data ? undefined : session.me.user.name}
+          bind:value={leadId}
+        />
       </label>
       <p class="-mt-1 text-xs text-muted-foreground" id="lead-hint">
         Check the lead’s account ID against their email in People before granting access.
@@ -88,10 +94,11 @@
       {/if}
       <label class="field">
         Visibility
-        <select bind:value={visibility}>
-          <option value="workspace">Workspace</option>
-          <option value="private">Private</option>
-        </select>
+        <Select
+          label="Visibility"
+          options={visibilities}
+          bind:value={() => visibility, (next) => (visibility = next as typeof visibility)}
+        />
       </label>
       <p class="-mt-1 text-xs text-muted-foreground">
         {visibility === 'private'
@@ -99,7 +106,7 @@
           : 'All workspace members will have access.'}
       </p>
     </fieldset>
-    {#if create.isError}<p class="px-5 pb-3 text-destructive" role="alert">
+    {#if create.isError}<p class="px-[22px] pb-3 text-destructive" role="alert">
         {failure(create.error)}
       </p>{/if}
     <footer class="dialog-footer">

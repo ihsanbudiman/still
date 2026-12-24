@@ -9,6 +9,7 @@
     refresh,
     changed,
     reapply,
+    retry,
     children
   }: {
     pending: boolean;
@@ -17,6 +18,7 @@
     refresh: () => Promise<void>;
     changed: boolean;
     reapply: () => void;
+    retry?: () => void;
     children: Snippet;
   } = $props();
   let updating = $state(false);
@@ -25,7 +27,11 @@
 {#if !pending && (error || changed)}
   <div class="my-2 rounded-lg border p-2">
     <p role="alert">{error ? failure(error) : 'This changed while you were editing.'}</p>
-    {#if conflict || changed}
+    {#if retry && !conflict && !changed}
+      <div class="mt-1 flex flex-wrap gap-1">
+        <Button size="sm" disabled={updating} onclick={retry}>Retry</Button>
+      </div>
+    {:else if conflict || changed}
       <p class="text-muted-foreground">
         Your draft is kept. Refresh to compare it with the latest version.
       </p>

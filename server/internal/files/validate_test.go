@@ -60,29 +60,33 @@ func TestMultipartValidation(t *testing.T) {
 		name, declared string
 		data           []byte
 		want           string
+		image          bool
 	}{
-		{"猫.PNG", "image/png", pic, "image/png"},
-		{"image.jpeg", "application/octet-stream", jpg.Bytes(), "image/jpeg"},
-		{"notes.txt", "text/plain; charset=utf-8", []byte("hello\n🌎"), "text/plain"},
-		{"doc.pdf", "", []byte("%PDF-1.7\n%%EOF\n"), "application/pdf"},
-		{"bad.pdf", "application/pdf", []byte("%PDF-no trailer"), ""},
-		{"../name.txt", "", []byte("a"), ""},
-		{`c:\dir\file.txt`, "", []byte("a"), ""},
-		{"name\u202etxt.txt", "", []byte("a"), ""},
-		{strings.Repeat("x", 237) + ".txt", "", []byte("a"), ""},
-		{"empty.txt", "text/plain", nil, ""},
-		{"broken.txt", "text/plain", []byte{255, 254, 253}, ""},
-		{"active.txt", "text/plain", []byte("<html>"), ""},
-		{"active.svg", "image/svg+xml", []byte("<svg/>"), ""},
-		{"wrong.png", "image/jpeg", pic, ""},
-		{"fake.jpg", "", pic, ""},
-		{"broken.png", "image/png", pic[:len(pic)-12], ""},
-		{"wide.png", "", picture(t, 8193), ""},
+		{"猫.PNG", "image/png", pic, "image/png", true},
+		{"image.jpeg", "application/octet-stream", jpg.Bytes(), "image/jpeg", true},
+		{"notes.txt", "text/plain; charset=utf-8", []byte("hello\n🌎"), "text/plain", false},
+		{"doc.pdf", "", []byte("%PDF-1.7\n%%EOF\n"), "application/pdf", false},
+		{"bad.pdf", "application/pdf", []byte("%PDF-no trailer"), "application/octet-stream", false},
+		{"report.csv", "text/csv", []byte("a,b\n1,2\n"), "application/octet-stream", false},
+		{"archive.zip", "application/zip", []byte("PK\x03\x04"), "application/octet-stream", false},
+		{"noext", "", []byte("raw bytes"), "application/octet-stream", false},
+		{"broken.txt", "text/plain", []byte{255, 254, 253}, "application/octet-stream", false},
+		{"active.txt", "text/plain", []byte("<html>"), "application/octet-stream", false},
+		{"active.svg", "image/svg+xml", []byte("<svg/>"), "application/octet-stream", false},
+		{"wrong.png", "image/jpeg", pic, "application/octet-stream", false},
+		{"fake.jpg", "", pic, "application/octet-stream", false},
+		{"broken.png", "image/png", pic[:len(pic)-12], "application/octet-stream", false},
+		{"wide.png", "", picture(t, 8193), "application/octet-stream", false},
+		{"../name.txt", "", []byte("a"), "", false},
+		{`c:\dir\file.txt`, "", []byte("a"), "", false},
+		{"name\u202etxt.txt", "", []byte("a"), "", false},
+		{strings.Repeat("x", 237) + ".txt", "", []byte("a"), "", false},
+		{"empty.txt", "text/plain", nil, "", false},
 	} {
 		r := multipartRequest(t, "/", tc.name, tc.declared, tc.data, false)
 		meta, data, err := readFile(httptest.NewRecorder(), r)
-		if (err == nil) != (tc.want != "") || meta.MediaType != tc.want || err == nil && !bytes.Equal(data, tc.data) {
-			t.Errorf("%q: %q, %v", tc.name, meta.MediaType, err)
+		if (err == nil) != (tc.want != "") || meta.MediaType != tc.want || meta.Image != tc.image || err == nil && !bytes.Equal(data, tc.data) {
+			t.Errorf("%q: media=%q image=%v err=%v", tc.name, meta.MediaType, meta.Image, err)
 		}
 	}
 	r := multipartRequest(t, "/", "file.txt", "", []byte("hello"), true)

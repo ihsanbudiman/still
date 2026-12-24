@@ -94,7 +94,7 @@
     : (comment.parentId ? 'Reply by ' : 'Comment by ') + comment.author.name}
   {@attach active ? revealActive : undefined}
 >
-  {#if !comment.deleted}<Avatar person={comment.author} />{/if}
+  {#if !comment.deleted}<Avatar person={comment.author} size={comment.parentId ? 20 : 28} />{/if}
   <div class="grow min-w-0">
     {#if comment.deleted}
       <p class="italic text-muted-foreground">Comment deleted.</p>
@@ -107,7 +107,7 @@
       </div>
     {/if}
     {#if anchor}
-      <div class="border-s-2 border-input ps-2 mb-2">
+      <div class="border-s-2 border-amber ps-2 mb-2">
         <blockquote class="whitespace-pre-wrap line-clamp-3" title={anchor.quote}>
           {anchor.quote}
         </blockquote>
@@ -136,17 +136,16 @@
       <RichDraft {options} {target} {refresh} {comment}>
         {#snippet actions()}
           {#each comment.reactions ?? [] as reaction (reaction.emoji)}
-            <Button
-              size="sm"
-              variant="outline"
+            <button
+              type="button"
+              class="ds-reaction disabled:pointer-events-none disabled:opacity-45"
               aria-pressed={reaction.mine}
-              class="aria-pressed:bg-accent aria-pressed:text-accent-foreground"
               disabled={busy || !writable}
               onclick={() => change(reaction.emoji)}
             >
               {reaction.emoji}
               {reaction.count}
-            </Button>
+            </button>
           {/each}
           {#if writable}
             <Button

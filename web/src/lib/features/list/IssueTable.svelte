@@ -12,6 +12,7 @@
     User
   } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
+  import { Checkbox, ProgressRing } from '$lib/design-system';
   import Avatar from '$lib/components/Avatar.svelte';
   import type { Issue, IssueOptions } from '$lib/api/client';
   import IssueType from '$lib/features/board/IssueType.svelte';
@@ -211,8 +212,7 @@
     <tr>
       {#if canWrite}
         <th scope="col" class="check">
-          <input
-            type="checkbox"
+          <Checkbox
             aria-label="Select all visible issues"
             title={matches > selectionLimit
               ? 'Select up to 200 matching issues individually'
@@ -267,8 +267,7 @@
           {#if canWrite}
             <td class="check">
               {#if row.matches}
-                <input
-                  type="checkbox"
+                <Checkbox
                   aria-label={'Select ' + issue.key}
                   checked={selected.has(issue.id)}
                   disabled={busy || (!selected.has(issue.id) && selected.size >= selectionLimit)}
@@ -302,18 +301,12 @@
                   {issue.title}
                 </span>
                 <span class="sr-only">{label(issue.type)}</span>
-                {#if issue.flagged}<Flag class="text-destructive size-3.5" /><span class="sr-only">
+                {#if issue.flagged}<Flag class="text-amber size-3.5" /><span class="sr-only">
                     Flagged
                   </span>{/if}
-                {#if !row.matches}<span class="context-label">Context</span>{/if}
+                {#if !row.matches}<span class="sr-only">Context</span>{/if}
                 {#if issue.childCount}
-                  <span class="progress" title="Child issues done">
-                    <span
-                      class="ring"
-                      style:--percent={(issue.childDone / issue.childCount) * 100 + '%'}
-                    ></span>
-                    {issue.childDone}/{issue.childCount}<span class="sr-only"> children done</span>
-                  </span>
+                  <ProgressRing done={issue.childDone} total={issue.childCount} />
                 {/if}
               </button>
             </div>
@@ -378,20 +371,24 @@
   }
   td {
     height: 38px;
-    border-bottom: 1px solid color-mix(in oklab, var(--border) 72%, transparent);
+    border-bottom: 1px solid var(--border-subtle);
     color: var(--secondary-foreground);
   }
   .epic {
-    background: color-mix(in oklab, var(--background), var(--muted) 45%);
+    background: color-mix(in oklab, var(--background), var(--muted) 40%);
   }
   .issue:hover {
-    background: var(--hover);
+    background: color-mix(in oklab, var(--background), var(--foreground) 2.2%);
   }
   .issue.chosen {
     background: var(--accent);
   }
-  :global(:root[data-keyboard]) .issue:not(.chosen):focus-within {
-    background: var(--hover);
+  .issue.context td {
+    opacity: 0.45;
+  }
+  .issue.context:hover td,
+  .issue.context.chosen td {
+    opacity: 1;
   }
   .issue button {
     border-radius: 6px;
@@ -400,45 +397,12 @@
     width: 36px;
     padding: 0 0 0 12px;
   }
-  input {
-    width: 15px;
-    height: 15px;
+  .check :global(input) {
     vertical-align: middle;
-    cursor: pointer;
-  }
-  @media (forced-colors: none) {
-    input {
-      appearance: none;
-      display: grid;
-      place-items: center;
-      border-radius: 4.5px;
-      background: var(--card);
-      box-shadow: inset 0 0 0 1.3px var(--input);
-    }
-    input:hover {
-      box-shadow: inset 0 0 0 1.3px var(--muted-foreground);
-    }
-    input:checked,
-    input:indeterminate {
-      background: var(--accent-foreground);
-      box-shadow: none;
-    }
-    input:checked::after,
-    input:indeterminate::after {
-      content: '';
-      width: 8px;
-      border-bottom: 2px solid var(--background);
-    }
-    input:checked:not(:indeterminate)::after {
-      height: 5px;
-      border-left: 2px solid var(--background);
-      transform: translateY(-1px) rotate(-45deg);
-    }
   }
   .summary,
   .open,
   .cell,
-  .progress,
   .group-heading button {
     display: flex;
     align-items: center;
@@ -460,37 +424,15 @@
   .epic .open {
     font-weight: 600;
   }
-  .done .summary-text,
-  .context .summary-text {
+  .done .summary-text {
     color: var(--muted-foreground);
   }
-  .key,
-  .progress,
-  .context-label {
+  .key {
     flex: none;
     font-weight: 400;
     font-size: 12px;
     color: var(--muted-foreground);
-  }
-  .key {
     min-width: 50px;
-  }
-  .context-label {
-    font-size: 11px;
-    border: 1px solid var(--input);
-    border-radius: 5px;
-    padding: 0 4px;
-  }
-  .progress {
-    font-size: 11.5px;
-    gap: 4px;
-  }
-  .ring {
-    width: 13px;
-    height: 13px;
-    border-radius: 50%;
-    background: conic-gradient(var(--green) var(--percent), var(--input) 0);
-    mask: radial-gradient(circle, transparent 43%, black 48%);
   }
   .toggle,
   .more button {
@@ -544,17 +486,23 @@
   .tag {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 1px 5px;
+    gap: 5px;
+    height: 20px;
+    padding: 0 7px;
     border-radius: 6px;
-    font-size: 12px;
-    background: var(--muted);
+    font-size: 11.5px;
+    font-weight: 500;
+    box-shadow: inset 0 0 0 1px var(--border);
+    color: var(--secondary-foreground);
+    background: transparent;
+    white-space: nowrap;
     margin-right: 3px;
   }
   .tag > span {
     width: 7px;
     height: 7px;
     border-radius: 50%;
+    flex: none;
   }
   .status {
     width: 122px;
@@ -587,7 +535,7 @@
     display: none;
   }
   @media (hover: hover) {
-    table:not(.selecting) .issue:not(:hover, :focus-within) input,
+    table:not(.selecting) .issue:not(:hover, :focus-within) :global(input),
     .issue:not(:hover, :focus-within) .more button:not([aria-expanded]) {
       opacity: 0;
     }
@@ -657,7 +605,7 @@
   }
   @container issue-summary (max-width:280px) {
     .key,
-    .progress {
+    :global(.ds-progress-ring) {
       position: absolute;
       width: 1px;
       height: 1px;
@@ -686,9 +634,6 @@
     }
     td {
       height: 44px;
-    }
-    .context-label {
-      font-size: 10px;
     }
   }
   @container (max-width:365px) {

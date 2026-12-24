@@ -2,7 +2,7 @@
 
 Each phase starts with a plan and scoped implementation. Two independent reviews examine the candidate, covering correctness and security plus product behavior and maintainability. A separate QA run exercises observable outcomes. A failing gate reopens the work. Record fixes, rechecks and material test gaps before closing the phase. All fixture data and services are local. Third-party integrations are deferred.
 
-See [Release 1 verification](#release-1-verification) for the latest browser, recovery, load and review evidence.
+See [Release 1 verification](#release-1-verification) for the browser, recovery, load and review evidence for M0–M7. The [interface comparison](ui-parity.md) covers the follow-up work on page layouts, keyboard focus and draft recovery.
 
 ## M0
 

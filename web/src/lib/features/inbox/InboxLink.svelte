@@ -23,7 +23,7 @@
     <Inbox />Inbox
     {#if count.isSuccess && count.data && count.data.unread > 0}
       <span
-        class="ml-auto rounded-full bg-hover-strong px-1.5 text-[11.5px] font-medium leading-[17px] tabular-nums text-foreground"
+        class="ml-auto rounded-[9px] bg-hover-strong px-1.5 text-[11.5px] font-medium leading-[17px] tabular-nums text-foreground"
         aria-live="polite"
       >
         {count.data.unread} <span class="sr-only">unread</span>

@@ -1,12 +1,17 @@
 import type { JSONContent } from '@tiptap/core';
 import type { DocSummary, InlineCommentInput, IssueComment, RichText } from '$lib/api/client';
 import type { Highlight, Passage } from '../issues/editor';
+import type { IssueSeed } from '../board/configuration';
 import { textOf } from '../issues/document';
 
 export function chipIds(body?: JSONContent) {
   const ids = new Set<string>();
   function visit(node: JSONContent) {
-    if (node.type === 'issueChip' && typeof node.attrs?.id === 'string') ids.add(node.attrs.id);
+    if (
+      ['issueChip', 'issueChildren'].includes(node.type ?? '') &&
+      typeof node.attrs?.id === 'string'
+    )
+      ids.add(node.attrs.id);
     node.content?.forEach(visit);
   }
   if (body) visit(body);
@@ -91,28 +96,56 @@ export function inlineInput(
   };
 }
 
+// Start an issue from selected page text: its first line becomes the title,
+// and the description quotes all of it with a link back to the page.
+export function issueSeed(page: DocSummary, passage: Passage, origin: string): IssueSeed {
+  const lines = passage.quote
+    .split('\n')
+    .map((line) => line.replaceAll('\uFFFC', ' ').replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  let title = lines[0] ?? '';
+  // The title field counts UTF-16 units. Don't cut a character in half.
+  if (title.length > 255) {
+    title = '';
+    for (const char of lines[0]) {
+      if (title.length + char.length > 254) break;
+      title += char;
+    }
+    title = title.trimEnd() + '…';
+  }
+  const paragraph = (content: JSONContent[]) => ({ type: 'paragraph', content });
+  const href = origin + pagePath(page.id);
+  const source = paragraph([
+    { type: 'text', text: 'From ' },
+    { type: 'text', text: page.title, marks: [{ type: 'link', attrs: { href } }] }
+  ]);
+  const quote = lines.map((text) => paragraph([{ type: 'text', text }]));
+  return {
+    id: [page.id, page.version, passage.start, passage.end].join('/'),
+    title,
+    body: {
+      type: 'doc',
+      content: [...(quote.length ? [{ type: 'blockquote', content: quote }] : []), source]
+    }
+  };
+}
+
 // The page and discussion are separate reads. Only decorate placements the
-// server returned, and only if they still quote the text currently on screen.
+// server returned for the version on screen. The text may differ from the
+// quote if it was edited after the comment.
 export function threadHighlights(
   text: string,
   threads: IssueComment[],
   pageVersion: number,
   active?: string
 ): Highlight[] {
-  const chars = Array.from(text);
+  const { length } = Array.from(text);
   const highlights: Highlight[] = [];
   for (const { id, anchor } of threads) {
     if (!anchor || anchor.placementVersion !== pageVersion || (anchor.resolved && id !== active))
       continue;
-    const { currentStart: start, currentEnd: end, quote } = anchor;
-    if (
-      start !== undefined &&
-      end !== undefined &&
-      start >= 0 &&
-      end > start &&
-      end <= chars.length &&
-      chars.slice(start, end).join('') === quote
-    ) {
+    const { currentStart: start, currentEnd: end } = anchor;
+    if (start !== undefined && end !== undefined && start >= 0 && end > start && end <= length) {
       highlights.push({ id, start, end });
     }
   }

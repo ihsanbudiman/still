@@ -6,7 +6,7 @@
   import { getHistory, type IssueOptions } from '$lib/api/client';
   import { useSession } from '$lib/state/session';
   import { failure, retryable } from '$lib/state/requests';
-  import { Button } from '$lib/components/ui/button';
+  import { Button, SegmentedControl } from '$lib/design-system';
   import Avatar from '$lib/components/Avatar.svelte';
   import Discussion from '../collaboration/Discussion.svelte';
   import Time from '../collaboration/Time.svelte';
@@ -52,6 +52,7 @@
     'worklog.delete': 'removed a time entry',
     'estimate.set': 'updated the time estimate',
     'link.create': 'added a link',
+    'link.update': 'changed a link',
     'link.delete': 'removed a link'
   };
   let tab = $state<(typeof tabs)[number]>('Comments');
@@ -77,19 +78,7 @@
       historyPage = Math.max(1, history.data.pageCount);
   });
   const id = $props.id();
-  let group: HTMLDivElement;
-  function switchTab(e: KeyboardEvent, index: number) {
-    if (e.isComposing) return;
-    let next;
-    if (e.key === 'ArrowRight') next = (index + 1) % tabs.length;
-    else if (e.key === 'ArrowLeft') next = (index + tabs.length - 1) % tabs.length;
-    else if (e.key === 'Home') next = 0;
-    else if (e.key === 'End') next = tabs.length - 1;
-    else return;
-    e.preventDefault();
-    tab = tabs[next];
-    group.querySelectorAll('button')[next].focus();
-  }
+  let group = $state<HTMLDivElement | null>(null);
 
   async function commentShortcut(event: KeyboardEvent) {
     if (
@@ -137,31 +126,19 @@
 <svelte:window onkeydown={commentShortcut} />
 
 <div class="mt-[26px] flex flex-wrap items-center justify-between gap-2 mb-2">
-  <div
-    role="tablist"
-    aria-label="Activity"
-    class="inline-flex bg-muted rounded-lg p-0.5 font-medium"
-    bind:this={group}
-  >
-    {#each tabs as item, index}
-      <button
-        type="button"
-        role="tab"
-        aria-selected={tab === item}
-        tabindex={tab === item ? 0 : -1}
-        id={id + item}
-        aria-controls={id + '-stream'}
-        onclick={() => (tab = item)}
-        onkeydown={(e) => switchTab(e, index)}
-        class="rounded-md py-1 px-2 text-muted-foreground aria-selected:text-foreground aria-selected:bg-card"
-      >
-        {item}
-        {#if item === 'Comments' && commentCount}
-          <span aria-hidden="true" class="tabular-nums">{commentCount}</span>
-        {/if}
-      </button>
-    {/each}
-  </div>
+  <SegmentedControl
+    kind="tabs"
+    label="Activity"
+    idPrefix={id}
+    controls={id + '-stream'}
+    items={tabs.map((name) => ({
+      id: name,
+      label: name,
+      count: name === 'Comments' ? commentCount : undefined
+    }))}
+    bind:value={tab}
+    bind:ref={group}
+  />
   {#if tab !== 'Time'}
     <Button
       variant="ghost"

@@ -27,6 +27,15 @@ describe('page table constraints', () => {
     }
   });
 
+  it('keeps story lists at the top level and counts them as references', () => {
+    const story = schema.node('issueChildren', { id: 'a44d4a55-819d-44ae-b359-19154b386797' });
+    expect(contentProblem(schema.node('doc', null, story).content)).toBeUndefined();
+    const quote = schema.node('blockquote', null, story);
+    expect(contentProblem(schema.node('doc', null, quote).content)).toContain('top level');
+    const many = schema.node('doc', null, Array(257).fill(story));
+    expect(contentProblem(many.content)).toContain('at most 256');
+  });
+
   it('rejects growth past each limit without changing the document or selection', () => {
     for (const [node, command] of [
       [table(1, 20), addColumnAfter],

@@ -14,7 +14,7 @@
     type BatchResult,
     type Worklog
   } from '$lib/api/client';
-  import { Button } from '$lib/components/ui/button';
+  import { Button, DatePicker } from '$lib/design-system';
   import { useSession } from '$lib/state/session';
   import { failure, retryable } from '$lib/state/requests';
   import { dayLabel } from '../timeline/calendar';
@@ -171,12 +171,16 @@
           {duration(data.totalMinutes)}{estimate ? ' of ' + duration(estimate) : ''}
         </span>
         {#if estimate}
-          <progress
-            class="flex-1 max-w-[120px] h-[5px] rounded-full accent-(--blue)"
-            max={estimate}
-            value={Math.min(estimate, data.totalMinutes)}
+          <span
+            class="tmb"
+            role="progressbar"
             aria-label="Time logged against estimate"
-          ></progress>
+            aria-valuemin={0}
+            aria-valuemax={estimate}
+            aria-valuenow={Math.min(estimate, data.totalMinutes)}
+          >
+            <i style:width={Math.min(100, (data.totalMinutes / estimate) * 100) + '%'}></i>
+          </span>
         {/if}
       {:else}
         <span class="text-muted-foreground">{writable && data ? 'Log time' : 'View time'}</span>
@@ -283,15 +287,17 @@
             {#if form.kind === 'log'}
               <label class="field flex-1 basis-36">
                 Date
-                <input
-                  type="date"
-                  value={form.workedOn}
+                <DatePicker
+                  label="Date"
                   required
+                  clearable={false}
                   disabled={draft.pending}
-                  oninput={(event) => {
-                    if (form?.kind === 'log')
-                      draft.value = { ...form, workedOn: event.currentTarget.value };
-                  }}
+                  bind:value={
+                    () => (form?.kind === 'log' ? form.workedOn : ''),
+                    (workedOn) => {
+                      if (form?.kind === 'log') draft.value = { ...form, workedOn };
+                    }
+                  }
                 />
               </label>
             {/if}
@@ -388,3 +394,20 @@
     <Pager name="time entries" {page} total={data.pageCount} go={(n) => (page = n)} />
   </div>
 {/if}
+
+<style>
+  .tmb {
+    flex: 1;
+    max-width: 120px;
+    height: 5px;
+    border-radius: 3px;
+    background: var(--muted);
+    overflow: hidden;
+  }
+  .tmb i {
+    display: block;
+    height: 100%;
+    background: var(--blue);
+    border-radius: 3px;
+  }
+</style>

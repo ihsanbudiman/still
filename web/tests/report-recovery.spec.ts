@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { button, card, combo } from './board-fixtures';
+import { button, card, choose, combo } from './board-fixtures';
 import { reportSample } from './reports-fixtures';
 
 for (const view of ['burndown', 'timeline'] as const) {
@@ -117,9 +117,9 @@ test('A denied sprint suppresses other units and date windows until access retur
       }
     });
   });
-  await combo(page, 'Estimate by').selectOption('issues');
+  await choose(combo(page, 'Estimate by'), 'issues');
   await expect(page.getByRole('alert')).toContainText('Sprint hidden.');
-  await combo(page, 'Estimate by').selectOption('points');
+  await choose(combo(page, 'Estimate by'), 'points');
   await expect(page.getByRole('alert')).toContainText('Could not reload points.');
   await expect(card(page, issue.key)).toHaveCount(0);
   await expect(page.getByRole('slider')).toHaveCount(0);

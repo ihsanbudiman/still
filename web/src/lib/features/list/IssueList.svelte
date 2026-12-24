@@ -31,6 +31,7 @@
     type IssueRef
   } from '$lib/api/client';
   import { Button } from '$lib/components/ui/button';
+  import { EmptyState, inputModality, restoreFocus as returnTo } from '$lib/design-system';
   import { failure, newRetryKey, retryable } from '$lib/state/requests';
   import { useSession } from '$lib/state/session';
   import { useDeleteIssues } from '$lib/state/delete-issues';
@@ -193,8 +194,8 @@
     const previous = target?.anchor;
     target = undefined;
     void tick().then(() => {
-      if (previous?.isConnected && !previous.disabled) previous.focus({ preventScroll: true });
-      else focusFirst();
+      if (previous?.isConnected && !previous.disabled) returnTo(previous);
+      else if (inputModality() === 'keyboard') focusFirst();
     });
   }
   function focusFirst(key?: string) {
@@ -479,152 +480,163 @@
 {#if canWrite && tooMany}<p class="message">
     Select up to 200 matching issues individually, or narrow your filters.
   </p>{/if}
-<div
-  bind:this={region}
-  {@attach focusWhenScrollable}
-  role="region"
-  aria-label="Issue list"
-  aria-busy={view.isFetching}
-  class="relative flex-1 min-h-0 overflow-auto scroll-pt-9 outline-offset-[-2px]"
->
-  {#if data && entries.length}
-    <IssueTable
-      {entries}
-      {options}
-      {params}
-      {collapsed}
-      {selected}
-      matches={available.length}
-      {hidden}
-      {panelKey}
-      sort={(key) => update(sortBy(params, key), key)}
-      collapse={(id) => (collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id))}
-      {select}
-      {selectAll}
-      {openIssue}
-      {canWrite}
-      create={canWrite && createIssue ? () => createIssue?.() : undefined}
-      {edit}
-      {busy}
-    />
-  {:else if data}
-    <section aria-live="polite" class="grid justify-items-center gap-1 px-5 py-14 text-center">
-      <span
-        class="grid place-items-center mb-2.5 size-11 rounded-xl shadow-raised text-muted-foreground"
-      >
-        {#if data.projectTotal}<SearchX />{:else}<List />{/if}
-      </span>
-      {#if !data.projectTotal}
-        <h2 class="text-sm font-semibold">No issues yet</h2>
-        {#if createIssue && canWrite}<Button
-            variant="outline"
-            class="mt-3"
-            onclick={() => createIssue?.()}
-          >
-            <Plus />New issue
-          </Button>{/if}
-      {:else if data.total && data.page > data.pageCount}
-        <h2 class="text-sm font-semibold">This page is empty</h2>
-        <Button variant="outline" class="mt-3" onclick={() => goToPage(data.pageCount)}>
-          Go to last page
-        </Button>
-      {:else}
-        <h2 class="text-sm font-semibold">No issues match</h2>
-        <p class="text-muted-foreground">Try another search, or remove a filter.</p>
-        {#if presetName(params) !== 'Default view'}
-          <Button
-            variant="outline"
-            class="mt-3"
-            onclick={() => {
-              update(withPreset(params, 'Default view'));
-              input?.focus();
-            }}
-          >
-            Clear filters
-          </Button>
+<div class="relative flex flex-1 min-h-0 flex-col">
+  <div
+    bind:this={region}
+    {@attach focusWhenScrollable}
+    role="region"
+    aria-label="Issue list"
+    aria-busy={view.isFetching}
+    class="relative flex-1 min-h-0 overflow-auto scroll-pt-9 outline-offset-[-2px]"
+  >
+    {#if data && entries.length}
+      <IssueTable
+        {entries}
+        {options}
+        {params}
+        {collapsed}
+        {selected}
+        matches={available.length}
+        {hidden}
+        {panelKey}
+        sort={(key) => update(sortBy(params, key), key)}
+        collapse={(id) => (collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id))}
+        {select}
+        {selectAll}
+        {openIssue}
+        {canWrite}
+        create={canWrite && createIssue ? () => createIssue?.() : undefined}
+        {edit}
+        {busy}
+      />
+    {:else if data}
+      <section aria-live="polite">
+        {#if !data.projectTotal}
+          <EmptyState title="No issues yet">
+            {#snippet icon()}<List />{/snippet}
+            {#snippet actions()}
+              {#if createIssue && canWrite}<Button
+                  variant="outline"
+                  onclick={() => createIssue?.()}
+                >
+                  <Plus />New issue
+                </Button>{/if}
+            {/snippet}
+          </EmptyState>
+        {:else if data.total && data.page > data.pageCount}
+          <EmptyState title="This page is empty">
+            {#snippet icon()}<SearchX />{/snippet}
+            {#snippet actions()}
+              <Button variant="outline" onclick={() => goToPage(data.pageCount)}>
+                Go to last page
+              </Button>
+            {/snippet}
+          </EmptyState>
+        {:else}
+          <EmptyState title="No issues match" description="Try another search, or remove a filter.">
+            {#snippet icon()}<SearchX />{/snippet}
+            {#snippet actions()}
+              <div class="flex flex-wrap justify-center gap-2">
+                {#if presetName(params) !== 'Default view'}
+                  <Button
+                    variant="outline"
+                    onclick={() => {
+                      update(withPreset(params, 'Default view'));
+                      input?.focus();
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                {/if}
+                {#if readGroup(params) !== 'parent'}<Button
+                    variant="ghost"
+                    onclick={() => update(patch(params, { group: 'parent' }))}
+                  >
+                    Show epics in parent view
+                  </Button>{/if}
+              </div>
+            {/snippet}
+          </EmptyState>
         {/if}
-        {#if readGroup(params) !== 'parent'}<Button
-            variant="ghost"
-            onclick={() => update(patch(params, { group: 'parent' }))}
-          >
-            Show epics in parent view
-          </Button>{/if}
-      {/if}
-    </section>
-  {:else if view.isPending}
-    <p role="status" class="p-5 text-center text-muted-foreground">Loading issues…</p>
-  {/if}
-</div>
-{#if canWrite && active.length}
-  <div class="bulk" role="group" aria-label="Bulk actions">
-    <span class="px-2 font-medium">{active.length} selected</span>
-    {#each bulkActions.filter((item) => item.picker !== 'sprintId' || active.every(canPlan)) as action}
+      </section>
+    {:else if view.isPending}
+      <p role="status" class="p-5 text-center text-muted-foreground">Loading issues…</p>
+    {/if}
+  </div>
+  {#if canWrite && active.length}
+    <div class="bulk" role="group" aria-label="Bulk actions">
+      <span class="bulk-count">{active.length} selected</span>
+      <span class="vl" aria-hidden="true"></span>
+      {#each bulkActions.filter((item) => item.picker !== 'sprintId' || active.every(canPlan)) as action}
+        {#if action.picker === 'delete'}<span class="vl" aria-hidden="true"></span>{/if}
+        <Button
+          variant={action.picker === 'delete' ? 'destructive-ghost' : 'ghost'}
+          disabled={busy}
+          class="px-2"
+          aria-label={action.label}
+          title={action.label}
+          aria-haspopup="dialog"
+          onclick={(e) => bulk(e.currentTarget, action.picker)}
+        >
+          <action.icon /><span class="action-label">{action.label}</span>
+        </Button>
+      {/each}
+      <span class="vl" aria-hidden="true"></span>
       <Button
         variant="ghost"
-        disabled={busy}
-        class="px-2"
-        aria-label={action.label}
-        title={action.label}
-        aria-haspopup="dialog"
-        onclick={(e) => bulk(e.currentTarget, action.picker)}
+        size="icon"
+        aria-label="Clear selection"
+        onclick={() => {
+          selected.clear();
+          focusFirst();
+        }}
       >
-        <action.icon /><span class="action-label">{action.label}</span>
+        <X />
       </Button>
-    {/each}
-    <Button
-      variant="ghost"
-      size="icon"
-      aria-label="Clear selection"
-      onclick={() => {
-        selected.clear();
-        focusFirst();
-      }}
-    >
-      <X />
-    </Button>
-  </div>
-{/if}
-<footer>
-  {#if data}
-    <div role="status" class="flex gap-3.5 tabular-nums">
-      <span>{data.total} {data.total === 1 ? 'issue' : 'issues'}</span>
-      <span>{data.points} {data.points === 1 ? 'point' : 'points'}</span>
-      <span>{data.done} done</span>
     </div>
-    {#if data.pageCount > 1 || data.page > 1}
-      <nav aria-label="Issue pages" class="flex items-center gap-1 ml-auto">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Previous page"
-          disabled={data.page <= 1}
-          onclick={() => goToPage(data.page - 1)}
-        >
-          <ChevronLeft />
-        </Button>
-        <span>Page {data.page} of {Math.max(1, data.pageCount)}</span>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Next page"
-          disabled={data.page >= data.pageCount}
-          onclick={() => goToPage(data.page + 1)}
-        >
-          <ChevronRight />
-        </Button>
-      </nav>
-    {/if}
   {/if}
-  <ListTools
-    {options}
-    userId={session.me.user.id}
-    {params}
-    {openShortcuts}
-    exportIds={session.me.permissions.includes('csv.export')
-      ? active.map((issue) => issue.id)
-      : undefined}
-  />
-</footer>
+  <footer>
+    {#if data}
+      <div role="status" class="flex gap-3.5 tabular-nums">
+        <span>{data.total} {data.total === 1 ? 'issue' : 'issues'}</span>
+        <span>{data.points} {data.points === 1 ? 'point' : 'points'}</span>
+        <span>{data.done} done</span>
+      </div>
+      {#if data.pageCount > 1 || data.page > 1}
+        <nav aria-label="Issue pages" class="flex items-center gap-1 ml-auto">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Previous page"
+            disabled={data.page <= 1}
+            onclick={() => goToPage(data.page - 1)}
+          >
+            <ChevronLeft />
+          </Button>
+          <span>Page {data.page} of {Math.max(1, data.pageCount)}</span>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Next page"
+            disabled={data.page >= data.pageCount}
+            onclick={() => goToPage(data.page + 1)}
+          >
+            <ChevronRight />
+          </Button>
+        </nav>
+      {/if}
+    {/if}
+    <ListTools
+      {options}
+      userId={session.me.user.id}
+      {params}
+      {openShortcuts}
+      exportIds={session.me.permissions.includes('csv.export')
+        ? active.map((issue) => issue.id)
+        : undefined}
+    />
+  </footer>
+</div>
 {#if target && data && !panelKey}
   {#key target}
     <IssueActions
@@ -646,7 +658,6 @@
 
 <style>
   footer,
-  .bulk,
   .message {
     display: flex;
     flex-wrap: wrap;
@@ -669,15 +680,32 @@
     overflow-wrap: anywhere;
   }
   .bulk {
-    align-self: center;
-    max-width: calc(100% - 16px);
-    margin: 8px auto;
+    position: absolute;
+    left: 50%;
+    bottom: 44px;
+    translate: -50% 0;
+    display: flex;
+    align-items: center;
     gap: 2px;
     padding: 5px;
     border-radius: 11px;
     background: var(--popover);
     box-shadow: var(--popup);
-    z-index: 2;
+    z-index: 9;
+    max-width: calc(100% - 24px);
+    overflow-x: auto;
+    animation: ds-up 0.18s cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+  .bulk-count {
+    padding: 0 10px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .vl {
+    width: 1px;
+    height: 18px;
+    background: var(--border);
+    flex: none;
   }
   @container (max-width:620px) {
     .action-label {

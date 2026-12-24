@@ -1,16 +1,27 @@
 <script lang="ts" module>
   import { Editor, getSchema, type NodeViewRenderer } from '@tiptap/core';
-  import { extensions } from './extensions';
+  import { extensions, projectIssue } from './extensions';
   import Placeholder from '@tiptap/extension-placeholder';
   import { DOMSerializer, Slice } from '@tiptap/pm/model';
   import { pasted, safeLink, cleanDocument, textOf } from './document';
 
   const renderSchema = getSchema(extensions(false, () => undefined));
+  const pageSchema = getSchema(extensions(true, () => undefined));
+  // Tiptap opens an empty document when it meets a block it does not know.
+  // Saving that would erase the page, so check before opening an editor.
+  function readable(body: RichText, page: boolean) {
+    try {
+      (page ? pageSchema : renderSchema).nodeFromJSON(body);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   const serializer = DOMSerializer.fromSchema(renderSchema);
 </script>
 
 <script lang="ts">
-  import { onMount, tick, untrack } from 'svelte';
+  import { getAllContexts, mount, onMount, tick, unmount, untrack, type Component } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import {
     Baseline,
@@ -34,16 +45,37 @@
   } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { AtSign, ImagePlus, ListChecks, SquareCheck, Table2, Heading1 } from '@lucide/svelte';
-  import { searchIssues, type RichText, type IssueRef } from '$lib/api/client';
+  import {
+    AtSign,
+    Bookmark,
+    ImagePlus,
+    ListChecks,
+    SquareCheck,
+    Table2,
+    Heading1
+  } from '@lucide/svelte';
+  import {
+    getDocAttachments,
+    getIssueAttachments,
+    searchIssues,
+    type Attachment,
+    type Person,
+    type RichText,
+    type IssueRef
+  } from '$lib/api/client';
   import { failure, newRetryKey, retryable } from '$lib/state/requests';
   import { useSession } from '$lib/state/session';
   import { useProjectDenial } from '$lib/state/project-denial';
   import { uploadAttachment, type AttachmentTarget } from '../files/transport';
+  import { fileProblem } from '../files/validation';
   import { passage, highlightsFor, nextThread } from './projection';
   import { editorClipboard } from './editor-clipboard';
   import { canInsertTable, contentGuard, contentProblem } from './editor-rules';
+  import IssueChildren from './IssueChildren.svelte';
   import EditorMenu from './EditorMenu.svelte';
+  import { floatAt } from './float';
+  import IssueTypeIcon from '../board/IssueType.svelte';
+  import Avatar from '$lib/components/Avatar.svelte';
   import type { DocumentProps } from './editor';
 
   let {
@@ -68,14 +100,61 @@
   const client = useQueryClient();
   const denied = untrack(() => useProjectDenial(source?.options.project.id ?? ''));
   const picked = new SvelteMap<string, IssueRef>();
+  const pickedFiles = new SvelteMap<string, Attachment>();
+  function hasNodeType(node: RichText, type: string): boolean {
+    if (node.type === type) return true;
+    const content = node.content;
+    return Array.isArray(content) && content.some((child) => hasNodeType(child as RichText, type));
+  }
+  const hasFileRefs = $derived(
+    pickedFiles.size > 0 || (textOf(body).includes('\uFFFC') && hasNodeType(body, 'privateFile'))
+  );
+  const fileRefs = createQuery(() => {
+    const target = source?.target;
+    const projectId = source?.options.project.id;
+    return {
+      queryKey: [...session.scope, 'attachments', projectId, target?.kind, target?.id, 'refs'],
+      enabled: !!target && !!projectId && hasFileRefs,
+      queryFn: async ({ signal }) => {
+        const load = target!.kind === 'issue' ? getIssueAttachments : getDocAttachments;
+        const first = await load(
+          target!.id,
+          new URLSearchParams({ page: '1', limit: '100' }),
+          signal
+        );
+        const items = [...first.items];
+        for (let page = 2; page <= first.pageCount; page++) {
+          const next = await load(
+            target!.id,
+            new URLSearchParams({ page: String(page), limit: '100' }),
+            signal
+          );
+          items.push(...next.items);
+        }
+        return items;
+      }
+    };
+  });
   const lookup = $derived(
-    source ? { ...source, issues: [...(source.issues ?? []), ...picked.values()] } : undefined
+    source
+      ? {
+          ...source,
+          issues: [...(source.issues ?? []), ...picked.values()],
+          attachments: [
+            ...(source.attachments ?? []),
+            ...(fileRefs.data ?? []),
+            ...pickedFiles.values()
+          ]
+        }
+      : undefined
   );
   const context = () => lookup;
   // Picker results are only a fallback for newly inserted, unsaved links.
   // Once the server supplies a link, a later deletion must not resurrect it.
   $effect(() => {
     for (const issue of source?.issues ?? []) picked.delete(issue.id);
+    for (const file of [...(source?.attachments ?? []), ...(fileRefs.data ?? [])])
+      pickedFiles.delete(file.id);
   });
 
   // Update only the contents of the leaf view, never the document, history
@@ -104,9 +183,38 @@
       // from turning its pointer events into an atom selection.
       stopEvent: (event) =>
         !update &&
-        node.type.name === 'issueChip' &&
+        (node.type.name === 'issueChip' || node.type.name === 'privateFile') &&
         event.target instanceof Element &&
         !!event.target.closest('a[href]')
+    };
+  };
+
+  // A story's list is a component of its own. It shares this page's session
+  // and cache, so it follows the story without touching the document.
+  const contexts = getAllContexts();
+  const childrenView: NodeViewRenderer = ({ node }) => {
+    const dom = document.createElement('div');
+    const view = untrack(() =>
+      mount(IssueChildren, {
+        target: dom,
+        context: contexts,
+        props: {
+          get issue() {
+            return projectIssue(lookup, String(node.attrs.id));
+          },
+          get options() {
+            return lookup?.options;
+          },
+          editing: !!update
+        }
+      })
+    );
+    return {
+      dom,
+      destroy: () => void unmount(view),
+      // Let its buttons and links work. Any other click selects the block.
+      stopEvent: (event) =>
+        event.target instanceof Element && !!event.target.closest('a[href],button')
     };
   };
 
@@ -131,8 +239,17 @@
   const imageAllowed = $derived(!!source?.target && session.me.permissions.includes('file.write'));
   let fileInput = $state<HTMLInputElement>();
   let uploading = $state(false);
+  const canDrop = $derived(imageAllowed && !disabled && !uploading);
+  let uploadingKind = $state<'image' | 'attachment'>('image');
   let uploadError = $state('');
-  let retry = $state.raw<{ file: File; key: string }>();
+  let dragging = $state(false);
+  let dragDepth = 0;
+  let retry = $state.raw<{
+    file: File;
+    key: string;
+    mode: 'image' | 'attachment';
+    at?: { from: number; to: number };
+  }>();
   let pendingFile: AbortController | undefined;
   // The session layout keys the editor by QueryClient. Also revoke local
   // capabilities if this same component is reused for another target.
@@ -141,50 +258,138 @@
     return () => {
       clipboard.clear();
       picked.clear();
+      pickedFiles.clear();
       pendingFile?.abort();
       pendingFile = undefined;
       retry = undefined;
       uploadError = '';
       editError = '';
+      dragDepth = 0;
+      dragging = false;
       if (uploading) busy?.(false);
       uploading = false;
     };
   });
 
-  async function insertImage(file: File, key = newRetryKey()) {
+  function hasFiles(event: DragEvent) {
+    return !!event.dataTransfer && Array.from(event.dataTransfer.types).includes('Files');
+  }
+  function isImageFile(file: File) {
+    const declared = file.type.split(';')[0].trim().toLowerCase();
+    if (declared === 'image/png' || declared === 'image/jpeg') return true;
+    if (!declared || declared === 'application/octet-stream')
+      return /\.(png|jpe?g)$/i.test(file.name);
+    return false;
+  }
+  function dragEnter(event: DragEvent) {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    if (!canDrop) return;
+    dragDepth++;
+    dragging = true;
+  }
+  function dragOver(event: DragEvent) {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = disabled || uploading ? 'none' : 'copy';
+    if (canDrop) dragging = true;
+  }
+  function dragLeave() {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) dragging = false;
+  }
+  function drop(event: DragEvent) {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    dragDepth = 0;
+    dragging = false;
+    if (disabled || uploading) return;
+    if (!imageAllowed) {
+      uploadError = 'Save the page or issue before attaching a file. Uploads require edit access.';
+      return;
+    }
+    const files = event.dataTransfer?.files;
+    if (!files?.length) return;
+    if (files.length > 1) {
+      uploadError = 'Drop one file at a time.';
+      return;
+    }
+    const file = files[0];
+    const inside = event.target instanceof Node && !!root?.contains(event.target);
+    const pos = inside
+      ? editor?.view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos
+      : undefined;
+    let at: { from: number; to: number } | undefined;
+    if (pos !== undefined && editor && pos >= 0 && pos <= editor.state.doc.content.size) {
+      // A drop under the text lands between blocks. Fill a blank line there
+      // instead of leaving it above the file.
+      const point = editor.state.doc.resolve(pos);
+      const above = point.parent.inlineContent ? null : point.nodeBefore;
+      const spot = above?.isTextblock && !above.content.size ? pos - 1 : pos;
+      at = { from: spot, to: spot };
+    }
+    if (isImageFile(file)) void uploadFile(file, 'image', newRetryKey(), at);
+    else void uploadFile(file, 'attachment', newRetryKey(), at);
+  }
+
+  async function uploadFile(
+    file: File,
+    mode: 'image' | 'attachment',
+    key = newRetryKey(),
+    at?: { from: number; to: number }
+  ) {
     const e = editor,
       target = source?.target;
     if (!e || !target || !imageAllowed || disabled || uploading) return;
     retry = undefined;
     uploadError = '';
-    if (
-      !['image/jpeg', 'image/png'].includes(file.type) ||
-      !file.size ||
-      file.size > 25 * 1024 * 1024
-    ) {
-      uploadError = 'Choose a PNG or JPEG image up to 25 MiB.';
-      return;
+    if (mode === 'image') {
+      if (!isImageFile(file) || !file.size || file.size > 25 * 1024 * 1024) {
+        uploadError = 'Choose a PNG or JPEG image up to 25 MiB.';
+        return;
+      }
+    } else {
+      const problem = fileProblem(file);
+      if (problem) {
+        uploadError = problem;
+        return;
+      }
     }
     const task = new AbortController();
     pendingFile = task;
     const before = e.state.doc;
     const uploadOwner = owner;
-    const at = { from: e.state.selection.from, to: e.state.selection.to };
+    const insertAt = at ?? { from: e.state.selection.from, to: e.state.selection.to };
+    uploadingKind = mode;
     uploading = true;
     busy?.(true);
     try {
       const fileInfo = await upload.mutateAsync({ target, file, key, signal: task.signal });
       if (e.isDestroyed || task.signal.aborted || uploadOwner !== owner || !source) return;
-      if (!e.state.doc.eq(before)) {
-        uploadError = 'The content changed. The uploaded image is available in Attachments.';
+      if (fileInfo.image) {
+        if (!e.state.doc.eq(before)) {
+          uploadError = 'The content changed. The uploaded image is available in Attachments.';
+        } else {
+          e.chain()
+            .focus()
+            .insertContentAt(insertAt, { type: 'privateImage', attrs: { id: fileInfo.id } })
+            .run();
+        }
       } else {
-        e.chain()
-          .focus()
-          .insertContentAt(at, { type: 'privateImage', attrs: { id: fileInfo.id } })
-          .run();
+        pickedFiles.set(fileInfo.id, fileInfo);
+        if (!e.state.doc.eq(before)) {
+          uploadError = 'The content changed. The uploaded file is available in Attachments.';
+        } else {
+          e.chain()
+            .focus()
+            .insertContentAt(insertAt, { type: 'privateFile', attrs: { id: fileInfo.id } })
+            .run();
+        }
       }
       source.uploaded?.(fileInfo);
-      await client.invalidateQueries({
+      // The file is in place. Do not refuse the next one while the list refreshes.
+      void client.invalidateQueries({
         queryKey: [
           ...session.scope,
           'attachments',
@@ -196,7 +401,7 @@
     } catch (error) {
       if (task.signal.aborted || uploadOwner !== owner) return;
       uploadError = failure(error);
-      if (retryable(error)) retry = { file, key };
+      if (retryable(error)) retry = { file, key, mode, at: insertAt };
     } finally {
       if (!task.signal.aborted) {
         upload.reset();
@@ -207,9 +412,23 @@
     }
   }
 
-  type Suggest = { mode: 'slash' | 'people' | 'issues'; from: number; to: number; query: string };
-  type Choice = { name: string; select: (e: Editor) => void };
+  type Suggest = {
+    mode: 'slash' | 'people' | 'issues' | 'stories';
+    from: number;
+    to: number;
+    query: string;
+  };
+  type Choice = {
+    name: string;
+    icon?: Component;
+    person?: Person;
+    type?: IssueRef['type'];
+    /** What to type for the same result without the menu. */
+    hint?: string;
+    select: (e: Editor) => void;
+  };
   let suggest = $state.raw<Suggest>();
+  const searching = $derived(suggest?.mode === 'issues' || suggest?.mode === 'stories');
   let selected = $state(0);
   let search = $state('');
   let list = $state<HTMLDivElement>();
@@ -217,18 +436,22 @@
   let inTable = $state(false);
   let allowTable = $state(false);
   $effect(() => {
-    const requested = suggest?.mode === 'issues' ? suggest.query : '';
+    const requested = searching ? suggest!.query : '';
     const timer = setTimeout(() => (search = requested), 150);
     return () => clearTimeout(timer);
   });
   const matches = createQuery(() => {
     const q = search;
     const project = source?.options.project;
+    const types = suggest?.mode === 'stories' ? ['story', 'epic'] : [];
     return {
-      queryKey: [...session.scope, 'search', project?.id, 'editor', q],
-      enabled: !!project && suggest?.mode === 'issues' && suggest.query === q,
-      queryFn: ({ signal }) =>
-        searchIssues(new URLSearchParams({ project: project!.key, q }), signal)
+      queryKey: [...session.scope, 'search', project?.id, 'editor', q, types],
+      enabled: !!project && searching && suggest?.query === q,
+      queryFn: ({ signal }) => {
+        const query = new URLSearchParams({ project: project!.key, q });
+        for (const type of types) query.append('type', type);
+        return searchIssues(query, signal);
+      }
     };
   });
   function insertTrigger(value: string) {
@@ -250,6 +473,7 @@
         .slice(0, 12)
         .map((p) => ({
           name: p.name,
+          person: p,
           select: (e) =>
             e
               .chain()
@@ -260,7 +484,8 @@
               ])
               .run()
         }));
-    if (suggest.mode === 'issues') {
+    if (suggest.mode === 'issues' || suggest.mode === 'stories') {
+      const stories = suggest.mode === 'stories';
       if (matches.isError || suggest.query !== search || !source) return [];
       const prefix = source.options.project.key + '-';
       return (matches.data ?? [])
@@ -268,37 +493,86 @@
         .slice(0, 12)
         .map((issue) => ({
           name: issue.key + ' · ' + issue.title,
+          type: issue.type,
           select: (e) => {
             if (!source?.issues?.some((ref) => ref.id === issue.id)) picked.set(issue.id, issue);
             e.chain()
               .focus()
-              .insertContent([
-                { type: 'issueChip', attrs: { id: issue.id } },
-                { type: 'text', text: ' ' }
-              ])
+              .insertContent(
+                stories
+                  ? // Leave a line to type on. Otherwise the next key replaces the block.
+                    [{ type: 'issueChildren', attrs: { id: issue.id } }, { type: 'paragraph' }]
+                  : [
+                      { type: 'issueChip', attrs: { id: issue.id } },
+                      { type: 'text', text: ' ' }
+                    ]
+              )
               .run();
           }
         }));
     }
-    const commands: Choice[] = actions
-      .filter(([key]) => !['bold', 'italic', 'strike', 'underline', 'code'].includes(key))
-      .map(([, name, , run]) => ({ name, select: run }));
-    if (pageMode) {
-      commands.unshift({
-        name: 'Heading 1',
-        select: (e) => e.chain().focus().toggleHeading({ level: 1 }).run()
+    const action = (key: (typeof actions)[number][0], hint?: string): Choice => {
+      const [, name, icon, select] = actions.find(([k]) => k === key)!;
+      return { name, icon, hint, select };
+    };
+    const commands: Choice[] = [
+      ...(pageMode
+        ? [
+            {
+              name: 'Heading 1',
+              icon: Heading1,
+              hint: '#',
+              select: (e: Editor) => e.chain().focus().toggleHeading({ level: 1 }).run()
+            }
+          ]
+        : []),
+      action('h2', '##'),
+      action('h3', '###'),
+      action('bulletList', '-'),
+      action('orderedList', '1.')
+    ];
+    if (pageMode)
+      commands.push({
+        name: 'Checklist',
+        icon: ListChecks,
+        hint: '[ ]',
+        select: (e) => e.chain().focus().toggleTaskList().run()
       });
-      commands.push({ name: 'Checklist', select: (e) => e.chain().focus().toggleTaskList().run() });
-      if (allowTable)
-        commands.push({
-          name: 'Table',
-          select: (e) =>
-            e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
-        });
-      if (source) commands.push({ name: 'Issue', select: () => insertTrigger('#') });
-    }
-    if (source) commands.push({ name: 'Mention', select: () => insertTrigger('@') });
-    if (imageAllowed) commands.push({ name: 'Image', select: () => fileInput?.click() });
+    if (imageAllowed)
+      commands.push({ name: 'Image', icon: ImagePlus, select: () => fileInput?.click() });
+    if (pageMode && allowTable)
+      commands.push({
+        name: 'Table',
+        icon: Table2,
+        select: (e) =>
+          e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
+      });
+    if (pageMode && source && allowTable)
+      commands.push({
+        name: 'Story or epic',
+        icon: Bookmark,
+        select: () => insertTrigger('/story ')
+      });
+    commands.push(
+      action('codeBlock', '```'),
+      action('blockquote', '>'),
+      action('horizontalRule', '---')
+    );
+    if (source)
+      commands.push({
+        name: 'Mention',
+        icon: AtSign,
+        hint: '@',
+        select: () => insertTrigger('@')
+      });
+    if (pageMode && source)
+      commands.push({
+        name: 'Issue',
+        icon: SquareCheck,
+        hint: '#',
+        select: () => insertTrigger('#')
+      });
+    commands.push(action('link'));
     return commands.filter((c) => c.name.toLowerCase().includes(q));
   });
 
@@ -318,6 +592,20 @@
     }
     const text = cursor.parent.textBetween(0, cursor.parentOffset, '\n', '\uFFFC');
     const match = text.match(/(?:^|\s)([@/#])([^@/#\n]{0,60})$/u);
+    const story =
+      pageMode && match?.[1] === '/' && canInsertTable(e.state.selection)
+        ? match[2].match(/^(?:story|epic) (.*)$/i)
+        : null;
+    if (match && story) {
+      selected = 0;
+      suggest = {
+        mode: 'stories',
+        from: cursor.pos - match[2].length - 1,
+        to: cursor.pos,
+        query: story[1].trim()
+      };
+      return;
+    }
     if (!match || (match[1] === '#' && !pageMode) || match[2].endsWith(' ')) {
       suggest = undefined;
       return;
@@ -428,14 +716,15 @@
               ? 'Quote'
               : 'Text'
   );
-  const unavailable = $derived(disabled || !editor || uploading);
+  let unreadable = $state(false);
+  const unavailable = $derived(disabled || unreadable || !editor || uploading);
   function menuActions(keys: string[]) {
     return actions
       .filter(([key]) => keys.includes(key))
       .map(([key, name, icon, command]) => ({
         name,
         icon,
-        active: key === 'horizontalRule' ? undefined : active.includes(key),
+        selected: key === 'horizontalRule' ? undefined : active.includes(key),
         run: () => {
           if (editor && !unavailable) command(editor);
         }
@@ -445,7 +734,7 @@
     {
       name: 'Text',
       icon: Pilcrow,
-      active: blockStyle === 'Text',
+      selected: blockStyle === 'Text',
       run: () => editor?.chain().focus().setParagraph().run()
     },
     ...(pageMode
@@ -453,7 +742,7 @@
           {
             name: 'Heading 1',
             icon: Heading1,
-            active: active.includes('h1'),
+            selected: active.includes('h1'),
             run: () => editor?.chain().focus().toggleHeading({ level: 1 }).run()
           }
         ]
@@ -465,6 +754,9 @@
     ...menuActions(['blockquote', 'codeBlock', 'horizontalRule']),
     ...(pageMode && source
       ? [{ name: 'Insert issue', icon: SquareCheck, run: () => insertTrigger('#') }]
+      : []),
+    ...(pageMode && source && allowTable
+      ? [{ name: 'Insert story or epic', icon: Bookmark, run: () => insertTrigger('/story ') }]
       : [])
   ]);
   const emoji = ['👍', '👎', '❤️', '🎉', '😄', '🙏', '✅', '🚀', '👀', '🔥', '⭐', '🤔'].map(
@@ -497,7 +789,7 @@
       !thread ||
       !window.getSelection()?.isCollapsed ||
       !(event.target instanceof Element) ||
-      event.target.closest('a[href]')
+      event.target.closest('a[href],button')
     )
       return false;
     const hits = new Set<string>();
@@ -521,13 +813,17 @@
   onMount(() => {
     if (!update && !pageMode) return;
     lastBody = body;
+    if (!readable(body, pageMode)) {
+      unreadable = true;
+      return;
+    }
     const instance = new Editor({
       element: root!,
       content: body,
       editable: !!update && !disabled,
       autofocus: focus ? 'end' : false,
       extensions: [
-        ...extensions(pageMode, context, referenceView),
+        ...extensions(pageMode, context, referenceView, childrenView),
         Placeholder.configure({ placeholder })
       ],
       editorProps: {
@@ -546,7 +842,7 @@
           report(problem);
           return Slice.empty;
         },
-        handleDrop: (_, __, slice) => !slice.size,
+        handleDrop: (_, event, slice) => hasFiles(event) || !slice.size,
         // A clipboard image or other unsupported node may parse to an
         // empty slice. Replacing a selection with that slice deletes text.
         handlePaste: (view, event, slice, plain) => {
@@ -557,7 +853,7 @@
               uploadError =
                 'Save the page or issue before attaching an image. Uploads require edit access.';
             else if (files.length > 1) uploadError = 'Paste one image at a time.';
-            else void insertImage(files[0]);
+            else void uploadFile(files[0], 'image');
             return true;
           }
           if (!slice.size) return true;
@@ -647,13 +943,15 @@
     };
   });
   $effect(() => {
-    if (editor && update) editor.setEditable(!disabled && !uploading, false);
+    if (editor && update) editor.setEditable(!disabled && !uploading && !unreadable, false);
   });
   // A previous instance can finish posting while this composer is open.
   // Only sync external replacements; never reset the selection while typing.
   $effect(() => {
     if (editor && body !== lastBody) {
       lastBody = body;
+      unreadable = !readable(body, pageMode);
+      if (unreadable) return;
       if (!editor.state.doc.eq(editor.schema.nodeFromJSON(body)))
         editor.commands.setContent(body, { emitUpdate: false });
     }
@@ -702,10 +1000,19 @@
   </Button>
 {/snippet}
 
+{#if unreadable}
+  <p role="alert">This page has content this version can’t show. Reload to continue.</p>
+{/if}
 {#if update}
   <div
+    role="presentation"
     data-rich-editor
-    class={['editor', { composer, 'page-editor': pageMode }]}
+    data-dragging={dragging ? 'true' : undefined}
+    class={['editor', { composer, 'page-editor': pageMode, dragging }]}
+    ondragenter={dragEnter}
+    ondragover={dragOver}
+    ondragleave={dragLeave}
+    ondrop={drop}
     onfocusout={() => {
       // WebKit may not supply relatedTarget when tabbing from contenteditable to a choice.
       if (!suggest) return;
@@ -788,7 +1095,7 @@
           onchange={(e) => {
             const file = e.currentTarget.files?.[0];
             e.currentTarget.value = '';
-            if (file) void insertImage(file);
+            if (file) void uploadFile(file, 'image');
           }}
         />
       {/if}
@@ -859,7 +1166,7 @@
       </div>
     {/if}
     {#if uploading}<p class="px-3 py-1 text-muted-foreground" role="status">
-        Uploading image…
+        {uploadingKind === 'image' ? 'Uploading image…' : 'Uploading file…'}
       </p>{/if}
     {#if uploadError}
       <div role="alert" class="p-2 flex flex-wrap gap-1 items-center text-destructive">
@@ -867,9 +1174,9 @@
         {#if retry}<Button
             size="sm"
             variant="ghost"
-            onclick={() => retry && insertImage(retry.file, retry.key)}
+            onclick={() => retry && uploadFile(retry.file, retry.mode, retry.key, retry.at)}
           >
-            Retry image
+            {retry.mode === 'image' ? 'Retry image' : 'Retry upload'}
           </Button>{/if}
         <Button
           size="sm"
@@ -931,11 +1238,19 @@
           </span>{/if}
       </div>
     {/if}
-    <div class={['rich', { page: pageMode }]} bind:this={root}></div>
+    <div class={['rich', { page: pageMode }]} hidden={unreadable} bind:this={root}></div>
     {#if suggest && (choices.length || suggest.mode !== 'slash')}
-      <div class="suggestion-box">
+      {const { from, mode } = $derived(suggest)}
+      <div
+        popover="manual"
+        class={['suggestions', { wide: mode === 'issues' || mode === 'stories' }]}
+        {@attach floatAt(() =>
+          editor && !editor.isDestroyed && from <= editor.state.doc.content.size
+            ? editor.view.coordsAtPos(from)
+            : undefined
+        )}
+      >
         <div
-          class="suggestion-list"
           id={listId}
           bind:this={list}
           role="group"
@@ -943,12 +1258,14 @@
             ? 'Mention a member'
             : suggest.mode === 'issues'
               ? 'Insert an issue'
-              : 'Insert a block'}
+              : suggest.mode === 'stories'
+                ? 'Insert a story or epic'
+                : 'Insert a block'}
         >
           {#each choices as choice, i}
             <button
               type="button"
-              class={{ selected: i === selected }}
+              class={['ds-option', { selected: i === selected }]}
               aria-current={i === selected ? 'true' : undefined}
               onkeydown={(event) => {
                 if (event.isComposing) return;
@@ -971,19 +1288,26 @@
                 suggest = undefined;
                 editor?.commands.focus();
               }}
+              onpointermove={() => (selected = i)}
+              onfocus={() => (selected = i)}
               onmousedown={(e) => e.preventDefault()}
               onclick={() => choose(choice)}
             >
-              <span class="truncate">{choice.name}</span>
-              {#if selected === i}<kbd aria-hidden="true">↵</kbd>{/if}
+              {#if choice.person}<Avatar person={choice.person} />
+              {:else if choice.type}<IssueTypeIcon type={choice.type} />
+              {:else if choice.icon}<choice.icon aria-hidden="true" />{/if}
+              <span class="grow truncate">{choice.name}</span>
+              {#if choice.hint}<span class="hint" aria-hidden="true">{choice.hint}</span>{/if}
             </button>
           {:else}
             <span class="block text-muted-foreground p-2" role="status">
-              {suggest.mode === 'issues' && (matches.isFetching || suggest.query !== search)
+              {searching && (matches.isFetching || suggest.query !== search)
                 ? 'Searching…'
-                : suggest.mode === 'issues' && matches.isError
+                : searching && matches.isError
                   ? failure(matches.error)
-                  : 'No matches'}
+                  : suggest.mode === 'stories'
+                    ? 'No matching stories or epics'
+                    : 'No matches'}
             </span>
           {/each}
         </div>
@@ -1006,7 +1330,7 @@
       {/each}
     </nav>
   {/if}
-  <div class="rich page reader" bind:this={root}></div>
+  <div class="rich page reader" hidden={unreadable} bind:this={root}></div>
 {:else}
   <div class="rich text-secondary-foreground" {@attach render}></div>
 {/if}
@@ -1018,6 +1342,14 @@
       0 0 0 1px var(--input),
       var(--soft);
     background: var(--card);
+    transition: box-shadow 0.12s;
+  }
+  .editor:not(.composer, .page-editor):focus-within {
+    box-shadow: var(--focus-ring-editor);
+  }
+  .editor.dragging {
+    outline: 1.5px dashed var(--accent-foreground);
+    outline-offset: -1.5px;
   }
   .formatting {
     display: flex;
@@ -1030,11 +1362,27 @@
   .formatting :global(button[aria-label]:not([aria-label^='Text style'])) {
     width: 25px;
   }
+  .formatting :global(button[aria-pressed='true']) {
+    background: var(--accent);
+    color: var(--accent-foreground);
+  }
   .separator {
     height: 18px;
     width: 1px;
     margin: 0 3px;
     background: var(--border);
+  }
+  /* Phones: tighten the tools so the last one does not wrap onto its own row. */
+  @media (max-width: 480px) {
+    .formatting {
+      gap: 0;
+    }
+    .formatting :global(button[aria-label]:not([aria-label^='Text style'])) {
+      width: 24px;
+    }
+    .separator {
+      margin: 0;
+    }
   }
   .editor.composer,
   .editor.page-editor {
@@ -1052,19 +1400,22 @@
   .composer .rich :global(.tiptap) {
     min-height: 96px;
     max-height: 34dvh;
-    padding: 6px 0;
+    /* Room for the outline of file cards, issue chips and tables, which this
+       scroll area would otherwise clip. */
+    padding: 6px 3px;
+    margin-inline: -3px;
   }
   .page-editor .formatting {
     width: fit-content;
     max-width: 100%;
     border: 0;
     border-radius: 9px;
-    background: var(--card);
+    background: var(--popover);
     box-shadow: var(--raised);
-    margin-block: 12px;
-    z-index: 1;
+    margin: 0 0 18px -4px;
+    z-index: 4;
     position: sticky;
-    top: 4px;
+    top: 10px;
   }
   .rich {
     font-size: 13.5px;
@@ -1089,17 +1440,26 @@
   .rich :global(p:empty) {
     min-height: 1.6em;
   }
+  .rich :global(h1),
   .rich :global(h2),
   .rich :global(h3) {
-    margin: 8px 0 4px;
-    font-weight: 600;
     color: var(--foreground);
+    font-weight: 600;
+    letter-spacing: -0.012em;
+    line-height: 1.35;
+  }
+  .rich :global(h1) {
+    font-size: 18px;
+    margin: 16px 0 6px;
   }
   .rich :global(h2) {
-    font-size: 17px;
+    font-size: 16px;
+    margin: 14px 0 5px;
+    padding: 0;
   }
   .rich :global(h3) {
-    font-size: 15px;
+    font-size: 14px;
+    margin: 12px 0 4px;
   }
   .rich :global(ul),
   .rich :global(ol) {
@@ -1136,9 +1496,15 @@
     font-size: 15.5px;
     line-height: 1.7;
   }
+  .rich.page :global(h1) {
+    font-size: 26px;
+    margin: 36px 0 10px;
+  }
   .rich.page :global(h2) {
     font-size: 20px;
-    margin: 32px 0 8px;
+    letter-spacing: -0.018em;
+    line-height: 1.3;
+    margin: 34px 0 8px;
   }
   .rich.page :global(h3) {
     font-size: 17px;
@@ -1151,40 +1517,109 @@
     margin-bottom: 0;
   }
   .rich.page :global(.tiptap) {
-    padding: 6px 0;
+    padding: 6px 3px;
+    margin-inline: -3px;
     max-height: none;
     min-height: 240px;
   }
   .rich.reader :global(.tiptap) {
-    padding: 0;
+    padding: 3px;
+    margin-block: -3px;
     min-height: 0;
     cursor: text;
   }
-  :global(:root[data-keyboard]) .rich.reader :global(.tiptap:focus) {
-    background: var(--hover);
-  }
-  .rich :global(h1) {
-    font-size: 22px;
-    font-weight: 650;
-    line-height: 1.3;
-    margin: 1.2rem 0 0.5rem;
-  }
-  .rich :global(.mention),
-  .rich :global(.issue-chip) {
-    padding: 1px 5px;
-    border-radius: 4px;
-    font-size: 0.95em;
-    background: var(--accent);
-    color: var(--accent-foreground);
+  .rich :global(.mention) {
+    display: inline-block;
+    border-radius: 5px;
+    padding: 0 5px;
+    background: var(--muted);
+    color: var(--foreground);
     font-weight: 500;
-    box-decoration-break: clone;
+    white-space: nowrap;
   }
   .rich :global(.issue-chip) {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    vertical-align: middle;
+    max-width: 100%;
+    height: 25px;
+    padding: 0 7px;
+    border-radius: 7px;
+    background: var(--card);
+    color: var(--foreground);
+    box-shadow: var(--raised);
+    font-size: 12.5px;
+    line-height: 1;
     text-decoration: none;
-    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .rich :global(.issue-chip svg),
+  .rich :global(.issue-chip-status) {
+    flex: none;
+  }
+  .rich :global(.issue-chip-title) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .rich :global(.issue-chip-status) {
+    color: var(--muted-foreground);
   }
   .rich :global(.issue-chip:hover) {
-    text-decoration: underline;
+    box-shadow:
+      0 0 0 1px var(--input),
+      var(--soft);
+  }
+  .rich.page :global(.issue-chip) {
+    height: 32px;
+    border-radius: 8px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+  .rich :global(.file-chip) {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    vertical-align: middle;
+    max-width: 100%;
+    height: 30px;
+    padding: 0 9px 0 6px;
+    border-radius: 8px;
+    background: var(--card);
+    color: var(--foreground);
+    box-shadow: var(--raised);
+    font-size: 12.5px;
+    line-height: 1;
+    text-decoration: none;
+  }
+  .rich :global(.file-chip:hover) {
+    box-shadow:
+      0 0 0 1px var(--input),
+      var(--soft);
+  }
+  .rich :global(.file-chip-ext) {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 5px;
+    border-radius: 5px;
+    background: var(--muted);
+    color: var(--muted-foreground);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+  .rich :global(.file-chip-name) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+  }
+  .rich :global(.file-chip-size) {
+    flex: none;
+    color: var(--muted-foreground);
+    font-size: 11px;
   }
   .rich :global(.private-image) {
     display: inline-block;
@@ -1195,14 +1630,14 @@
     object-fit: contain;
   }
   .rich :global(.passage) {
-    background: light-dark(#fdf0ca, #59462d);
-    box-shadow: inset 0 -1px #b5832c;
+    background: color-mix(in oklab, var(--amber) 20%, transparent);
+    box-shadow: inset 0 -2px 0 color-mix(in oklab, var(--amber) 65%, transparent);
+    border-radius: 2px;
     cursor: pointer;
   }
   .rich :global(.passage.selected),
   .rich :global(.passage.selected .passage) {
-    background: light-dark(#ffe297, #765123);
-    box-shadow: inset 0 -2px #ac6e1c;
+    background: color-mix(in oklab, var(--amber) 38%, transparent);
   }
   .rich :global(ul[data-type='taskList']) {
     list-style: none;
@@ -1218,61 +1653,81 @@
     min-width: 0;
   }
   .rich :global(table) {
-    border-collapse: collapse;
+    border-collapse: separate;
+    border-spacing: 0;
     width: 100%;
     table-layout: fixed;
-    margin: 12px 0;
+    margin: 2px 0 10px;
+    font-size: 13px;
+    border-radius: 9px;
+    box-shadow: 0 0 0 1px var(--border);
+    overflow: hidden;
+  }
+  .rich.page :global(table) {
+    margin: 4px 0 16px;
+    font-size: 14px;
   }
   .rich :global(th),
   .rich :global(td) {
     position: relative;
-    border: 1px solid var(--border);
-    padding: 6px 9px;
-    text-align: left;
+    border: 0;
+    border-bottom: 1px solid var(--border-subtle);
+    border-inline-end: 1px solid var(--border-subtle);
+    padding: 6px 10px;
+    text-align: start;
     vertical-align: top;
-    min-width: 2ch;
+    min-width: 50px;
+    overflow-wrap: anywhere;
+  }
+  .rich.page :global(th),
+  .rich.page :global(td) {
+    padding: 9px 14px;
   }
   .rich :global(th) {
-    background: var(--muted);
-    font-weight: 600;
+    background: color-mix(in oklab, var(--background), var(--muted) 70%);
+    font-weight: 500;
+    color: var(--foreground);
+  }
+  .rich :global(tr:last-child td) {
+    border-bottom: 0;
+  }
+  .rich :global(:is(th, td):last-child) {
+    border-inline-end: 0;
   }
   .rich :global(.selectedCell) {
     background: var(--accent);
   }
-  .suggestion-box {
-    position: relative;
-    z-index: 3;
-  }
-  .suggestion-list {
-    max-height: min(205px, 32dvh);
+  /* In the top layer, so a dialog or scroll area cannot clip it. */
+  .suggestions {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    border: 0;
+    width: 250px;
+    max-width: calc(100vw - 16px);
+    max-height: 290px;
     overflow: auto;
     overscroll-behavior: contain;
     padding: 4px;
     background: var(--popover);
-    color: var(--popover-foreground);
-    border-top: 1px solid var(--border);
-    border-radius: 0 0 8px 8px;
+    color: var(--foreground);
+    box-shadow: var(--popup);
+    border-radius: 10px;
+    animation: ds-pop 0.13s cubic-bezier(0.2, 0.9, 0.3, 1);
   }
-  .suggestion-list button {
-    background: transparent;
-    width: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    min-height: 30px;
-    border-radius: 4px;
-    padding: 4px 8px;
-    text-align: left;
+  .suggestions.wide {
+    width: 380px;
   }
-  .suggestion-list .selected,
-  .suggestion-list button:hover {
-    background: var(--accent);
-    color: var(--accent-foreground);
+  /* The pointer and the arrow keys move one shared highlight. */
+  .suggestions button:not(.selected) {
+    background: none;
   }
-  .suggestion-list kbd {
+  .suggestions .selected {
+    background: var(--hover-strong);
+  }
+  .suggestions .hint {
+    flex: none;
     color: var(--muted-foreground);
-    font-family: inherit;
-    font-size: 11px;
+    font-size: 11.5px;
   }
 </style>

@@ -14,7 +14,7 @@
     X
   } from '@lucide/svelte';
   import { ApiError, getInbox, readAll, updateInbox, type InboxItem } from '$lib/api/client';
-  import { Button } from '$lib/components/ui/button';
+  import { Button, SegmentedControl } from '$lib/design-system';
   import Avatar from '$lib/components/Avatar.svelte';
   import { relativeTime } from '$lib/relative-time';
   import { dated } from '$lib/features/issues/fields';
@@ -161,19 +161,17 @@
         class="flex flex-wrap items-center gap-3 @max-[600px]:w-full @max-[600px]:flex-row-reverse @max-[600px]:justify-between"
       >
         <div class="flex items-center gap-1">
-          <div role="group" aria-label="Filter notifications" class="inline-flex items-center">
-            {#each ['All', 'Unread'] as label}
-              <button
-                type="button"
-                aria-pressed={unread === (label === 'Unread')}
-                disabled={locked}
-                class="min-h-[28px] rounded-md px-2 text-xs text-muted-foreground hover:bg-hover aria-pressed:bg-hover aria-pressed:font-medium aria-pressed:text-foreground pointer-coarse:min-h-9"
-                onclick={() => filter(label === 'Unread')}
-              >
-                {label}
-              </button>
-            {/each}
-          </div>
+          <SegmentedControl
+            label="Filter notifications"
+            items={[
+              { id: 'all', label: 'All' },
+              { id: 'unread', label: 'Unread' }
+            ]}
+            value={unread ? 'unread' : 'all'}
+            onchange={(id) => filter(id === 'unread')}
+            disabled={locked}
+            itemClass="pointer-coarse:min-h-9 disabled:pointer-events-none disabled:opacity-45"
+          />
           <Button
             variant="ghost"
             size="icon-sm"
@@ -245,22 +243,16 @@
       <p role="status" class="text-muted-foreground">Loading inbox…</p>
     {:else if data}
       {#if !data.items.length}
-        <p role="status" class="rounded-[9px] p-5 text-center text-muted-foreground shadow-raised">
+        <p role="status" class="ds-box p-5 text-center text-muted-foreground">
           {unread ? 'No unread notifications.' : 'No notifications yet.'}
         </p>
       {:else}
-        <ul
-          aria-label="Notifications"
-          bind:this={list}
-          class="divide-y divide-border/70 rounded-[9px] shadow-raised"
-        >
+        <ul aria-label="Notifications" bind:this={list} class="ds-box">
           {#each data.items as item (item.id)}
-            <li
-              class="notice relative flex items-start pr-2 first:rounded-t-[9px] last:rounded-b-[9px] hover:bg-hover"
-            >
+            <li class="notice ds-list-row relative items-start px-3.5 py-3 hover:bg-hover">
               <a
                 href={destination(item)}
-                class="flex flex-1 items-start gap-[9px] rounded-lg py-3 pr-1 pl-3.5"
+                class="flex flex-1 items-start gap-[9px] rounded-md focus-visible:-outline-offset-2"
                 aria-disabled={locked}
                 onclick={(e) => open(e, item)}
                 onauxclick={(e) => open(e, item)}
@@ -292,9 +284,12 @@
                   </span>
                 </span>
               </a>
-              <div class="flex shrink-0 flex-col items-end pt-[18px]">
+              <div class="flex shrink-0 flex-col items-end pt-1.5">
                 <span
-                  class={['mr-1.5 size-[7px] rounded-full', { 'bg-accent-foreground': !item.read }]}
+                  class={[
+                    'mr-1.5 size-[7px] shrink-0 rounded-full',
+                    { 'bg-accent-foreground': !item.read }
+                  ]}
                 ></span>
                 <div class="row-actions mt-1 flex">
                   <Button

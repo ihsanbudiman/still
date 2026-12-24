@@ -17,7 +17,7 @@
   import { myWork, viewPath, type View } from '$lib/state/navigation';
   import { toggleTheme, applyTheme } from '$lib/state/theme';
   import { useSession } from '$lib/state/session';
-  import type { Project } from '$lib/api/client';
+  import type { DocSummary, Project } from '$lib/api/client';
   import Avatar from './Avatar.svelte';
   import InboxLink from '$lib/features/inbox/InboxLink.svelte';
   import SidebarPages from './SidebarPages.svelte';
@@ -43,7 +43,7 @@
     count?: number;
     projects: Project[];
     projectKey: string;
-    newPage?: () => void;
+    newPage?: (parent?: DocSummary) => void;
     newProject?: () => void;
   } = $props();
   const session = useSession();
@@ -97,7 +97,7 @@
       <h2 class="text-[11.5px] font-medium">Projects</h2>
       {#if newProject}
         <button
-          class="grid place-items-center size-5 hover:bg-hover-strong rounded-md"
+          class="grid place-items-center size-5 rounded-[6px] text-muted-foreground hover:bg-hover-strong hover:text-foreground"
           aria-label="Create project"
           title="Create project"
           onclick={() => {
@@ -144,7 +144,7 @@
         </h2>
         {#if newPage}
           <button
-            class="grid place-items-center size-5 hover:bg-hover-strong rounded-md"
+            class="grid place-items-center size-5 rounded-[6px] text-muted-foreground hover:bg-hover-strong hover:text-foreground"
             aria-label="Create a page"
             title="New page"
             onclick={() => {
@@ -158,7 +158,7 @@
       </div>
       {#if current}
         {#key current.id}
-          <SidebarPages project={current} {navigate} />
+          <SidebarPages project={current} {navigate} {newPage} />
         {/key}
       {/if}
     {/if}
@@ -244,6 +244,12 @@
   aside :global(.entry[aria-current='page']) {
     background: light-dark(white, oklch(0.26 0.006 80));
     color: var(--foreground);
+    box-shadow: var(--raised);
+  }
+  aside :global(.entry[aria-current='page']:hover) {
+    background: light-dark(white, oklch(0.26 0.006 80));
+    color: var(--foreground);
+    box-shadow: var(--raised);
   }
   aside :global(.entry[aria-current='page'] > svg) {
     color: var(--foreground);
@@ -252,11 +258,15 @@
     height: 40px;
   }
   aside .search {
+    height: 30px;
     margin: 6px 0 8px;
-    background: light-dark(white, oklch(0.21 0.005 80));
+    background: light-dark(#fff, oklch(0.21 0.005 80));
     box-shadow: var(--raised);
     color: var(--muted-foreground);
     font-weight: 400;
+  }
+  aside .search:hover {
+    background: light-dark(#fff, oklch(0.21 0.005 80));
   }
   aside :global(.profile) {
     height: 40px;

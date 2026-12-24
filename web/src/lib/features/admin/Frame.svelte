@@ -58,7 +58,7 @@
   header > div:empty {
     display: none;
   }
-  header :global(.field :is(input, select)) {
+  header :global(.field input) {
     height: 30px;
   }
   .admin-page :global(.search-field) {
@@ -96,7 +96,7 @@
     padding: 6px var(--cell-pad, 18px);
   }
   .admin-page :global(.settings-table tbody tr + tr) {
-    border-top: 1px solid color-mix(in oklab, var(--border) 68%, transparent);
+    border-top: 1px solid var(--border-subtle);
   }
   .admin-page :global(.settings-table tbody tr:hover) {
     background: color-mix(in oklab, var(--card), var(--foreground) 1.8%);

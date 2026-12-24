@@ -14,6 +14,8 @@ export const [useSession, provideSession] = createContext<{
   signOut: () => Promise<void>;
   signedIn: (me: Me) => void;
   refresh: () => Promise<void>;
+  /** Rechecks identity after this page's own save, without hiding the page. */
+  reload: () => Promise<void>;
   expire: (sessionTag: Me['sessionTag']) => void;
 }>();
 

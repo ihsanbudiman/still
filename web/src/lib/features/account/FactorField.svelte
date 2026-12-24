@@ -13,7 +13,7 @@
   </p>
   <div class="grid justify-items-center gap-2">
     <SetupCode uri={setup.uri} />
-    <div class="grid w-full gap-1 rounded-lg bg-muted p-3">
+    <div class="grid w-full gap-1 rounded-[9px] bg-muted p-3">
       <span class="text-muted-foreground">Setup key</span>
       <code role="group" aria-label="Setup key" class="break-all font-mono select-all">
         {setup.secret}

@@ -56,18 +56,25 @@
 </script>
 
 {#if chips.some((chip) => filters[chip.key])}
-  <div
-    class="flex shrink-0 items-center gap-1.5 border-b px-3 py-2 overflow-x-auto whitespace-nowrap"
-  >
+  <div class="flex shrink-0 flex-wrap items-center gap-1.5 border-b px-3 py-2">
     {#each chips as chip (chip.key)}
       {#if filters[chip.key]}
-        <button class="chip" onclick={() => update({ ...filters, [chip.key]: undefined })}>
-          <span class="sr-only">Remove filter</span><chip.icon /><span
-            class="text-muted-foreground"
+        <span class="ds-filter-chip shrink-0">
+          <button type="button" onclick={() => update({ ...filters, [chip.key]: undefined })}>
+            <span class="sr-only">Remove filter</span><chip.icon /><span
+              class="text-muted-foreground"
+            >
+              {chip.title}
+            </span>{chip.value ?? 'Unavailable'}
+          </button>
+          <button
+            type="button"
+            aria-label={'Remove ' + chip.title + ' filter'}
+            onclick={() => update({ ...filters, [chip.key]: undefined })}
           >
-            {chip.title}
-          </span>{chip.value ?? 'Unavailable'}<X />
-        </button>
+            <X />
+          </button>
+        </span>
       {/if}
     {/each}
     <Button size="sm" variant="ghost" onclick={() => update({ sprint: filters.sprint })}>
@@ -75,23 +82,3 @@
     </Button>
   </div>
 {/if}
-
-<style>
-  .chip {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    height: 26px;
-    gap: 6px;
-    padding: 0 8px;
-    box-shadow: inset 0 0 0 1px var(--input);
-    border-radius: 6px;
-  }
-  .chip:hover {
-    background: var(--hover);
-  }
-  .chip :global(svg) {
-    width: 13px;
-    height: 13px;
-  }
-</style>

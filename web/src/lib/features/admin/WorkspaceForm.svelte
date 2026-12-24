@@ -1,11 +1,12 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { beforeNavigate } from '$app/navigation';
   import {
     setSignInPolicy,
     updateWorkspaceSettings,
     type WorkspaceSettings
   } from '$lib/api/client';
-  import { Button } from '$lib/components/ui/button';
+  import { Button, Select, Switch } from '$lib/design-system';
   import type { Changes } from './changes.svelte';
   import Feedback from './Feedback.svelte';
   let {
@@ -16,57 +17,129 @@
 
   // Keep edited fields tied to the exact version the administrator saw.
   const initial = untrack(() => settings);
-  const expectedVersion = initial.version;
+  let baseline = $state.raw(initial);
+  let expectedVersion = $state(initial.version);
   let name = $state(initial.name);
   let timezone = $state(initial.timezone);
   let weekStart = $state(initial.weekStart);
   let requireTotp = $state(initial.requireTotp);
   let joinDomain = $state(initial.joinDomain);
-  const changed = $derived(
+  let attempted = $state('');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const values = $derived(
     security
-      ? requireTotp !== initial.requireTotp ||
-          joinDomain.trim().toLowerCase() !== initial.joinDomain
-      : !!name.trim() &&
-          !!timezone.trim() &&
-          (name.trim() !== initial.name ||
-            timezone.trim() !== initial.timezone ||
-            weekStart !== initial.weekStart)
+      ? { requireTotp, joinDomain: joinDomain.trim().toLowerCase() }
+      : { name: name.trim(), timezone: timezone.trim(), weekStart }
   );
-  const outdated = $derived(settings.version !== expectedVersion);
+  const original = $derived(
+    security
+      ? { requireTotp: baseline.requireTotp, joinDomain: baseline.joinDomain }
+      : { name: baseline.name, timezone: baseline.timezone, weekStart: baseline.weekStart }
+  );
+  const valid = $derived(
+    security ? !!values.joinDomain || joinDomain === '' : !!values.name && !!values.timezone
+  );
+  const changed = $derived(valid && JSON.stringify(values) !== JSON.stringify(original));
+  const outdated = $derived(!changes.pending && settings.version > expectedVersion);
   const zones = ['UTC', ...(Intl.supportedValuesOf?.('timeZone') ?? [])];
 
-  function submit(event: SubmitEvent) {
-    event.preventDefault();
-    if (!changed || outdated || changes.locked) return;
-    const options = { identity: true, resetForm: true };
+  function input() {
+    return security
+      ? {
+          expectedVersion,
+          passwordEnabled: true,
+          requireTotp,
+          joinDomain: joinDomain.trim().toLowerCase()
+        }
+      : { expectedVersion, name: name.trim(), timezone: timezone.trim(), weekStart };
+  }
+
+  function adopt(next: WorkspaceSettings) {
+    baseline = next;
+    expectedVersion = next.version;
     if (security) {
-      const input = {
-        expectedVersion,
-        passwordEnabled: true,
-        requireTotp,
-        joinDomain: joinDomain.trim().toLowerCase()
-      };
-      void changes.save((key) => setSignInPolicy(input, key), 'Sign-in policy saved.', options);
+      requireTotp = next.requireTotp;
+      joinDomain = next.joinDomain;
     } else {
-      const input = { expectedVersion, name: name.trim(), timezone: timezone.trim(), weekStart };
-      void changes.save(
-        (key) => updateWorkspaceSettings(input, key),
-        'Workspace settings saved.',
-        options
-      );
+      name = next.name;
+      timezone = next.timezone;
+      weekStart = next.weekStart;
     }
   }
+
+  $effect(() => {
+    const next = settings;
+    if (next.version <= expectedVersion) return;
+    if (changes.pending || changes.retry || changes.resetting || changed) return;
+    untrack(() => adopt(next));
+  });
+
+  async function flush() {
+    if (!changed || outdated || changes.locked || !valid) return;
+    const request = input();
+    const key = JSON.stringify(request);
+    attempted = key;
+    const notice = security ? 'Sign-in policy saved.' : 'Workspace settings saved.';
+    const write = security
+      ? (token: string) =>
+          setSignInPolicy(
+            {
+              expectedVersion,
+              passwordEnabled: true,
+              requireTotp,
+              joinDomain: joinDomain.trim().toLowerCase()
+            },
+            token
+          )
+      : (token: string) =>
+          updateWorkspaceSettings(
+            { expectedVersion, name: name.trim(), timezone: timezone.trim(), weekStart },
+            token
+          );
+    await changes.save(write, notice, {
+      identity: true,
+      quiet: !security,
+      success(result) {
+        attempted = '';
+        const saved = result as WorkspaceSettings;
+        baseline = saved;
+        expectedVersion = saved.version;
+      }
+    });
+  }
+
+  // Do not lose a change made just before following a link.
+  beforeNavigate(() => void flush());
+
+  $effect(() => {
+    const key = changed && valid ? JSON.stringify(input()) : '';
+    const ready =
+      changed && valid && !outdated && !changes.pending && !changes.retry && !changes.resetting;
+    const failed = !!changes.error;
+    clearTimeout(timer);
+    if (!ready) return;
+    if (failed && (key === attempted || changes.retry)) return;
+    timer = setTimeout(() => void flush(), 350);
+    return () => clearTimeout(timer);
+  });
 </script>
 
-<form class="panel" onsubmit={submit}>
-  <fieldset disabled={changes.locked || outdated}>
+<form
+  class="panel"
+  onsubmit={(event) => {
+    event.preventDefault();
+    void flush();
+  }}
+>
+  <fieldset disabled={outdated || !!changes.retry || changes.resetting}>
     {#if security}
       <div class="policy">
         <div>
           <label for="password">Email and password</label>
           <p>Required for everyone in this workspace.</p>
         </div>
-        <input id="password" class="switch" type="checkbox" checked disabled />
+        <Switch id="password" checked disabled />
       </div>
       <div class="policy">
         <div>
@@ -81,7 +154,7 @@
           </p>
           <p>Turning this on ends sessions that haven’t completed a second step.</p>
         </div>
-        <input id="require-totp" class="switch" type="checkbox" bind:checked={requireTotp} />
+        <Switch id="require-totp" bind:checked={requireTotp} />
       </div>
       <div class="domain policy">
         <label class="field">
@@ -93,6 +166,7 @@
             autocomplete="off"
             spellcheck="false"
             bind:value={joinDomain}
+            onblur={() => void flush()}
             aria-describedby="domain-help"
           />
         </label>
@@ -118,6 +192,7 @@
             maxlength="100"
             autocomplete="off"
             bind:value={name}
+            onblur={() => void flush()}
           />
         </label>
         <label class="field">
@@ -137,15 +212,23 @@
             placeholder="Asia/Jakarta"
             autocomplete="off"
             bind:value={timezone}
+            onblur={() => void flush()}
           />
         </label>
         <datalist id="time-zones">
           {#each zones as zone}<option value={zone}></option>{/each}
         </datalist>
         <label class="field">
-          Week starts on<select aria-describedby="calendar-help" bind:value={weekStart}>
-            <option value="monday">Monday</option><option value="sunday">Sunday</option>
-          </select>
+          Week starts on
+          <Select
+            label="Week starts on"
+            aria-describedby="calendar-help"
+            options={[
+              { value: 'monday', label: 'Monday' },
+              { value: 'sunday', label: 'Sunday' }
+            ]}
+            bind:value={() => weekStart, (day) => (weekStart = day as typeof weekStart)}
+          />
         </label>
       </div>
       <p class="sr-only">
@@ -161,10 +244,8 @@
     {#if outdated && !changes.locked}
       <span role="alert" class="mr-auto">Settings changed elsewhere. Reload before editing.</span>
       <Button variant="outline" onclick={() => changes.reload()}>Reload</Button>
-    {:else}
-      <Button type="submit" disabled={changes.locked || !changed}>
-        {changes.pending ? 'Saving…' : 'Save changes'}
-      </Button>
+    {:else if changes.pending}
+      <span role="status" class="text-muted-foreground">Saving…</span>
     {/if}
   </footer>
 </form>
@@ -188,7 +269,7 @@
     padding: 13px 18px;
   }
   .policy + .policy {
-    border-top: 1px solid color-mix(in oklab, var(--border) 68%, transparent);
+    border-top: 1px solid var(--border-subtle);
   }
   .policy label {
     font-weight: 500;
@@ -205,9 +286,5 @@
   }
   .domain p {
     flex: 2 1 280px;
-  }
-  input:disabled {
-    cursor: default;
-    opacity: 0.65;
   }
 </style>

@@ -91,7 +91,7 @@
   </PropertyChoice>
   {#if fields.type === 'subtask'}
     <span
-      class="inline-flex items-center text-[12.5px] gap-1.5 text-muted-foreground px-2 h-[26px] max-w-full"
+      class="inline-flex h-[26px] max-w-full items-center gap-1.5 rounded-md px-2 text-[12.5px] text-muted-foreground shadow-[inset_0_0_0_1px_var(--border)]"
       title="Sprint inherited from parent"
     >
       <RefreshCw /><span class="truncate">
@@ -119,7 +119,7 @@
     />
   {/if}
   <Button
-    variant="ghost"
+    variant="outline"
     size={!expanded && extraCount ? 'sm' : 'icon-sm'}
     aria-label={expanded
       ? 'Fewer fields'

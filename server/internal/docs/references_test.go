@@ -93,3 +93,40 @@ func TestVersionImagesAndLiveIssueLinks(t *testing.T) {
 		t.Fatal("save resurrected a hidden issue")
 	}
 }
+
+func TestStoryBlockFollowsItsIssue(t *testing.T) {
+	s := setup(t)
+	insert := `INSERT INTO issues(workspace_id,project_id,number,title,type,column_id,reporter_id,rank)
+		SELECT $1,$2,1,'Release','epic',id,$3,1 FROM columns WHERE project_id=$2 LIMIT 1 RETURNING id`
+	epic := s.id(t, insert, s.workspace, s.project, s.editor)
+	block := func(id string) api.RichText {
+		return api.RichText{"type": "doc", "content": []any{
+			map[string]any{"type": "issueChildren", "attrs": map[string]any{"id": id}},
+			map[string]any{"type": "paragraph"},
+		}}
+	}
+	d := s.create(t, "Release notes", nil, block(epic))
+	path := "/docs/" + d.Id
+	refs := func() []api.DocIssue {
+		t.Helper()
+		return decode[api.DocDetail](t, s.get(path), 200).Issues
+	}
+	if got := refs(); len(got) != 1 || !got[0].Embedded || got[0].Issue.Id != epic {
+		t.Fatalf("story reference: %+v", got)
+	}
+	preview := decode[api.DocRevision](t, s.get(path+"/version?version=1"), 200)
+	if len(preview.Issues) != 1 || preview.Issues[0].Id != epic {
+		t.Fatal("version preview lost its story")
+	}
+	unknown := api.SaveDocInput{ExpectedVersion: 1, Title: d.Title, Body: block("d23ee71b-da6a-4516-9080-b5da352daaff")}
+	expect(t, s.send(s.editor, "PUT", path, "unknown", unknown), 404)
+	s.exec(t, `UPDATE issues SET deleted_at=now() WHERE id=$1`, epic)
+	if len(refs()) != 0 {
+		t.Fatal("deleted story is still visible")
+	}
+	expect(t, s.send(s.editor, "PUT", path, "keep", api.SaveDocInput{ExpectedVersion: 1, Title: "Renamed", Body: block(epic)}), 200)
+	s.exec(t, `UPDATE issues SET deleted_at=NULL WHERE id=$1`, epic)
+	if len(refs()) != 1 {
+		t.Fatal("restored story did not return")
+	}
+}

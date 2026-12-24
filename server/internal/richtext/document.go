@@ -29,8 +29,24 @@ var errBody = errors.New("document contains unsupported formatting")
 var errLimit = errors.New("document exceeds its size or nesting limit")
 
 type Content struct {
-	Text                     string
-	Mentions, Issues, Images []string
+	Text                            string
+	Mentions, Issues, Images, Files []string
+}
+
+func (c Content) references() int {
+	return len(c.Mentions) + len(c.Issues) + len(c.Images) + len(c.Files)
+}
+
+func (c Content) Attachments() []string {
+	if len(c.Files) == 0 {
+		return c.Images
+	}
+	if len(c.Images) == 0 {
+		return c.Files
+	}
+	out := make([]string, 0, len(c.Images)+len(c.Files))
+	out = append(out, c.Images...)
+	return append(out, c.Files...)
 }
 
 // Inspect accepts the collaboration nodes and returns references that must
@@ -125,7 +141,7 @@ func (v *validator) node(n map[string]any, level int) error {
 		return v.write(s)
 	case "hardBreak":
 		return v.write("\n")
-	case "mention", "issueChip", "privateImage":
+	case "mention", "issueChip", "privateImage", "privateFile":
 		if v.content == nil || len(n) != 2 {
 			return errBody
 		}
@@ -144,11 +160,32 @@ func (v *validator) node(n map[string]any, level int) error {
 			v.content.Issues = append(v.content.Issues, id)
 		case "privateImage":
 			v.content.Images = append(v.content.Images, id)
+		case "privateFile":
+			v.content.Files = append(v.content.Files, id)
 		}
-		if len(v.content.Mentions)+len(v.content.Issues)+len(v.content.Images) > 256 {
+		if v.content.references() > 256 {
 			return errLimit
 		}
 		return v.write("\uFFFC")
+	case "issueChildren":
+		// A live list of one issue's children. Only the parent is stored. Like
+		// a divider, it takes one empty line in the text projection.
+		attrs, _ := n["attrs"].(map[string]any)
+		id, _ := attrs["id"].(string)
+		if !v.page || v.content == nil || len(n) != 2 || len(id) != 36 {
+			return errBody
+		}
+		v.content.Issues = append(v.content.Issues, id)
+		if v.content.references() > 256 {
+			return errLimit
+		}
+		if v.blocks > 0 {
+			if err := v.write("\n"); err != nil {
+				return err
+			}
+		}
+		v.blocks++
+		return nil
 	case "taskList", "taskItem", "table", "tableRow", "tableHeader", "tableCell":
 		if !v.page || len(children) == 0 || (kind == "taskItem" && n["attrs"] == nil) {
 			return errBody
@@ -207,7 +244,7 @@ func allows(parent, child string, index int) bool {
 	case "codeBlock":
 		return child == "text"
 	case "paragraph", "heading":
-		return child == "text" || child == "hardBreak" || child == "mention" || child == "issueChip" || child == "privateImage"
+		return child == "text" || child == "hardBreak" || child == "mention" || child == "issueChip" || child == "privateImage" || child == "privateFile"
 	case "taskList":
 		return child == "taskItem"
 	case "table":
@@ -227,7 +264,7 @@ func allows(parent, child string, index int) bool {
 		return false
 	}
 	switch child {
-	case "table":
+	case "table", "issueChildren":
 		return parent == "doc"
 	case "paragraph", "heading", "bulletList", "orderedList", "blockquote", "codeBlock", "horizontalRule", "taskList":
 		return true
@@ -250,7 +287,7 @@ func integerIn(value any, min, max int) bool {
 
 func validAttrs(kind string, attrs map[string]any) bool {
 	switch kind {
-	case "mention", "privateImage", "issueChip":
+	case "mention", "privateImage", "privateFile", "issueChip", "issueChildren":
 		id, ok := attrs["id"].(string)
 		return ok && len(id) == 36 && len(attrs) == 1
 	case "taskItem":

@@ -8,7 +8,7 @@ import {
   loseFirstReceipt
 } from './collaboration-fixtures';
 import { read, newProject } from './issue-fixtures';
-import { button, card, combo } from './board-fixtures';
+import { button, card, choose, combo, dateControl, pickDate } from './board-fixtures';
 import { auditReport } from './reports-fixtures';
 import type { CommentPage, WorklogPage } from '../src/lib/api/client';
 
@@ -21,11 +21,11 @@ test('A mention reaches a watcher once, opens the exact thread and stays on its 
   const second = await p.create('Unrelated task');
   const path = '/issue/' + first.key;
   await viewer.goto(path);
-  await button(viewer, 'Watch').click();
-  await expect(button(viewer, 'Unwatch')).toBeEnabled();
+  await viewer.getByRole('button', { name: /^Watch,/ }).click();
+  await expect(viewer.getByRole('button', { name: /^Unwatch,/ })).toBeEnabled();
   await expect(button(viewer, 'Link issue')).toHaveCount(0);
   await page.goto(path);
-  await expect(button(page, 'Unwatch')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Unwatch,/ })).toBeVisible();
   const input = textbox(page, 'Comment');
   await input.fill('Please check with ');
   await input.press('End');
@@ -111,7 +111,7 @@ test('A lost worklog response is retryable without double counting, with an inde
   await textbox(page, 'Duration').fill('0.001');
   await expect(button(page, 'Save time')).toBeDisabled();
   await textbox(page, 'Duration').fill('2h 30m');
-  await page.getByLabel('Date', { exact: true }).fill('2026-10-07');
+  await pickDate(dateControl(page, 'Date'), '2026-10-07');
   await textbox(page, 'Note').fill('Reviewed the layout');
   const receipt = await loseFirstReceipt(page, resource);
   await button(page, 'Save time').click();
@@ -145,11 +145,33 @@ test('Directional issue and page links are reversible from either side', async (
   const doc = await createPage(page, p, 'Pricing decisions', 'Decision log');
   await page.goto('/issue/' + first.key);
   await button(page, 'Link issue').click();
-  await combo(page, 'Relationship').selectOption({ label: 'Blocks' });
+  await choose(combo(page, 'Relationship'), { label: 'Blocks' });
   await textbox(page, 'Search issues').fill(second.key);
   await page.getByRole('button', { name: new RegExp(second.key + '.*Delivery') }).click();
   await button(page, 'Add link').click();
   await expect(button(page, 'Remove link to ' + second.key)).toBeVisible();
+  const relation = combo(page, 'Relationship to ' + second.key);
+  await choose(relation, { label: 'Causes' });
+  await expect(page.getByText('Relationship changed.')).toBeVisible();
+  await expect(relation).toHaveText('Causes');
+  await page.getByRole('region', { name: 'Issue details' }).screenshot({
+    path: test.info().outputPath('relationship.png')
+  });
+  // A refused change goes back to what is saved.
+  await page.route('**/api/v1/issue-links/*', (route) =>
+    route.fulfill({
+      status: 409,
+      json: { code: 'duplicate_link', message: 'These issues already have that relationship.' }
+    })
+  );
+  await choose(relation, { label: 'Relates to' });
+  await expect(page.getByRole('alert')).toContainText('already have that relationship');
+  await expect(relation).toHaveText('Causes');
+  await page.unroute('**/api/v1/issue-links/*');
+  await page.reload();
+  await choose(relation, { label: 'Blocks' });
+  await expect(page.getByText('Relationship changed.')).toBeVisible();
+  await expect(relation).toHaveText('Blocks');
   await button(page, 'Link page').click();
   await textbox(page, 'Search pages').fill('Pricing');
   await button(page, doc.title).click();
@@ -159,7 +181,7 @@ test('Directional issue and page links are reversible from either side', async (
   await expect(page).toHaveURL('/docs/' + doc.id);
   await expect(page.getByRole('link', { name: new RegExp(first.key) })).toBeVisible();
   await page.goto('/issue/' + second.key);
-  await expect(page.getByText('Is blocked by', { exact: true })).toBeVisible();
+  await expect(combo(page, 'Relationship to ' + first.key)).toHaveText('Is blocked by');
   await button(page, 'Remove link to ' + first.key).click();
   await expect(button(page, 'Remove link to ' + first.key)).toHaveCount(0);
   await page.goto('/issue/' + first.key);
@@ -176,7 +198,7 @@ test('A denial on an open issue clears sensitive details even if the project rec
   page.on('pageerror', (e) => errors.push(e.message));
   const issue = await p.create('Private unreleased specification');
   await page.goto('/issue/' + issue.key);
-  await expect(button(page, 'Unwatch')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Unwatch,/ })).toBeVisible();
   await expect(page.getByRole('article', { name: 'Issue', exact: true })).toContainText(
     issue.title
   );
@@ -187,7 +209,7 @@ test('A denial on an open issue clears sensitive details even if the project rec
       return r.fulfill({ status: 503, json: { code: 'unavailable', message: 'Offline' } });
     return r.fulfill({ status: 404, json: { code: 'not_found', message: 'Hidden' } });
   });
-  await button(page, 'Unwatch').click();
+  await page.getByRole('button', { name: /^Unwatch,/ }).click();
   await expect(page.locator('body')).not.toContainText(issue.title);
   await expect(page.getByRole('alert').first()).toBeVisible();
   await page.unroute('**/api/v1/**');

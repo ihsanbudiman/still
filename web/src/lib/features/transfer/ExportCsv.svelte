@@ -8,8 +8,7 @@
     type CsvSelection,
     type Project
   } from '$lib/api/client';
-  import { Button, buttonVariants } from '$lib/components/ui/button';
-  import * as Dialog from '$lib/components/ui/dialog';
+  import { Button, Dialog, Select, buttonVariants } from '$lib/design-system';
   import { focusWhenScrollable } from '$lib/scrollable';
   import { failure } from '$lib/state/requests';
   import { useSession } from '$lib/state/session';
@@ -120,30 +119,33 @@
     {/if}
   </Dialog.Trigger>
   <Dialog.Content class="max-w-[min(700px,100%_-_24px)] wrap-anywhere">
+    <Dialog.Header class="gap-1 pl-[22px] pr-12 pt-5 pb-3.5">
+      <Dialog.Title>Export CSV</Dialog.Title>
+      <Dialog.Description class="text-[13px]">
+        {project.name} ({project.key}) · Up to 5,000 issues and 5 MiB per file. Nothing changes in
+        the original project.
+      </Dialog.Description>
+    </Dialog.Header>
     <div
-      class="grid gap-4 overflow-y-auto p-4 outline-offset-[-3px]"
+      class="grid min-h-0 gap-4 overflow-y-auto px-[22px] pt-1 pb-5 outline-offset-[-3px]"
       {@attach focusWhenScrollable}
       role="region"
       aria-label="Export options and preview"
     >
-      <Dialog.Header class="pr-7">
-        <Dialog.Title>Export CSV</Dialog.Title>
-        <Dialog.Description class="text-[13px]">
-          {project.name} ({project.key}) · Up to 5,000 issues and 5 MiB per file. Nothing changes in
-          the original project.
-        </Dialog.Description>
-      </Dialog.Header>
       <label class="field">
         Issues to export
-        <select
+        <Select
+          label="Issues to export"
           disabled={downloading}
-          value={selection.scope}
-          onchange={(event) => load(options[event.currentTarget.selectedIndex].selection)}
-        >
-          {#each options as option (option.selection.scope)}
-            <option value={option.selection.scope}>{option.label}</option>
-          {/each}
-        </select>
+          options={options.map((x) => ({ value: x.selection.scope, label: x.label }))}
+          bind:value={
+            () => selection.scope,
+            (scope) => {
+              const next = options.find((x) => x.selection.scope === scope);
+              if (next) void load(next.selection);
+            }
+          }
+        />
       </label>
       {#if selection.scope === 'filtered'}
         <p class="-mt-2 text-xs text-muted-foreground">

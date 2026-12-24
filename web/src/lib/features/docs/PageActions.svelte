@@ -135,6 +135,7 @@
           Cancel
         </Button>
         <Button
+          variant={request.action === 'delete' ? 'destructive' : 'default'}
           disabled={blocked ||
             (request.action === 'move' && request.parentId === request.expectedParentId)}
           onclick={submit}

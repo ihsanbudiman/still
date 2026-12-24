@@ -22,13 +22,13 @@
         : 'For moving out or keeping a copy.'}
     </p>
   </header>
-  <div class="transfers rounded-xl bg-card shadow-raised">
+  <div class="transfers overflow-hidden rounded-xl bg-card shadow-raised">
     {#if canImport}
       <ImportCsv {project} />
     {/if}
     {#if session.me.permissions.includes('csv.export')}
       <section class="transfer-row">
-        <span class="transfer-icon"><ArrowUpFromLine aria-hidden="true" /></span>
+        <span class="transfer-icon ds-icon-tile"><ArrowUpFromLine aria-hidden="true" /></span>
         <div class="grow basis-[210px]">
           <h2 class="font-medium">Export to Jira</h2>
           <p class="text-muted-foreground">
@@ -48,7 +48,7 @@
 
 <style>
   .transfers > section:not(:first-child) {
-    border-top: 1px solid color-mix(in oklab, var(--border) 68%, transparent);
+    border-top: 1px solid var(--border-subtle);
   }
   .transfers :global(.transfer-row) {
     display: flex;
@@ -56,18 +56,5 @@
     flex-wrap: wrap;
     gap: 12px;
     padding: 13px 18px;
-  }
-  .transfers :global(.transfer-icon) {
-    display: grid;
-    place-items: center;
-    width: 36px;
-    height: 36px;
-    flex: none;
-    border-radius: 9px;
-    box-shadow: var(--raised);
-  }
-  .transfers :global(.transfer-icon svg) {
-    width: 18px;
-    height: 18px;
   }
 </style>

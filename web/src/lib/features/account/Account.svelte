@@ -450,8 +450,8 @@
             </Button>
             {#if !security.required}
               <Button
-                variant="outline"
-                class="h-auto min-h-9 justify-self-start whitespace-normal text-destructive"
+                variant="destructive"
+                class="h-auto min-h-9 justify-self-start whitespace-normal"
                 disabled={pending}
                 onclick={() => select('disable')}
               >
@@ -496,7 +496,7 @@
     padding: 13px 18px;
   }
   section + section {
-    border-top: 1px solid color-mix(in oklab, var(--border) 68%, transparent);
+    border-top: 1px solid var(--border-subtle);
   }
   section > div {
     flex: 1 1 210px;

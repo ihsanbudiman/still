@@ -1,0 +1,755 @@
+/*
+ * Still Design System primitives.
+ * Class names are stable `ds-*` hooks; values match mockups/list-view.html.
+ */
+@layer components {
+  /* Form controls */
+  .field {
+    display: grid;
+    gap: 6px;
+    color: var(--secondary-foreground);
+    font-weight: 500;
+  }
+
+  /* :where() keeps this no more specific than the textarea rule below, which resets the height. */
+  .field
+    :is(input:where(:not([type='checkbox'], [type='radio'], [type='color'], .sr-only)), textarea),
+  .control,
+  .ds-input {
+    width: 100%;
+    height: 34px;
+    padding: 0 11px;
+    border: 0;
+    border-radius: 7px;
+    background: var(--card);
+    color: var(--foreground);
+    font-weight: 400;
+    text-overflow: ellipsis;
+    box-shadow:
+      0 0 0 1px var(--input),
+      var(--soft);
+    transition: box-shadow 0.12s;
+  }
+
+  .field
+    :is(input:not([type='checkbox'], [type='radio'], [type='color'], .sr-only), textarea):focus,
+  .control:focus,
+  .ds-input:focus {
+    outline: 0;
+    box-shadow: var(--focus-ring-input);
+  }
+
+  .field textarea,
+  textarea.control,
+  textarea.ds-input {
+    height: auto;
+    padding-block: 9px;
+    resize: vertical;
+  }
+
+  .ds-select {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 30px;
+    padding: 0 8px 0 10px;
+    border: 0;
+    border-radius: 7px;
+    background: var(--card);
+    color: var(--foreground);
+    box-shadow:
+      0 0 0 1px var(--input),
+      var(--soft);
+    max-width: 100%;
+    font-weight: 400;
+  }
+
+  .ds-select[aria-invalid='true'] {
+    box-shadow:
+      0 0 0 1px var(--destructive),
+      var(--soft);
+  }
+
+  .ds-select:hover,
+  .ds-select[aria-expanded='true'] {
+    background: color-mix(in oklab, var(--card), var(--foreground) 3%);
+  }
+
+  .ds-select:disabled {
+    opacity: 0.45;
+    pointer-events: none;
+  }
+
+  .ds-select > .el {
+    flex: 1;
+  }
+
+  .ds-select > svg:last-child {
+    color: var(--muted-foreground);
+    width: 13px;
+    height: 13px;
+  }
+
+  .ds-select-full {
+    width: 100%;
+    height: 34px;
+  }
+
+  /* Borderless inline titles (New issue title, Docs H1) */
+  .inline-title:focus,
+  .inline-title:focus-visible {
+    outline: 0;
+    box-shadow: none;
+    caret-color: var(--foreground);
+  }
+
+  /* Framed inline title (Issue detail) */
+  .inline-title-framed:focus,
+  .inline-title-framed:focus-visible {
+    outline: 0;
+    box-shadow: 0 0 0 1px var(--accent-foreground);
+    caret-color: var(--foreground);
+  }
+
+  /* Project mark */
+  .project-mark {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 17px;
+    height: 17px;
+    color: color-mix(in oklab, var(--project, #5d8a82) 55%, var(--foreground));
+    font-size: 9.5px;
+    font-weight: 600;
+    border-radius: 5px;
+    background: color-mix(in oklab, var(--project, #5d8a82) 26%, var(--card));
+  }
+
+  /* Checkbox (mockup .ck) */
+  .ds-checkbox,
+  input[type='checkbox']:not(.switch) {
+    appearance: none;
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    border-radius: 4.5px;
+    box-shadow: inset 0 0 0 1.3px var(--input);
+    background: var(--card);
+    display: inline-grid;
+    place-items: center;
+    cursor: pointer;
+    flex: none;
+    transition: background 0.1s;
+  }
+
+  .ds-checkbox:hover:enabled,
+  input[type='checkbox']:not(.switch):hover:enabled {
+    box-shadow: inset 0 0 0 1.3px var(--muted-foreground);
+  }
+
+  .ds-checkbox:checked,
+  .ds-checkbox:indeterminate,
+  input[type='checkbox']:not(.switch):checked,
+  input[type='checkbox']:not(.switch):indeterminate {
+    background: var(--accent-foreground);
+    box-shadow: none;
+  }
+
+  .ds-checkbox:checked::after,
+  input[type='checkbox']:not(.switch):checked::after {
+    content: '';
+    width: 7px;
+    height: 4px;
+    border: solid light-dark(#fff, #111);
+    border-width: 0 0 1.8px 1.8px;
+    transform: translateY(-1px) rotate(-45deg);
+  }
+
+  .ds-checkbox:indeterminate::after,
+  input[type='checkbox']:not(.switch):indeterminate::after {
+    content: '';
+    width: 7px;
+    height: 1.8px;
+    border-radius: 1px;
+    background: light-dark(#fff, #111);
+  }
+
+  .ds-checkbox:disabled,
+  input[type='checkbox']:not(.switch):disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  /* Switch (mockup .sw) */
+  .switch {
+    appearance: none;
+    width: 30px;
+    height: 18px;
+    flex: none;
+    position: relative;
+    background: var(--input);
+    border-radius: 9px;
+    transition: background 0.15s;
+    cursor: pointer;
+  }
+
+  .switch::after {
+    content: '';
+    position: absolute;
+    inset: 2px auto auto 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px #0004;
+    transition: transform 0.15s;
+  }
+
+  .switch:disabled {
+    cursor: default;
+    opacity: 0.65;
+  }
+
+  .switch:checked {
+    background: var(--accent-foreground);
+  }
+
+  .switch:checked::after {
+    transform: translateX(12px);
+  }
+
+  @media (forced-colors: active) {
+    .ds-checkbox,
+    input[type='checkbox']:not(.switch),
+    .switch {
+      appearance: auto;
+    }
+
+    .ds-checkbox::after,
+    input[type='checkbox']:not(.switch)::after,
+    .switch::after {
+      content: none;
+    }
+  }
+
+  /* Badge (mockup .bdg, .bdg.s, .tn) */
+  .ds-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    box-shadow: inset 0 0 0 1px var(--border);
+    color: var(--secondary-foreground);
+    max-width: 100%;
+  }
+
+  .ds-badge > i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--tone, var(--gray));
+    flex: none;
+  }
+
+  .ds-badge-solid {
+    background: var(--muted);
+    box-shadow: none;
+  }
+
+  .ds-badge-tinted {
+    background: color-mix(in oklab, var(--tone, var(--gray)) 11%, transparent);
+    color: color-mix(in oklab, var(--tone, var(--gray)) 62%, var(--foreground));
+    box-shadow: none;
+  }
+
+  /* Metadata pill (mockup .mt) */
+  .ds-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 6px;
+    box-shadow: inset 0 0 0 1px var(--border);
+    font-size: 11.5px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ds-meta svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  /* Choice chip (mockup .ch, .ch.on) */
+  .ds-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 6px;
+    box-shadow: inset 0 0 0 1px var(--input);
+    color: var(--secondary-foreground);
+    font-size: 12.5px;
+    transition:
+      background 0.12s,
+      color 0.12s,
+      box-shadow 0.12s;
+  }
+
+  .ds-chip:hover {
+    background: var(--hover);
+  }
+
+  .ds-chip.on,
+  .ds-chip.active,
+  .ds-chip[aria-pressed='true'],
+  .ds-chip[aria-checked='true'] {
+    background: var(--accent);
+    color: var(--accent-foreground);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent-foreground) 45%, transparent);
+    font-weight: 500;
+  }
+
+  .ds-chip:disabled {
+    opacity: 0.45;
+    pointer-events: none;
+  }
+
+  /* Split filter chip (mockup .fc) */
+  .ds-filter-chip {
+    display: inline-flex;
+    height: 26px;
+    border-radius: 6px;
+    box-shadow: inset 0 0 0 1px var(--input);
+    overflow: hidden;
+    max-width: 100%;
+  }
+
+  .ds-filter-chip > button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px;
+  }
+
+  .ds-filter-chip > button:hover {
+    background: var(--hover);
+  }
+
+  .ds-filter-chip > button + button {
+    border-inline-start: 1px solid var(--border);
+    padding: 0 6px;
+    color: var(--muted-foreground);
+  }
+
+  .ds-filter-chip svg {
+    width: 13px;
+    height: 13px;
+  }
+
+  /* Reaction pill (mockup .re, .re.on) */
+  .ds-reaction {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 23px;
+    padding: 0 7px;
+    border-radius: 12px;
+    box-shadow: inset 0 0 0 1px var(--input);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    transition:
+      background 0.12s,
+      color 0.12s,
+      box-shadow 0.12s;
+  }
+
+  .ds-reaction.on,
+  .ds-reaction.active,
+  .ds-reaction[aria-pressed='true'] {
+    background: var(--accent);
+    color: var(--accent-foreground);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent-foreground) 45%, transparent);
+  }
+
+  /* Segmented control (mockup .seg) */
+  .ds-segmented {
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--muted);
+    flex: none;
+  }
+
+  .ds-segmented > :is(button, a) {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 6px;
+    font-weight: 500;
+    color: var(--muted-foreground);
+    transition: color 0.12s;
+  }
+
+  .ds-segmented > :is(button, a):hover {
+    color: var(--foreground);
+  }
+
+  .ds-segmented > :is(button, a).on,
+  .ds-segmented > :is(button, a).active,
+  .ds-segmented > :is(button, a)[aria-selected='true'],
+  .ds-segmented > :is(button, a)[aria-pressed='true'],
+  .ds-segmented > :is(button, a)[aria-checked='true'],
+  .ds-segmented > :is(button, a)[data-state='active'] {
+    background: light-dark(#fff, oklch(0.33 0.008 80));
+    color: var(--foreground);
+    box-shadow: var(--raised);
+  }
+
+  .ds-segmented svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  /* Radio card (mockup .rc, .rc.on, .rd) */
+  .ds-radio-card {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    width: 100%;
+    padding: 13px 14px;
+    border-radius: 10px;
+    background: transparent;
+    box-shadow: 0 0 0 1px var(--border);
+    cursor: pointer;
+    transition: box-shadow 0.12s;
+  }
+
+  .ds-radio-card:hover {
+    box-shadow: 0 0 0 1px var(--input);
+  }
+
+  .ds-radio-card.active,
+  .ds-radio-card.on,
+  .ds-radio-card[aria-checked='true'],
+  .ds-radio-card:has(:checked) {
+    box-shadow: var(--focus-ring-card);
+  }
+
+  .ds-radio-card b {
+    font-weight: 500;
+    display: block;
+  }
+
+  .ds-radio-card > span:nth-child(2) {
+    flex: 1;
+  }
+
+  .ds-radio-indicator {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1.4px var(--input);
+    flex: none;
+  }
+
+  .ds-radio-card.active .ds-radio-indicator,
+  .ds-radio-card.on .ds-radio-indicator,
+  .ds-radio-card[aria-checked='true'] .ds-radio-indicator,
+  .ds-radio-card:has(:checked) .ds-radio-indicator {
+    box-shadow: inset 0 0 0 5px var(--accent-foreground);
+  }
+
+  /* Icon tile (mockup .lgo) */
+  .ds-icon-tile {
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    display: grid;
+    place-items: center;
+    flex: none;
+    background: var(--card);
+    box-shadow: var(--raised);
+  }
+
+  .ds-icon-tile svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  /* Callout (mockup .nte) */
+  .ds-callout {
+    display: flex;
+    gap: 11px;
+    border-radius: 10px;
+    padding: 12px 14px;
+    background: color-mix(in oklab, var(--tone, var(--blue)) 9%, transparent);
+  }
+
+  .ds-callout-compact {
+    padding: 8px 11px;
+  }
+
+  .ds-callout > svg {
+    color: var(--tone, var(--blue));
+    margin-top: 1px;
+  }
+
+  .ds-callout b {
+    font-weight: 500;
+  }
+
+  .ds-callout-body {
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* Box and list rows (mockup .bx, .li) */
+  .ds-box {
+    border-radius: 9px;
+    box-shadow: var(--raised);
+    overflow: hidden;
+  }
+
+  .ds-list-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    min-height: 36px;
+    padding: 6px 11px;
+  }
+
+  .ds-list-row + .ds-list-row {
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  button.ds-list-row:hover,
+  a.ds-list-row:hover {
+    background: var(--hover);
+  }
+
+  /* Empty state (mockup .empty, .em) */
+  .ds-empty {
+    display: grid;
+    justify-items: center;
+    padding: 72px 20px;
+    text-align: center;
+    gap: 4px;
+  }
+
+  .ds-empty-card {
+    border-radius: 10px;
+    background: var(--card);
+    box-shadow: var(--raised);
+  }
+
+  .ds-empty-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    box-shadow: var(--raised);
+    color: var(--muted-foreground);
+    margin-bottom: 10px;
+  }
+
+  .ds-empty h2,
+  .ds-empty-title {
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .ds-empty-description {
+    color: var(--muted-foreground);
+  }
+
+  .ds-empty-actions {
+    margin-top: 14px;
+  }
+
+  /* Popover surface (mockup .pop; positioning left to Bits UI / callers) */
+  .ds-popover {
+    min-width: 196px;
+    max-width: min(380px, calc(100vw - 16px));
+    max-height: min(400px, calc(100vh - 16px));
+    overflow-y: auto;
+    padding: 4px;
+    border-radius: 10px;
+    background: var(--popover);
+    color: var(--foreground);
+    box-shadow: var(--popup);
+    outline: 0;
+    animation: ds-pop 0.13s cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+
+  .ds-popover hr {
+    border: 0;
+    border-top: 1px solid var(--border);
+    margin: 4px -4px;
+  }
+
+  .ds-option {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    min-height: 30px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    color: var(--foreground);
+  }
+
+  .ds-option > svg {
+    color: var(--muted-foreground);
+  }
+
+  .ds-option:hover,
+  .ds-option:focus,
+  .ds-option[data-highlighted] {
+    background: var(--hover-strong);
+    outline: 0;
+  }
+
+  /* Keep the focused choice clear of the search field that sticks above it. */
+  .ds-popover [data-choice] {
+    scroll-margin-block: 36px 4px;
+  }
+
+  @media (pointer: coarse) {
+    .ds-popover .ds-option {
+      min-height: 40px;
+    }
+  }
+
+  .ds-option:disabled {
+    opacity: 0.5;
+    pointer-events: none;
+  }
+
+  .ds-popover-heading {
+    padding: 7px 8px 4px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--muted-foreground);
+  }
+
+  .ds-popover-search {
+    width: calc(100% + 8px);
+    margin: -4px -4px 4px;
+    height: 36px;
+    padding: 0 12px;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    background: var(--popover);
+    outline: 0;
+    position: sticky;
+    top: -4px;
+    z-index: 1;
+  }
+
+  /* Board card (mockup .kd, .kd.open, .kd.fg) */
+  .ds-board-card {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+    padding: 10px 11px;
+    border-radius: 9px;
+    background: var(--card);
+    box-shadow: var(--raised);
+    transition: box-shadow 0.14s;
+  }
+
+  .ds-board-card[draggable='true'] {
+    cursor: grab;
+  }
+
+  .ds-board-card[draggable='true']:active {
+    cursor: grabbing;
+  }
+
+  .ds-board-card:hover {
+    box-shadow: var(--card-hover);
+  }
+
+  .ds-board-card[aria-current='true'],
+  .ds-board-card.open {
+    box-shadow: 0 0 0 1.5px var(--accent-foreground);
+  }
+
+  .ds-board-card.flagged,
+  .ds-board-card[data-flagged='true'] {
+    background: color-mix(in oklab, var(--card), var(--amber) 13%);
+    /* The tint lowers contrast, so the card's quiet text steps up in dark mode. */
+    --muted-foreground: light-dark(oklch(0.48 0.009 70), oklch(0.76 0.008 80));
+  }
+
+  /* Inline cell button (mockup .cell) */
+  .ds-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 26px;
+    max-width: 100%;
+    padding: 0 6px;
+    margin-inline-start: -6px;
+    border-radius: 6px;
+  }
+
+  .ds-cell:hover,
+  .ds-cell[aria-expanded='true'] {
+    background: var(--hover-strong);
+  }
+
+  /* Dropzone (mockup .drp) */
+  .ds-dropzone {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    height: 52px;
+    border-radius: 9px;
+    border: 1px dashed var(--input);
+    color: var(--muted-foreground);
+    transition:
+      border-color 0.12s,
+      color 0.12s;
+  }
+
+  .ds-dropzone:hover,
+  .ds-dropzone.dragging,
+  .ds-dropzone[data-dragging='true'] {
+    border-color: var(--accent-foreground);
+    color: var(--accent-foreground);
+  }
+
+  /* Progress ring (mockup .rg) */
+  .ds-progress-ring {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: none;
+    font-size: 11.5px;
+    color: var(--muted-foreground);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ds-progress-ring svg {
+    width: 13px;
+    height: 13px;
+    transform: rotate(-90deg);
+  }
+}

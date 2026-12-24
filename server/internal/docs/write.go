@@ -157,7 +157,7 @@ func publish(ctx context.Context, tx *change.Tx, d api.DocSummary, body api.Rich
 	if err != nil {
 		return d, err
 	}
-	if err := collab.BindImages(ctx, tx, content.Images, collab.Binding{DocID: d.Id, Version: d.Version}); err != nil {
+	if err := collab.BindImages(ctx, tx, content.Attachments(), collab.Binding{DocID: d.Id, Version: d.Version}); err != nil {
 		return d, err
 	}
 	if _, err := tx.DB().Exec(ctx, `DELETE FROM doc_issue_refs WHERE project_id=$1 AND doc_id=$2 AND origin='embedded'`, tx.ProjectID, d.Id); err != nil {

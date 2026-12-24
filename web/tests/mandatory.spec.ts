@@ -34,7 +34,6 @@ test('mandatory two-step sign-in revokes old sessions and only grants access aft
     const adminCodes = await enroll(page, testCredentials('admin').password);
     await page.goto('/admin/security');
     await field(page, 'Require two-step sign-in').check();
-    await button(page, 'Save changes').click();
     await expect(page.getByText('Sign-in policy saved.', { exact: true })).toBeVisible();
     expect((await guest.request.get('/api/v1/me')).status()).toBe(401);
     await guest.bringToFront();

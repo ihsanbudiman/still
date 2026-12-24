@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { button, card, combo } from './board-fixtures';
+import { button, card, choose, combo, expectValue } from './board-fixtures';
 import { newProject, read, write } from './issue-fixtures';
 import { activate, createSprint, finish } from './sprint-fixtures';
 import { auditReport, date, reportSample } from './reports-fixtures';
@@ -18,8 +18,8 @@ for (const [width, theme] of [
       await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
       const { base, active, issue, next } = await reportSample(page);
       await page.goto(base + 'burndown');
-      await expect(combo(page, 'Sprint')).toHaveValue(active.id);
-      await expect(combo(page, 'Estimate by')).toHaveValue('points');
+      await expectValue(combo(page, 'Sprint'), active.id);
+      await expectValue(combo(page, 'Estimate by'), 'points');
       const slider = page.getByRole('slider', { name: 'Inspect burndown' });
       await expect(slider).toHaveAttribute('aria-valuetext', /3 story points remaining/);
       const changes = page.getByRole('table', { name: 'Sprint changes' });
@@ -53,18 +53,18 @@ for (const [width, theme] of [
       await expect(page).toHaveURL((u) => u.searchParams.get('issue') === issue.key);
       await button(panel, 'Close').click();
       await expect(source).toBeFocused();
-      await combo(page, 'Estimate by').selectOption('issues');
+      await choose(combo(page, 'Estimate by'), 'issues');
       await expect(page).toHaveURL((u) => u.searchParams.get('unit') === 'issues');
       await expect(slider).toHaveAttribute('aria-valuetext', /2 issues remaining/);
       await page.reload();
-      await expect(combo(page, 'Estimate by')).toHaveValue('issues');
+      await expectValue(combo(page, 'Estimate by'), 'issues');
       await expect(slider).toHaveAttribute('aria-valuetext', /2 issues remaining/);
-      await combo(page, 'Sprint').selectOption(next.id);
+      await choose(combo(page, 'Sprint'), next.id);
       await expect(page).toHaveURL((u) => u.searchParams.get('sprint') === next.id);
       await expect(slider).toHaveCount(0);
       await expect(page.getByText(/1 issue\b/).first()).toBeVisible();
       await page.goBack();
-      await expect(combo(page, 'Sprint')).toHaveValue(active.id);
+      await expectValue(combo(page, 'Sprint'), active.id);
       await expect(slider).toBeVisible();
     });
   });
@@ -94,7 +94,7 @@ test('Closing freezes actuals. Deleted work retains the last historical label wi
   expect(after.totals).toEqual(closed.totals);
   expect(after.days).toEqual(closed.days);
   await page.goto(base + 'burndown');
-  await expect(combo(page, 'Sprint')).toHaveValue(active.id);
+  await expectValue(combo(page, 'Sprint'), active.id);
   const table = page.getByRole('table', { name: 'Sprint changes' });
   await expect(table).toContainText(issue.title);
   await expect(table).toContainText('Unavailable');
@@ -110,15 +110,15 @@ test('Missing, invalid, empty and future sprints have recoverable states', async
   const s = await createSprint(page.request, p, 'Zero work');
   await page.goto(path + '?sprint=missing');
   await button(page, 'Reset report').click();
-  await expect(combo(page, 'Sprint')).toHaveValue(s.id);
+  await expectValue(combo(page, 'Sprint'), s.id);
   await expect(page.getByText(/0 issues .*0 story points planned/)).toBeVisible();
   await page.goto(path + '?unit=bad&from=2025-02-29');
   await button(page, 'Reset report').click();
   await expect(page).toHaveURL((u) => !u.searchParams.has('from') && !u.searchParams.has('unit'));
   await page.goto('/p/WR/burndown');
-  await combo(page, 'Sprint').selectOption({ label: 'Sprint 23' });
+  await choose(combo(page, 'Sprint'), { label: 'Sprint 23' });
   await expect(page.getByText('No issues in this sprint')).toBeVisible();
-  await combo(page, 'Sprint').selectOption({ label: 'Sprint 22' });
+  await choose(combo(page, 'Sprint'), { label: 'Sprint 22' });
   await expect(page.getByText('No burndown history')).toBeVisible();
   await expect(page.getByRole('slider')).toHaveCount(0);
   const future = await newProject(page.request);
@@ -129,7 +129,7 @@ test('Missing, invalid, empty and future sprints have recoverable states', async
   await future.create('Review checkout flows', { points: 3, sprintId: scheduled.id });
   await activate(page.request, future, scheduled);
   await page.goto('/p/' + future.key + '/burndown');
-  await expect(combo(page, 'Sprint')).toHaveValue(scheduled.id);
+  await expectValue(combo(page, 'Sprint'), scheduled.id);
   await expect(page.getByText(/scheduled|starts on|not started/i).first()).toBeVisible();
   await expect(page.getByRole('slider')).toHaveCount(0);
 });
@@ -145,7 +145,7 @@ test('A failed report retries in the same sprint and unit', async ({ page }) => 
   await page.unroute(match);
   await button(page, 'Retry').click();
   await expect(page.getByRole('slider')).toHaveAttribute('aria-valuetext', /2 issues remaining/);
-  await expect(combo(page, 'Sprint')).toHaveValue(active.id);
+  await expectValue(combo(page, 'Sprint'), active.id);
 });
 
 test('Sprint 24 displays both release fixtures and the non-working weekend', async ({
@@ -170,7 +170,7 @@ test('Sprint 24 displays both release fixtures and the non-working weekend', asy
     },
     { unit: 'Issues', totals: ['9', '+2', '2', '9'], daily: [9, 8, 9, 8, 7, 7, 7, 8, 9], guide: 3 }
   ]) {
-    if (sample.unit === 'Issues') await combo(page, 'Estimate by').selectOption('issues');
+    if (sample.unit === 'Issues') await choose(combo(page, 'Estimate by'), 'issues');
     await expect(page.locator('dl[aria-label="Sprint totals"] dd strong')).toHaveText(
       sample.totals
     );
@@ -195,7 +195,7 @@ test('Archive keeps the selected dates and change cursor independent across relo
 }) => {
   await page.goto('/p/WR/burndown');
   const choice = combo(page, 'Sprint');
-  await choice.selectOption({ label: 'Archive' });
+  await choose(choice, { label: 'Archive' });
   const chart = page.getByRole('slider');
   await expect(chart).toHaveAttribute('aria-valuemax', '366');
   await expect(page.locator('[data-event-seq]')).toHaveCount(100);
@@ -212,7 +212,7 @@ test('Archive keeps the selected dates and change cursor independent across relo
   await expect(page.locator('[data-event-seq]')).toHaveAttribute('data-event-seq', '1');
   await page.reload();
   await expect(page.locator('[data-event-seq]')).toHaveAttribute('data-event-seq', '1');
-  await combo(page, 'Estimate by').selectOption('issues');
+  await choose(combo(page, 'Estimate by'), 'issues');
   await expect(page).toHaveURL(
     (u) => u.searchParams.get('unit') === 'issues' && u.searchParams.get('beforeSeq') === '2'
   );

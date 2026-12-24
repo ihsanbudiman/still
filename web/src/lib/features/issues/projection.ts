@@ -12,7 +12,8 @@ export function projection(doc: PMNode) {
     positions.push(end);
   }
   doc.descendants((node, pos) => {
-    if (!node.isTextblock && node.type.name !== 'horizontalRule') return true;
+    if (!node.isTextblock && !['horizontalRule', 'issueChildren'].includes(node.type.name))
+      return true;
     const start = pos + (node.isLeaf ? 0 : 1);
     if (positions.length) append('\n', start);
     else positions.push(start);

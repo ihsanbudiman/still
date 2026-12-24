@@ -348,15 +348,40 @@ for (const width of [390, 760, 1024]) {
   });
 }
 
-test('collapsed assignee control has a keyboard mark without an outline', async ({ page }) => {
+test('collapsed assignee control shows its keyboard focus outline', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
   await openBoard(page);
   await page.getByRole('button', { name: /Default view/ }).focus();
   await page.keyboard.press('Tab');
   const trigger = page.getByRole('button', { name: /Filter by assignee/ });
   await expect(trigger).toBeFocused();
-  await expect(trigger).toHaveCSS('outline-width', '0px');
-  await expect(trigger).toHaveCSS('box-shadow', /0px -?2px/);
+  await expect(trigger).toHaveCSS('outline-style', 'solid');
+  await expect(trigger).toHaveCSS('outline-width', '2px');
+});
+
+test('active sidebar project and view tab use the raised surface shadow', async ({ page }) => {
+  await openBoard(page);
+  const activeProject = page
+    .getByRole('complementary', { name: 'Sidebar' })
+    .getByRole('navigation', { name: 'Projects' })
+    .locator('a[aria-current="page"]');
+  await expect(activeProject).toBeVisible();
+  const activeTab = page.getByRole('tab', { name: 'Board', exact: true });
+  const raised = await page.evaluate(() => {
+    const probe = document.createElement('div');
+    probe.style.boxShadow = 'var(--raised)';
+    document.body.append(probe);
+    const shadow = getComputedStyle(probe).boxShadow;
+    probe.remove();
+    return shadow;
+  });
+  expect(raised).not.toBe('none');
+  expect(raised).toMatch(/0px 0px 0px 1px/);
+  for (const element of [activeProject, activeTab]) {
+    const shadow = await element.evaluate((el) => getComputedStyle(el).boxShadow);
+    expect(shadow).not.toBe('none');
+    expect(shadow).toBe(raised);
+  }
 });
 
 test('short viewports allow keyboard scrolling in the issue panel and shortcuts', async ({
@@ -375,7 +400,9 @@ test('short viewports allow keyboard scrolling in the issue panel and shortcuts'
     await expect(content).toHaveAttribute('tabindex', '0');
     if (key === 'Enter') {
       // The watcher controls can arrive after the dialog's initial focus.
-      await expect(dialog.getByRole('button', { name: /^\d+ watchers?$/ })).toBeVisible();
+      await expect(
+        dialog.getByRole('button', { name: /^(Unw|W)atch, \d+ watching$/ })
+      ).toBeVisible();
       const controls = dialog.locator('header.header-row').locator('button:enabled, a[href]');
       await controls.first().focus();
       for (const control of await controls.all()) {

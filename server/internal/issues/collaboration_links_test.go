@@ -199,3 +199,57 @@ func TestPageDiscussionsAndIndependentDocumentLinks(t *testing.T) {
 	expect(t, s.request(a, page, "reply", reply), 404)
 	expect(t, s.request(viewer, replies, "", nil), 404)
 }
+
+func TestChangeLinkRelationship(t *testing.T) {
+	s := setup(t)
+	a := s.admin
+	viewer := s.person(t, a.workspace, "viewer")
+	b := s.project(t, "RL", a, api.Workspace)
+	left, right, third := s.card(t, b, "Left", 0), s.card(t, b, "Right", 0), s.card(t, b, "Third", 0)
+	add := func(kind string) api.IssueLink {
+		t.Helper()
+		in := api.LinkIssueInput{Kind: kind, TargetId: right.Id}
+		return decode[api.IssueLink](t, s.request(a, issuePath(left)+"/links", "add-"+kind, in), 201)
+	}
+	link := add("relates")
+	edit := func(actor account, from api.Issue, expected, kind, key string) response {
+		return s.send(actor, "PATCH", "/issue-links/"+link.Id, key, api.EditLinkInput{IssueId: from.Id, Expected: expected, Kind: kind})
+	}
+	kindFrom := func(i api.Issue) string {
+		t.Helper()
+		for _, item := range decode[api.IssueLinks](t, s.request(viewer, issuePath(i)+"/links", "", nil), 200).Issues {
+			if item.Id == link.Id {
+				return item.Kind
+			}
+		}
+		return ""
+	}
+	expect(t, edit(viewer, left, "relates", "blocks", "denied"), 403)
+	expect(t, edit(a, third, "relates", "blocks", "stranger"), 404)
+	expect(t, edit(a, left, "relates", "unsupported", "unsupported"), 400)
+	expect(t, edit(a, left, "causes", "blocks", "stale"), 409)
+	// Every direction, from both ends, keeps the same link.
+	kinds := []string{"relates", "blocked_by", "blocks", "duplicated_by", "causes", "caused_by", "duplicates", "relates"}
+	inverse := map[string]string{"relates": "relates", "blocks": "blocked_by", "blocked_by": "blocks", "duplicates": "duplicated_by",
+		"duplicated_by": "duplicates", "causes": "caused_by", "caused_by": "causes"}
+	for i := 1; i < len(kinds); i++ {
+		saved := edit(a, left, kinds[i-1], kinds[i], "edit-"+kinds[i-1])
+		got := decode[api.IssueLink](t, saved, 200)
+		if got.Id != link.Id || got.Kind != kinds[i] || got.Issue.Id != right.Id || saved != edit(a, left, kinds[i-1], kinds[i], "edit-"+kinds[i-1]) {
+			t.Fatalf("changed link = %+v", got)
+		}
+		if kindFrom(left) != kinds[i] || kindFrom(right) != inverse[kinds[i]] {
+			t.Fatalf("%s reads as %s and %s", kinds[i], kindFrom(left), kindFrom(right))
+		}
+	}
+	if got := decode[api.IssueLink](t, edit(a, right, "relates", "blocks", "other-end"), 200); got.Kind != "blocks" || kindFrom(left) != "blocked_by" {
+		t.Fatal("the change was not read from the given issue")
+	}
+	add("causes")
+	expect(t, edit(a, left, "blocked_by", "causes", "taken"), 409)
+	if kindFrom(left) != "blocked_by" {
+		t.Fatal("a refused change altered the link")
+	}
+	expect(t, s.send(a, "DELETE", "/issue-links/"+link.Id, "remove", fields{}), 200)
+	expect(t, edit(a, left, "blocked_by", "blocks", "removed"), 404)
+}

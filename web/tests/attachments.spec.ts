@@ -61,9 +61,29 @@ test('Private RustFS round-trip, byte-specific retries, download policy and targ
   expect(replay.status()).toBe(201);
   expect(await replay.json()).toEqual(saved);
   expect((await upload({ ...note, buffer: Buffer.from('Unrelated changes') })).status()).toBe(409);
-  expect((await upload({ ...image, buffer: Buffer.from('no image') }, randomUUID())).status()).toBe(
-    400
+  const fake = await upload({ ...image, buffer: Buffer.from('no image') }, randomUUID());
+  expect(fake.status()).toBe(201);
+  const fakeSaved: Attachment = await fake.json();
+  expect(fakeSaved).toMatchObject({ image: false, mediaType: 'application/octet-stream' });
+  const fakeContent = await page.request.get(
+    '/api/v1/attachments/' + fakeSaved.id + '/content?inline=true'
   );
+  expect(fakeContent.status()).toBe(200);
+  expect(fakeContent.headers()['content-disposition']).toMatch(/^attachment;/);
+  expect(fakeContent.headers()['x-content-type-options']).toBe('nosniff');
+  expect(fakeContent.headers()['content-security-policy']).toContain("default-src 'none'");
+  const arbitrary = {
+    name: 'export.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('a,b\n1,2\n')
+  };
+  const csvRes = await upload(arbitrary, randomUUID());
+  expect(csvRes.status()).toBe(201);
+  expect(await csvRes.json()).toMatchObject({
+    name: 'export.csv',
+    image: false,
+    mediaType: 'application/octet-stream'
+  });
   const url = '/api/v1/attachments/' + saved.id + '/content?inline=true';
   const content = await page.request.get(url);
   expect(content.status()).toBe(200);
@@ -196,4 +216,187 @@ test('Pasted images persist as private references and survive in a previous vers
     .poll(() => preview.getByRole('img').evaluate((img: HTMLImageElement) => img.naturalWidth))
     .toBe(1);
   await expect(button(viewer, 'Restore version')).toHaveCount(0);
+});
+
+async function dropFile(
+  target: import('@playwright/test').Locator,
+  file: { name: string; mimeType: string; buffer: Buffer },
+  coords?: { x: number; y: number }
+) {
+  return target.evaluate(
+    async (el, { name, mimeType, bytes, coords }) => {
+      const data = new DataTransfer();
+      data.items.add(new File([new Uint8Array(bytes)], name, { type: mimeType }));
+      const init: DragEventInit = {
+        bubbles: true,
+        cancelable: true,
+        dataTransfer: data,
+        clientX: coords?.x ?? 0,
+        clientY: coords?.y ?? 0
+      };
+      const enter = new DragEvent('dragenter', init);
+      el.dispatchEvent(enter);
+      const over = new DragEvent('dragover', init);
+      el.dispatchEvent(over);
+      await new Promise(requestAnimationFrame);
+      const editor = el.closest('[data-rich-editor]');
+      const dragging = editor?.getAttribute('data-dragging') === 'true';
+      const drop = new DragEvent('drop', init);
+      el.dispatchEvent(drop);
+      return {
+        enterPrevented: enter.defaultPrevented,
+        overPrevented: over.defaultPrevented,
+        dropPrevented: drop.defaultPrevented,
+        dragging
+      };
+    },
+    { name: file.name, mimeType: file.mimeType, bytes: [...file.buffer], coords }
+  );
+}
+
+test('Drag and drop inserts images and arbitrary files inline between text across description, comment and docs', async ({
+  page,
+  viewer
+}) => {
+  const p = await sharedProject(page, viewer);
+  const issue = await p.create('Drop files here');
+  const issuePath = '/issue/' + issue.key;
+  await page.goto(issuePath);
+
+  // Issue description: drop CSV and PNG between paragraphs so text / file / text is preserved.
+  await button(page, 'Edit description').click();
+  const description = textbox(page, 'Description');
+  await description.fill('First');
+  await description.press('Enter');
+  await description.press('Enter');
+  await description.pressSequentially('Second');
+  const middle = await description.locator('p').nth(1).boundingBox();
+  expect(middle).not.toBeNull();
+  const csv = {
+    name: 'desc-data.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('a,b\n1,2\n')
+  };
+  const descDrop = await dropFile(description, csv, {
+    x: middle!.x + 4,
+    y: middle!.y + middle!.height / 2
+  });
+  expect(descDrop).toEqual({
+    enterPrevented: true,
+    overPrevented: true,
+    dropPrevented: true,
+    dragging: true
+  });
+  await expect(description.locator('p').nth(0)).toHaveText('First');
+  await expect(description.locator('p').nth(1).locator('a.file-chip')).toContainText(
+    'desc-data.csv'
+  );
+  await expect(description.locator('p').nth(2)).toHaveText('Second');
+
+  await dropFile(
+    description,
+    { ...image, name: 'desc.png' },
+    { x: middle!.x + 4, y: middle!.y + middle!.height / 2 }
+  );
+  await expect(description.getByRole('img', { name: 'Attached image' })).toHaveAttribute(
+    'src',
+    /^\/api\/v1\/attachments\/.+\/content\?inline=true$/
+  );
+  await button(page, 'Save description').click();
+  await expect(page.locator('.description a.file-chip')).toContainText('desc-data.csv');
+  await expect(page.locator('.description img.private-image')).toHaveCount(1);
+  const files = page.getByRole('region', { name: 'Attachments' });
+  await expect(link(files, 'Download desc.png')).toBeVisible();
+  await expect(link(files, 'Download desc-data.csv')).toBeVisible();
+
+  // Reload to confirm the inline file chip resolves from server metadata.
+  await page.reload();
+  await expect(page.locator('.description a.file-chip')).toContainText('desc-data.csv');
+  await expect(page.locator('.description img.private-image')).toHaveCount(1);
+
+  // Issue comment composer: drop TXT inline between text lines, then post.
+  const comment = textbox(page, 'Comment');
+  await comment.click();
+  await comment.fill('Before');
+  await comment.press('Enter');
+  await comment.press('Enter');
+  await comment.pressSequentially('After');
+  const commentMiddle = await comment.locator('p').nth(1).boundingBox();
+  expect(commentMiddle).not.toBeNull();
+  const commentDrop = await dropFile(
+    comment,
+    { ...note, name: 'comment-note.txt' },
+    { x: commentMiddle!.x + 4, y: commentMiddle!.y + commentMiddle!.height / 2 }
+  );
+  expect(commentDrop.dropPrevented).toBe(true);
+  expect(commentDrop.dragging).toBe(true);
+  await expect(comment.locator('p').nth(1).locator('a.file-chip')).toContainText(
+    'comment-note.txt'
+  );
+  await button(page, 'Post comment').click();
+  const postedComment = page.getByRole('group', { name: /Comment by/ });
+  await expect(postedComment.locator('p').nth(0)).toHaveText('Before');
+  await expect(postedComment.locator('p').nth(1).locator('a.file-chip')).toContainText(
+    'comment-note.txt'
+  );
+  await expect(postedComment.locator('p').nth(2)).toHaveText('After');
+  await expect(link(files, 'Download comment-note.txt')).toBeVisible();
+
+  // Docs page editor: drop PNG (empty MIME type) and TXT inline between text lines.
+  const doc = await createPage(page, p, 'Drop notes', 'Intro');
+  await page.goto('/docs/' + doc.id);
+  await button(page, 'Edit page').click();
+  const docBody = textbox(page, 'Page body');
+  await docBody.fill('Intro');
+  await docBody.press('Enter');
+  await docBody.press('Enter');
+  await docBody.pressSequentially('Outro');
+  const docMiddle = await docBody.locator('p').nth(1).boundingBox();
+  expect(docMiddle).not.toBeNull();
+  const docDrop = await dropFile(
+    docBody,
+    { ...note, name: 'doc-note.txt' },
+    { x: docMiddle!.x + 4, y: docMiddle!.y + docMiddle!.height / 2 }
+  );
+  expect(docDrop).toEqual({
+    enterPrevented: true,
+    overPrevented: true,
+    dropPrevented: true,
+    dragging: true
+  });
+  await expect(docBody.locator('p').nth(1).locator('a.file-chip')).toContainText('doc-note.txt');
+  await dropFile(
+    docBody,
+    { ...image, name: 'doc.png', mimeType: '' },
+    { x: docMiddle!.x + 4, y: docMiddle!.y + docMiddle!.height / 2 }
+  );
+  await expect(docBody.getByRole('img', { name: 'Attached image' })).toHaveAttribute(
+    'src',
+    /^\/api\/v1\/attachments\/.+\/content\?inline=true$/
+  );
+  await button(page, 'Save page').click();
+  await expect(article(page).locator('p').nth(0)).toHaveText('Intro');
+  await expect(article(page).locator('a.file-chip')).toContainText('doc-note.txt');
+  await expect(article(page).getByRole('img')).toHaveCount(1);
+  await expect(article(page).locator('p').nth(2)).toHaveText('Outro');
+  const docFiles = page.getByRole('region', { name: 'Attachments' });
+  await expect(link(docFiles, 'Download doc.png')).toBeVisible();
+  await expect(link(docFiles, 'Download doc-note.txt')).toBeVisible();
+
+  // Inline file references also protect the attachment from accidental deletion.
+  await button(docFiles, 'Remove doc-note.txt').click();
+  await button(page, 'Remove file').click();
+  await expect(page.getByRole('alert')).toContainText('still referenced');
+
+  // Unsaved target (Create issue dialog): refuse upload cleanly with guidance.
+  await page.goto('/p/' + p.key + '/board');
+  await button(page, 'Create').click();
+  const dialog = page.getByRole('dialog');
+  const createDrop = await dropFile(textbox(dialog, 'Description'), {
+    ...image,
+    name: 'unsaved.png'
+  });
+  expect(createDrop.dropPrevented).toBe(true);
+  expect(createDrop.dragging).toBe(false);
+  await expect(dialog.getByRole('alert')).toContainText('Save the page or issue before attaching');
 });

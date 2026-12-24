@@ -31,12 +31,14 @@
     type BoardGroup,
     type Filters
   } from '$lib/features/board/filters';
+  import type { IssueSeed } from '$lib/features/board/configuration';
   import { createMutation } from '@tanstack/svelte-query';
   import {
     ApiError,
     moveIssue,
     type BatchResult,
     type IssueOptions,
+    type DocSummary,
     type IssueRef,
     type Board as BoardData,
     type Project,
@@ -120,8 +122,10 @@
   let input = $state<HTMLInputElement>();
   let overlay = $state<'search' | 'create' | 'shortcuts'>();
   let newPageOpen = $state(false);
+  let newPageParent = $state.raw<DocSummary>();
   let initial = $state<Column>();
   let parent = $state.raw<IssueRef>();
+  let seed = $state.raw<IssueSeed>();
   let createdKey = $state<string>();
   let creationSprint = $state<string | null>(null);
   let active = true;
@@ -129,7 +133,7 @@
     active = false;
   });
   const filters = $derived(parseFilters(page.url.searchParams));
-  const sprint = $derived(view === 'board' ? effectiveSprint(board, options, filters) : 'all');
+  const sprint = $derived(view === 'board' ? effectiveSprint(options, filters) : 'all');
   const group = $derived.by((): BoardGroup => {
     const selected = page.url.searchParams.get('group');
     if (view === 'board' && (selected === 'assignee' || selected === 'epic')) return selected;
@@ -291,7 +295,8 @@
   function create(
     column: Column = board.columns.find((c) => c.category !== 'done') ?? board.columns[0],
     related?: IssueRef,
-    sprintId: string | null = sprint
+    sprintId: string | null = sprint,
+    from?: IssueSeed
   ) {
     if (!canWrite) return;
     creationSprint =
@@ -300,6 +305,7 @@
         ? sprintId
         : null;
     parent = related;
+    seed = from;
     initial = column;
     overlay = 'create';
   }
@@ -423,7 +429,12 @@
     {projects}
     {projectKey}
     {newProject}
-    newPage={session.me.permissions.includes('doc.write') ? () => (newPageOpen = true) : undefined}
+    newPage={session.me.permissions.includes('doc.write')
+      ? (parent) => {
+          newPageParent = parent;
+          newPageOpen = true;
+        }
+      : undefined}
     {count}
     search={() => {
       drawer = false;
@@ -493,7 +504,7 @@
     <Dialog.Root bind:open={drawer}>
       <Dialog.Content
         showCloseButton={false}
-        class="left-0 top-0 h-dvh max-h-none w-fit max-w-full translate-x-0 translate-y-0 rounded-none bg-sidebar"
+        class="left-0 top-0 h-dvh max-h-none w-fit max-w-full translate-x-0 translate-y-0 rounded-none bg-sidebar shadow-popup animate-[ds-slide-drawer_0.2s]"
       >
         <Dialog.Title class="sr-only">Navigation</Dialog.Title>
         {@render sidebar()}
@@ -602,7 +613,15 @@
         {:else if view === 'timeline'}
           <Timeline {options} open={openReportIssue} {refresh} />
         {:else if view === 'docs'}
-          <Docs {options} {refresh} header={viewHeader} />
+          <Docs
+            {options}
+            {refresh}
+            header={viewHeader}
+            {openIssue}
+            createIssue={canWrite
+              ? (from) => create(undefined, undefined, undefined, from)
+              : undefined}
+          />
         {:else if view === 'inbox'}
           <Inbox />
         {/if}
@@ -633,6 +652,7 @@
         {board}
         {options}
         {parent}
+        {seed}
         {created}
         sprintId={creationSprint}
       />{/if}
@@ -642,7 +662,9 @@
 </Dialog.Root>
 {#if !directIssue}{@render details()}{/if}
 {#if newPageOpen && session.me.permissions.includes('doc.write')}
-  <NewPage {options} {refresh} launcher bind:open={newPageOpen} />
+  {#key newPageParent?.id}
+    <NewPage {options} {refresh} parent={newPageParent} launcher bind:open={newPageOpen} />
+  {/key}
 {/if}
 
 <style>
@@ -656,7 +678,10 @@
     flex-direction: column;
     margin: 8px 8px 8px 2px;
     border-radius: 12px;
-    overflow: hidden;
+    /* Hold hidden and positioned content here. If it escapes, the document grows
+       and the next scrollIntoView moves the whole app. Clip cannot be scrolled. */
+    position: relative;
+    overflow: clip;
     background: var(--background);
     box-shadow: var(--raised);
     container-type: inline-size;

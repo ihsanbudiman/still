@@ -27,15 +27,9 @@ export function scopeIdentity({ scope, scopeAvailable }: Pick<Board, 'scope' | '
   ].join(':');
 }
 
-export function effectiveSprint(
-  board: Pick<Board, 'kind'>,
-  options: Pick<IssueOptions, 'sprints'>,
-  filters: Filters
-): string {
-  if (filters.sprint) return filters.sprint;
-  if (board.kind === 'sprint')
-    return options.sprints.find((s) => s.state === 'active')?.id ?? 'all';
-  return 'all';
+// Every board opens on the active sprint, if there is one, unless the URL picks another.
+export function effectiveSprint(options: Pick<IssueOptions, 'sprints'>, filters: Filters): string {
+  return filters.sprint ?? options.sprints.find((s) => s.state === 'active')?.id ?? 'all';
 }
 
 function id(value: string | null) {

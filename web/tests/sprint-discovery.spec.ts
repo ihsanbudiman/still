@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures';
 import { newProject, write } from './issue-fixtures';
 import { activate, createSprint, finish } from './sprint-fixtures';
-import { boardURL, button, card, combo, submitDialog } from './board-fixtures';
+import { boardURL, button, card, choose, combo, expectValue, submitDialog } from './board-fixtures';
 import type { BoardSummary, IssueOptions } from '../src/lib/api/client';
 
 test('The Board can refresh mismatched sprint reads and still render an unrecognized timezone', async ({
@@ -74,7 +74,7 @@ test('Complete sprint from a scoped Board counts hidden work and keeps completed
   await expect(finishButton).toBeFocused();
   expect((await p.get(hidden.number)).sprintId).toBe(sprint.id);
   await finishButton.click();
-  await combo(dialog, 'Move unfinished issues to').selectOption(carry.id);
+  await choose(combo(dialog, 'Move unfinished issues to'), carry.id);
   await submitDialog(page, 'Complete sprint');
   await expect(finishButton).toHaveCount(0);
   await expect(combo(page, 'Sprint')).toBeFocused();
@@ -226,11 +226,11 @@ test('creating in a selected sprint uses the visible default and a field edit re
   const next = await createSprint(page.request, p, 'Next iteration');
   await page.goto(boardURL(p));
   const selector = combo(page, 'Sprint');
-  await selector.selectOption(next.id);
+  await choose(selector, next.id);
   await expect(page).toHaveURL((url) => url.searchParams.get('sprint') === next.id);
   await button(page, 'Add issue to To do').click();
   const dialog = page.getByRole('dialog');
-  await expect(button(dialog, 'Sprint: ' + next.name)).toBeVisible();
+  await expect(combo(dialog, 'Sprint')).toContainText(next.name);
   await dialog.getByLabel('Issue title').fill('Track the shipment');
   const posted = page.waitForResponse(
     (r) => r.request().method() === 'POST' && r.url().endsWith('/issues')
@@ -241,16 +241,14 @@ test('creating in a selected sprint uses the visible default and a field edit re
   const created = await response.json();
   expect(created.sprintId).toBe(next.id);
   await card(page, created.key).click();
-  await combo(dialog, 'Sprint').selectOption('');
-  await combo(dialog, 'Priority').selectOption('high');
-  const patch = page.waitForResponse(
-    (r) => r.request().method() === 'PATCH' && r.url().endsWith('/issues/' + created.id)
-  );
-  await button(dialog, 'Save changes').click();
-  expect((await patch).status()).toBe(200);
+  await choose(combo(dialog, 'Sprint'), '');
+  await choose(combo(dialog, 'Priority'), 'high');
+  await expect
+    .poll(() => p.get(created.number))
+    .toMatchObject({ priority: 'high', sprintId: null });
   await button(dialog, 'Close').click();
   await expect(card(page, created.key)).toHaveCount(0);
-  await selector.selectOption('none');
+  await choose(selector, 'none');
   await expect(card(page, created.key)).toBeVisible();
   expect(await p.get(created.number)).toMatchObject({ priority: 'high', sprintId: null });
   await button(page, 'Reset sprint filter').click();
@@ -273,15 +271,23 @@ test('the default sprint follows activation changes without pinning a personal f
     { name: 'Sprints', kind: 'sprint', scope: { kind: 'all' } },
     201
   );
+  // The project's ordinary board opens on the active sprint too.
+  await page.goto(boardURL(p));
+  await expectValue(combo(page, 'Sprint'), one.id);
+  await expect(card(page, a.key)).toBeVisible();
+  await expect(card(page, b.key)).toHaveCount(0);
+  await expect(button(page, 'Reset sprint filter')).toHaveCount(0);
+  await choose(combo(page, 'Sprint'), 'all');
+  await expect(card(page, b.key)).toBeVisible();
   await page.goto(boardURL(p, board.id) + '?q=Match');
   await expect(card(page, a.key)).toBeVisible();
   await expect(card(page, b.key)).toHaveCount(0);
-  await expect(combo(page, 'Sprint')).toHaveValue(one.id);
+  await expectValue(combo(page, 'Sprint'), one.id);
   await expect(page).toHaveURL((url) => !url.searchParams.has('sprint'));
   await finish(page.request, p, sp);
   await activate(page.request, p, two);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(combo(page, 'Sprint')).toHaveValue(two.id);
+  await expectValue(combo(page, 'Sprint'), two.id);
   await expect(card(page, b.key)).toBeVisible();
   await expect(card(page, a.key)).toHaveCount(0);
   await expect(page).toHaveURL(

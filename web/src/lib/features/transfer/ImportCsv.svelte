@@ -177,7 +177,7 @@
 
 <section class="import">
   <header class="transfer-row">
-    <span class="transfer-icon"><FileSpreadsheet aria-hidden="true" /></span>
+    <span class="transfer-icon ds-icon-tile"><FileSpreadsheet aria-hidden="true" /></span>
     <div class="grow basis-[210px]">
       <h2 bind:this={heading} tabindex="-1" class="w-fit rounded-sm font-medium">
         Import from Jira
@@ -422,7 +422,7 @@
     width: 20px;
     height: 20px;
     border-radius: 50%;
-    box-shadow: inset 0 0 0 1px var(--input);
+    box-shadow: inset 0 0 0 1.3px var(--input);
     font-size: 11px;
     font-weight: 600;
   }
@@ -449,7 +449,7 @@
   }
   .complete span {
     background: var(--green);
-    color: var(--card);
+    color: #fff;
   }
   .complete span,
   [aria-current] span {
@@ -463,8 +463,9 @@
     opacity: 0;
     cursor: pointer;
   }
-  :global(:root[data-keyboard]) .picker:has(:focus) {
-    box-shadow: var(--keyboard-mark);
+  :global(:root:not([data-modality='pointer'])) .picker:has(input:focus-visible) {
+    outline: 2px solid var(--focus-outline);
+    outline-offset: 1px;
   }
   @media (forced-colors: active) {
     .picker:has(:focus) {

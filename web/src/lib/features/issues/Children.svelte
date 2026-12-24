@@ -2,6 +2,7 @@
   import { Plus } from '@lucide/svelte';
   import type { Issue, IssueOptions, IssueRef } from '$lib/api/client';
   import { Button } from '$lib/components/ui/button';
+  import { ProgressRing } from '$lib/design-system';
   import Avatar from '$lib/components/Avatar.svelte';
   import StatusMark from '../board/StatusMark.svelte';
   let {
@@ -21,13 +22,7 @@
   <div class="mt-[22px] mb-2 flex gap-2 items-center">
     <h3 class="font-semibold">{issue.type === 'epic' ? 'Issues' : 'Sub-tasks'}</h3>
     {#if issue.childCount}
-      <span class="text-muted-foreground text-xs">{issue.childDone}/{issue.childCount} done</span>
-      <progress
-        aria-label="Completed children"
-        value={issue.childDone}
-        max={issue.childCount}
-        class="h-1.5 max-w-20 accent-(--green)"
-      ></progress>
+      <ProgressRing done={issue.childDone} total={issue.childCount} />
     {/if}
     {#if createIssue}
       <Button
@@ -43,14 +38,10 @@
     {/if}
   </div>
   {#if issue.children?.length}
-    <div class="rounded-lg shadow-raised overflow-hidden divide-y">
+    <div class="ds-box">
       {#each issue.children as child (child.id)}
         {const column = $derived(options.columns.find((x) => x.id === child.columnId))}
-        <button
-          type="button"
-          class="flex w-full min-h-9 items-center gap-[9px] px-[11px] py-1.5 hover:bg-hover"
-          onclick={() => openIssue(child.key)}
-        >
+        <button type="button" class="ds-list-row" onclick={() => openIssue(child.key)}>
           {#if column}<StatusMark {column} /><span class="sr-only">{column.name}</span>{/if}
           <span class="text-muted-foreground shrink-0">{child.key}</span>
           <span class="grow truncate" title={child.title}>{child.title}</span>

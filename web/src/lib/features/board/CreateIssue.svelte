@@ -3,7 +3,7 @@
   import { tick, untrack } from 'svelte';
   import { ChevronRight } from '@lucide/svelte';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { Button } from '$lib/components/ui/button';
+  import { Button, Switch } from '$lib/design-system';
   import {
     createIssue,
     type Board,
@@ -27,6 +27,7 @@
     creationOwner,
     scopedDefaults,
     unavailable,
+    type IssueSeed,
     useParentReference
   } from './configuration';
   import { plain, textOf } from '../issues/document';
@@ -36,6 +37,7 @@
     board,
     options,
     parent,
+    seed,
     sprintId = null,
     created
   }: {
@@ -43,6 +45,7 @@
     board: Board;
     options: IssueOptions;
     parent?: IssueRef;
+    seed?: IssueSeed;
     sprintId?: string | null;
     created: (issue: Issue, another?: boolean) => Promise<void>;
   } = $props();
@@ -53,12 +56,20 @@
   const project = $derived(board.project);
   const directory = $derived(boardOptions(board, options));
   const owner = untrack(() =>
-    creationOwner(session.scope, project.id, board.id, directory.columns, initial.id, parent?.id)
+    creationOwner(
+      session.scope,
+      project.id,
+      board.id,
+      directory.columns,
+      initial.id,
+      parent?.id,
+      seed?.id
+    )
   );
   const { draft, save } = untrack(() => useWrite<Form, Issue>(project.id, owner));
   const empty = untrack(() => ({
-    title: '',
-    body: plain(),
+    title: seed?.title ?? '',
+    body: seed?.body ?? plain(),
     fields: {
       ...scopedDefaults(board, directory, initial.id, session.me.user.id, parent),
       sprintId
@@ -138,7 +149,7 @@
     }
     finishing = true;
     if (another) {
-      draft.value = { ...empty, fields };
+      draft.value = { title: '', body: plain(), fields };
       createdKey = result.key;
     }
     try {
@@ -197,7 +208,7 @@
           oninput={(e) => change({ title: e.currentTarget.value })}
           required
           maxlength="255"
-          class="inline-title block w-full py-1 text-[18px] font-semibold tracking-[-.015em]"
+          class="inline-title block w-full border-0 bg-transparent py-1 text-[18px] font-semibold tracking-[-.015em]"
           placeholder="Issue title"
           aria-label="Issue title"
           autocomplete="off"
@@ -250,15 +261,12 @@
       </p>
     {:else if createdKey}<p class="px-5 pb-3" role="status">Created {createdKey}.</p>{/if}
     <footer class="dialog-footer shrink-0 flex-wrap">
-      <label class="mr-auto flex items-center gap-2 cursor-pointer text-muted-foreground">
-        <input
-          type="checkbox"
-          class="switch"
-          role="switch"
-          bind:checked={another}
-          disabled={pending}
-        />Create another
-      </label>
+      <Switch
+        label="Create another"
+        labelClass="mr-auto text-muted-foreground"
+        disabled={pending}
+        bind:checked={another}
+      />
       <Dialog.Close onclick={() => draft.reset()}>
         {#snippet child({ props })}<Button {...props} disabled={locked} variant="outline">
             Cancel
@@ -282,7 +290,7 @@
       gap: 6px;
       padding-inline: 12px;
     }
-    .dialog-footer label {
+    .dialog-footer :global(label) {
       flex-basis: 100%;
     }
   }

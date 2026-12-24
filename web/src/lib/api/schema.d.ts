@@ -359,6 +359,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{key}/labels/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["deleteLabel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{key}/releases": {
         parameters: {
             query?: never;
@@ -932,7 +948,7 @@ export interface paths {
         delete: operations["unlinkIssue"];
         options?: never;
         head?: never;
-        patch?: never;
+        patch: operations["editLink"];
         trace?: never;
     };
     "/api/v1/issues/{id}/docs": {
@@ -1701,6 +1717,9 @@ export interface components {
             name: string;
             color: string;
         };
+        DeletedLabel: {
+            id: string;
+        };
         Release: {
             id: string;
             name: string;
@@ -2200,6 +2219,12 @@ export interface components {
         };
         LinkIssueInput: {
             targetId: string;
+            kind: string;
+        };
+        /** @description Both kinds read from issueId, one of the two linked issues. */
+        EditLinkInput: {
+            issueId: string;
+            expected: string;
             kind: string;
         };
         DocLink: {
@@ -3351,6 +3376,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Label"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteLabel: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                key: components["parameters"]["ProjectKey"];
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyAction"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedLabel"];
                 };
             };
             default: components["responses"]["Error"];
@@ -4738,6 +4794,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BatchResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    editLink: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditLinkInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueLink"];
                 };
             };
             default: components["responses"]["Error"];

@@ -1,0 +1,154 @@
+/*
+ * Still Design System tokens.
+ * Every value maps 1:1 to mockups/list-view.html unless noted.
+ */
+:root {
+  color-scheme: light dark;
+
+  /* Surfaces */
+  --app: light-dark(oklch(0.958 0.004 80), oklch(0.2 0.004 80));
+  --background: light-dark(oklch(0.99 0.0025 80), oklch(0.232 0.004 80));
+  --card: light-dark(oklch(0.997 0.001 80), oklch(0.262 0.004 80));
+  --popover: light-dark(oklch(0.997 0.001 80), oklch(0.275 0.005 80));
+
+  /* Ink */
+  --foreground: light-dark(oklch(0.31 0.008 70), oklch(0.88 0.006 80));
+  --secondary-foreground: light-dark(oklch(0.42 0.008 70), oklch(0.77 0.007 80));
+  /* Slightly stronger than the mockup for AA contrast on muted/card surfaces. */
+  --muted-foreground: light-dark(oklch(0.5 0.009 70), oklch(0.69 0.008 80));
+
+  /* Fills and borders */
+  --muted: light-dark(oklch(0.957 0.004 80), oklch(0.292 0.005 80));
+  --hover: light-dark(oklch(0.35 0.02 70 / 5%), oklch(1 0.01 80 / 5%));
+  --hover-strong: light-dark(oklch(0.35 0.02 70 / 8%), oklch(1 0.01 80 / 9%));
+  --border: light-dark(oklch(0.915 0.005 80), oklch(1 0.01 80 / 9%));
+  /* Mockup --bd2 */
+  --border-subtle: light-dark(oklch(0.94 0.004 80), oklch(1 0.01 80 / 5.5%));
+  --input: light-dark(oklch(0.87 0.007 80), oklch(1 0.01 80 / 15%));
+
+  /* Brand and accent */
+  --primary: light-dark(oklch(0.36 0.01 70), oklch(0.85 0.008 80));
+  --primary-foreground: light-dark(oklch(0.985 0.003 80), oklch(0.24 0.005 80));
+  /* Mockup --acc */
+  --accent-foreground: light-dark(oklch(0.5 0.065 245), oklch(0.74 0.055 240));
+  /* Mockup --acc-bg */
+  --accent: light-dark(oklch(0.952 0.012 240), oklch(0.305 0.02 240));
+
+  /* Semantic colors */
+  /* Mockup --red */
+  --destructive: light-dark(oklch(0.53 0.11 28), oklch(0.71 0.09 28));
+  --orange: light-dark(oklch(0.6 0.08 55), oklch(0.74 0.07 60));
+  --amber: light-dark(oklch(0.65 0.08 78), oklch(0.76 0.07 82));
+  --blue: light-dark(oklch(0.54 0.065 245), oklch(0.71 0.055 242));
+  --green: light-dark(oklch(0.54 0.06 160), oklch(0.71 0.055 160));
+  --violet: light-dark(oklch(0.53 0.065 300), oklch(0.72 0.055 300));
+  --teal: light-dark(oklch(0.54 0.045 200), oklch(0.71 0.04 200));
+  --gray: light-dark(oklch(0.63 0.008 80), oklch(0.6 0.008 80));
+  --scrim: light-dark(oklch(0.2 0.02 265 / 32%), #000000a6);
+
+  /* Elevation and focus */
+  /* Mockup --s1 */
+  --soft: 0 1px 2px light-dark(oklch(0.2 0.02 265 / 6%), #0004);
+  /* Mockup --s2 */
+  --raised: 0 0 0 1px var(--border), 0 1px 2px light-dark(oklch(0.2 0.02 265 / 5%), #0003);
+  /* Mockup --s3 */
+  --popup:
+    0 0 0 1px var(--border), 0 4px 8px -2px light-dark(oklch(0.2 0.02 265 / 8%), #0005),
+    0 16px 36px -8px light-dark(oklch(0.2 0.02 265 / 18%), #0009);
+  --card-hover: 0 0 0 1px var(--input), 0 3px 8px -2px light-dark(oklch(0.2 0.02 265 / 12%), #0006);
+  --focus-ring-input:
+    0 0 0 1px var(--accent-foreground),
+    0 0 0 4px color-mix(in oklab, var(--accent-foreground) 18%, transparent);
+  --focus-ring-editor:
+    0 0 0 1px var(--accent-foreground),
+    0 0 0 4px color-mix(in oklab, var(--accent-foreground) 15%, transparent);
+  --focus-ring-card:
+    0 0 0 1.5px var(--accent-foreground),
+    0 0 0 4px color-mix(in oklab, var(--accent-foreground) 13%, transparent);
+  --focus-outline: color-mix(in oklab, var(--accent-foreground) 70%, transparent);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
+
+  --color-app: var(--app);
+  --color-sidebar: var(--app);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-secondary: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-orange: var(--orange);
+  --color-amber: var(--amber);
+  --color-blue: var(--blue);
+  --color-green: var(--green);
+  --color-violet: var(--violet);
+  --color-teal: var(--teal);
+  --color-gray: var(--gray);
+  --color-border: var(--border);
+  --color-border-subtle: var(--border-subtle);
+  --color-input: var(--input);
+  --color-ring: var(--accent-foreground);
+  --color-hover: var(--hover);
+  --color-hover-strong: var(--hover-strong);
+  --color-scrim: var(--scrim);
+
+  --shadow-raised: var(--raised);
+  --shadow-button: var(--soft), inset 0 1px 0 light-dark(#ffffff2e, #fff);
+  --shadow-control: 0 0 0 1px var(--input), var(--soft);
+  --shadow-popup: var(--popup);
+  --shadow-card-hover: var(--card-hover);
+}
+
+@keyframes ds-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(-3px);
+  }
+}
+
+@keyframes ds-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes ds-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes ds-slide-in {
+  from {
+    opacity: 0.4;
+    transform: translateX(24px);
+  }
+}
+
+@keyframes ds-slide-drawer {
+  from {
+    opacity: 0.5;
+    transform: translateX(-30px);
+  }
+}

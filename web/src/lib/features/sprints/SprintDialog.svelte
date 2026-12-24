@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import type { BatchResult, IssueOptions, Sprint, SprintFields } from '$lib/api/client';
   import { Button } from '$lib/components/ui/button';
+  import { Chip, DatePicker } from '$lib/design-system';
   import { sprintLabel } from '$lib/sprint-name';
   import { failure, retryable } from '$lib/state/requests';
   import { useSession } from '$lib/state/session';
@@ -12,6 +13,7 @@
   import {
     command,
     editFields,
+    endOfWeeks,
     problems,
     restoreLockedStart,
     review,
@@ -50,6 +52,7 @@
     id: initial.original?.id,
     reload: refresh
   }));
+  const editing = action === 'edit';
   const { draft, save } = useWrite<Proposal, Sprint | BatchResult>(
     project.id,
     'sprint:' + action + ':' + (id ?? '')
@@ -63,13 +66,29 @@
   const impactful = action === 'start' || action === 'complete' || action === 'delete';
   const group = $derived(id ? snapshot.groups.get(id) : undefined);
   const current = $derived(group?.sprint);
-  const saved = $derived(draft.value ?? initial);
-  // Never change the payload of an ambiguous write, even across the baseline.
-  const retry = $derived(draft.retrying(command(saved)));
-  const form = $derived(retry || scheduled ? saved : restoreLockedStart(saved, current));
+  let editForm = $state.raw<Proposal | undefined>(untrack(() => (editing ? initial : undefined)));
+  let savedFields = $state<SprintFields | undefined>(
+    untrack(() =>
+      editing
+        ? { ...initial.fields, nonWorkingDays: [...initial.fields.nonWorkingDays] }
+        : undefined
+    )
+  );
+  let attempted = $state('');
+  let version = $state(0);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let active = true;
+  onDestroy(() => {
+    active = false;
+    clearTimeout(timer);
+  });
+  const base = $derived(editing ? (editForm ?? initial) : (draft.value ?? initial));
+  const saved = $derived(base);
+  const retry = $derived(draft.retrying(command(base)));
+  const form = $derived(retry || scheduled ? base : restoreLockedStart(base, current));
   const { original, fields, impact } = $derived(form);
-  const active = $derived(original?.state === 'active');
-  const required = $derived(action === 'start' || active);
+  const activeSprint = $derived(original?.state === 'active');
+  const required = $derived(action === 'start' || activeSprint);
   const planned = $derived(
     options.sprints
       .filter((s) => s.state === 'planned')
@@ -80,6 +99,12 @@
     !!id && (current?.version !== original?.version || (impactful && revision !== form.revision))
   );
   const error = $derived(problems(form, options.sprints, !scheduled));
+  const dirty = $derived(
+    editing &&
+      !!savedFields &&
+      JSON.stringify(fields) !== JSON.stringify(savedFields) &&
+      !!fields.name.trim()
+  );
   const firstDate = $derived.by(() => {
     if (fields.startDate) return fields.startDate;
     try {
@@ -101,6 +126,11 @@
   );
 
   function change(next: Proposal) {
+    if (editing) {
+      editForm = next;
+      version++;
+      return;
+    }
     if (draft.error && !retryable(draft.error)) draft.reapply(next);
     else draft.value = next;
   }
@@ -124,6 +154,61 @@
       refreshing = false;
     }
   }
+  function savedFieldsOf(sprint: Sprint): SprintFields {
+    return {
+      name: sprint.name,
+      goal: sprint.goal,
+      startDate: sprint.startDate,
+      endDate: sprint.endDate,
+      timezone: sprint.timezone,
+      nonWorkingDays: [...sprint.nonWorkingDays]
+    };
+  }
+  async function saveEdit(retryExact = false) {
+    if (!editing || !dirty || error || busy || changed || stale) return;
+    const data = command(form);
+    const inputKey = JSON.stringify(data);
+    if (draft.error && !retryExact && inputKey === attempted) return;
+    const snapshotVersion = version;
+    const snapshotFields = {
+      ...fields,
+      nonWorkingDays: [...fields.nonWorkingDays]
+    };
+    attempted = inputKey;
+    const result = await save(data, (token) => send(project.key, data, token));
+    if (!result) {
+      if (draft.conflict || unavailable(draft.error)) await fetchLatest();
+      return;
+    }
+    const saved = result as Sprint;
+    await fetchLatest();
+    if (!active) return;
+    attempted = '';
+    const same = version === snapshotVersion;
+    savedFields = savedFieldsOf(saved);
+    editForm = {
+      ...(editForm ?? form),
+      original: saved,
+      fields: same ? savedFieldsOf(saved) : snapshotFields,
+      dates: same ? {} : form.dates
+    };
+  }
+  function finish() {
+    if (editing) void saveEdit();
+    draft.reset();
+    close();
+  }
+  function reviewLatest() {
+    if (!group) return;
+    const next = review(form, revision, group!, !scheduled);
+    draft.reset();
+    attempted = '';
+    if (editing) {
+      editForm = next;
+      savedFields = next.original ? savedFieldsOf(next.original) : savedFields;
+      version++;
+    } else draft.reapply(next);
+  }
   async function submit() {
     if (busy || disabled) return;
     const data = command(form);
@@ -132,21 +217,32 @@
     if (result || draft.conflict || unavailable(draft.error)) await fetchLatest();
     if (result) close('state' in result ? result.id : undefined);
   }
+  $effect(() => {
+    if (!editing) return;
+    const data = command(form);
+    const inputKey = JSON.stringify(data);
+    const ready = dirty && !error && !changed && !busy && !stale && !draft.conflict;
+    const failed = !!draft.error;
+    clearTimeout(timer);
+    if (!ready) return;
+    if (failed && inputKey === attempted) return;
+    timer = setTimeout(() => void saveEdit(), 400);
+    return () => clearTimeout(timer);
+  });
 </script>
 
 <BoardDialog
   {title}
   width={action === 'complete' || action === 'delete' ? 440 : 480}
   locked={busy}
-  {disabled}
-  {submit}
-  close={() => {
-    draft.reset();
-    close();
-  }}
-  dismiss={() => close()}
+  disabled={editing ? false : disabled}
+  submit={editing ? saveEdit : submit}
+  auto={editing}
+  failed={!!draft.error}
+  close={finish}
+  dismiss={editing ? finish : () => close()}
   destructive={action === 'delete'}
-  label={retry ? 'Retry' : action === 'edit' ? 'Save changes' : title}
+  label={retry ? 'Retry' : title}
 >
   {#if impactful && original}
     <div class="rounded-lg bg-muted p-3 grid gap-1">
@@ -189,54 +285,48 @@
     <label class="field">
       Name
       <input
-        required
+        aria-required="true"
         maxlength="100"
         autocomplete="off"
         value={fields.name}
         oninput={(e) => update({ name: e.currentTarget.value })}
+        onblur={() => void saveEdit()}
       />
     </label>
-    <label class="field">
-      Goal
-      <textarea
-        rows="2"
-        maxlength="2000"
-        placeholder="What should be true when the sprint ends?"
-        value={fields.goal}
-        oninput={(e) => update({ goal: e.currentTarget.value })}></textarea>
-    </label>
-    {#if !active}
-      <div class="flex flex-wrap gap-1" role="group" aria-label="Set sprint length">
-        {#each [1, 2, 3, 4] as weeks}
-          <Button variant="outline" size="sm" disabled={!firstDate} onclick={() => duration(weeks)}>
-            {weeks}
-            {weeks === 1 ? 'week' : 'weeks'}
-          </Button>
-        {/each}
+    {#if !activeSprint}
+      <div class="grid gap-1.5">
+        <span class="font-medium text-secondary-foreground" aria-hidden="true">Length</span>
+        <div class="flex flex-wrap gap-[5px]" role="group" aria-label="Set sprint length">
+          {#each [1, 2, 3, 4] as weeks}
+            <Chip
+              active={!!fields.startDate && fields.endDate === endOfWeeks(fields.startDate, weeks)}
+              disabled={!firstDate}
+              onclick={() => duration(weeks)}
+            >
+              {weeks}
+              {weeks === 1 ? 'week' : 'weeks'}
+            </Chip>
+          {/each}
+        </div>
       </div>
     {/if}
     <div class="grid grid-cols-2 gap-3">
       <label class="field">
         Start date
-        <input
-          type="date"
+        <DatePicker
+          label="Start date"
           {required}
-          disabled={active && !scheduled}
-          min="0001-01-01"
-          max="9999-12-31"
-          value={fields.startDate ?? ''}
-          onchange={(e) => update({ startDate: e.currentTarget.value || null })}
+          disabled={activeSprint && !scheduled}
+          bind:value={() => fields.startDate ?? '', (date) => update({ startDate: date || null })}
         />
       </label>
       <label class="field">
         End date
-        <input
-          type="date"
+        <DatePicker
+          label="End date"
           {required}
-          min={fields.startDate ?? '0001-01-01'}
-          max="9999-12-31"
-          value={fields.endDate ?? ''}
-          onchange={(e) => update({ endDate: e.currentTarget.value || null })}
+          min={fields.startDate ?? undefined}
+          bind:value={() => fields.endDate ?? '', (date) => update({ endDate: date || null })}
         />
       </label>
     </div>
@@ -247,35 +337,46 @@
       <p class="-mt-1 text-xs text-muted-foreground">Leave both dates blank to schedule later.</p>
     {/if}
     <label class="field">
+      Goal
+      <textarea
+        rows="2"
+        maxlength="2000"
+        placeholder="What should be true when the sprint ends?"
+        value={fields.goal}
+        oninput={(e) => update({ goal: e.currentTarget.value })}
+        onblur={() => void saveEdit()}></textarea>
+    </label>
+    <label class="field">
       Timezone
       <input
-        required
+        aria-required="true"
         maxlength="100"
         placeholder="Europe/Paris"
         value={fields.timezone}
-        disabled={active}
+        disabled={activeSprint}
         oninput={(e) => update({ timezone: e.currentTarget.value })}
+        onblur={() => void saveEdit()}
       />
     </label>
-    <fieldset disabled={active} class="grid gap-1.5">
-      <legend class="mb-1.5 font-medium">Non-working days</legend>
-      <div class="flex flex-wrap gap-1.5">
+    <fieldset disabled={activeSprint} class="grid gap-1.5">
+      <legend class="mb-1.5 font-medium text-secondary-foreground">Non-working days</legend>
+      <div class="flex flex-wrap gap-[5px]">
         {#each weekdays as day, i}
-          <Button
-            size="sm"
-            variant={fields.nonWorkingDays.includes(i + 1) ? 'default' : 'outline'}
-            aria-pressed={fields.nonWorkingDays.includes(i + 1)}
-            onclick={() => toggle(i + 1)}
-          >
+          <Chip active={fields.nonWorkingDays.includes(i + 1)} onclick={() => toggle(i + 1)}>
             {day}
-          </Button>
+          </Chip>
         {/each}
       </div>
     </fieldset>
   {/if}
   {#if !busy}
     {#if retry}
-      <p role="alert" class="text-destructive">{failure(draft.error)}</p>
+      <div role="alert" class="flex flex-wrap items-center gap-2 text-destructive">
+        {failure(draft.error)}
+        {#if editing}
+          <Button size="sm" variant="outline" onclick={() => void saveEdit(true)}>Retry</Button>
+        {/if}
+      </div>
       <p>Retry to check the result of this exact request. Cancel discards the retry.</p>
     {:else if stale && id}
       <p role="alert">Refresh the backlog to verify the latest sprint and issue counts.</p>
@@ -303,12 +404,7 @@
               'None'}
           </p>
         {/if}
-        <Button
-          variant="outline"
-          onclick={() => draft.reapply(review(form, revision, group!, !scheduled))}
-        >
-          Review latest
-        </Button>
+        <Button variant="outline" onclick={reviewLatest}>Review latest</Button>
       </div>
     {:else if error}
       <p role="alert" class="text-destructive">{error}</p>

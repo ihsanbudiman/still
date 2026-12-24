@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import * as Dialog from '$lib/components/ui/dialog';
   import { Button } from '$lib/components/ui/button';
 
@@ -14,7 +14,9 @@
     label,
     locked = false,
     disabled = false,
-    destructive = false
+    destructive = false,
+    auto = false,
+    failed = false
   }: {
     title: string;
     description?: string;
@@ -27,9 +29,20 @@
     locked?: boolean;
     disabled?: boolean;
     destructive?: boolean;
+    auto?: boolean;
+    /** The last automatic save failed, so Done keeps the dialog open to show why. */
+    failed?: boolean;
   } = $props();
 
   let content = $state<HTMLElement | null>(null);
+  // Leaving a field starts a save. Disabling Done at that moment would swallow the click
+  // that left the field, so remember it and close when the save finishes.
+  let leaving = $state(false);
+  $effect(() => {
+    if (!leaving || locked) return;
+    leaving = false;
+    if (!failed) untrack(close);
+  });
   $effect(() => {
     // Disabling the focused submit button can drop focus to the page. Keep
     // keyboard navigation inside the dialog if saving fails and it stays open.
@@ -74,23 +87,30 @@
       >
         <div class="min-h-0 overflow-y-auto scroll-py-2 overscroll-contain">
           <fieldset
-            disabled={locked}
+            disabled={locked && !auto}
             class="grid grid-cols-1 gap-3.5 px-[22px] pt-1 pb-5 wrap-anywhere"
           >
             {@render children()}
           </fieldset>
         </div>
         <footer class="dialog-footer shrink-0 flex-wrap">
-          <Button variant="outline" disabled={locked} onclick={close}>Cancel</Button>
-          <Button
-            type="submit"
-            disabled={disabled || locked}
-            class={destructive
-              ? 'bg-destructive text-primary-foreground hover:bg-destructive/95'
-              : ''}
-          >
-            {locked ? 'Saving…' : label}
-          </Button>
+          {#if auto}
+            {#if locked}<span role="status" class="mr-auto text-muted-foreground">
+                Saving…
+              </span>{/if}
+            <Button variant="outline" onclick={() => (locked ? (leaving = true) : close())}>
+              Done
+            </Button>
+          {:else}
+            <Button variant="outline" disabled={locked} onclick={close}>Cancel</Button>
+            <Button
+              type="submit"
+              variant={destructive ? 'destructive' : 'default'}
+              disabled={disabled || locked}
+            >
+              {locked ? 'Saving…' : label}
+            </Button>
+          {/if}
         </footer>
       </form>
     {:else}

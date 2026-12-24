@@ -16,13 +16,17 @@ export function plain(value = ''): RichText {
 export function textOf(document: RichText) {
   const blocks: string[] = [];
   function visit(node: JSONContent) {
-    if (['paragraph', 'heading', 'horizontalRule', 'codeBlock'].includes(node.type ?? '')) {
+    if (
+      ['paragraph', 'heading', 'horizontalRule', 'codeBlock', 'issueChildren'].includes(
+        node.type ?? ''
+      )
+    ) {
       blocks.push(
         (node.content ?? [])
           .map((c) =>
             c.type === 'hardBreak'
               ? '\n'
-              : ['privateImage', 'mention', 'issueChip'].includes(c.type ?? '')
+              : ['privateImage', 'privateFile', 'mention', 'issueChip'].includes(c.type ?? '')
                 ? '\uFFFC'
                 : (c.text ?? '')
           )
@@ -81,7 +85,11 @@ export function safeLink(href: string) {
 
 // Text formatting may span an atom. Persist marks only on actual inline text.
 export function cleanDocument(node: JSONContent): JSONContent {
-  if (['issueChip', 'mention', 'privateImage'].includes(node.type ?? '')) {
+  if (
+    ['issueChip', 'issueChildren', 'mention', 'privateImage', 'privateFile'].includes(
+      node.type ?? ''
+    )
+  ) {
     return { type: node.type, attrs: { id: node.attrs?.id } };
   }
   if (node.content) return { ...node, content: node.content.map(cleanDocument) };

@@ -1,9 +1,16 @@
 <script lang="ts">
   import TableScroll from './TableScroll.svelte';
   import { getAuditLog } from '$lib/api/client';
-  import { Button } from '$lib/components/ui/button';
-  import Avatar from '$lib/components/Avatar.svelte';
+  import { Avatar, Button, Select } from '$lib/design-system';
   import Page from './Page.svelte';
+  const categories = [
+    { value: 'all', label: 'All activity' },
+    { value: 'workspace', label: 'Workspace' },
+    { value: 'people', label: 'People' },
+    { value: 'security', label: 'Security' },
+    { value: 'project', label: 'Projects' },
+    { value: 'transfer', label: 'Transfers' }
+  ];
   let category = $state('all');
   let pages = $state<string[]>(['']);
   const before = $derived(pages[pages.length - 1]);
@@ -29,14 +36,13 @@
 >
   {#snippet actions()}
     <div class="field">
-      <select aria-label="Filter activity" bind:value={category} onchange={() => (pages = [''])}>
-        <option value="all">All activity</option>
-        <option value="workspace">Workspace</option>
-        <option value="people">People</option>
-        <option value="security">Security</option>
-        <option value="project">Projects</option>
-        <option value="transfer">Transfers</option>
-      </select>
+      <Select
+        variant="compact"
+        label="Filter activity"
+        options={categories}
+        bind:value={category}
+        onchange={() => (pages = [''])}
+      />
     </div>
   {/snippet}
   {#snippet children(page)}

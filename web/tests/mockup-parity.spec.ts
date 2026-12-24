@@ -3,9 +3,10 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { boardURL, button, card, combo } from './board-fixtures';
+import { boardURL, button, card, choose, combo } from './board-fixtures';
 import { createPage, textbox } from './collaboration-fixtures';
-import { newProject } from './issue-fixtures';
+import { newProject, read } from './issue-fixtures';
+import type { ProjectSettings } from '../src/lib/api/client';
 import { auditReport } from './reports-fixtures';
 
 const reference = pathToFileURL(resolve('..', 'mockups/list-view.html')).href;
@@ -34,8 +35,15 @@ async function borderless(control: Locator) {
 
 async function keyboardMark(control: Locator) {
   await expect(control).toBeFocused();
+  await expect(control).toHaveCSS('outline-style', 'solid');
+  await expect(control).toHaveCSS('outline-width', '2px');
+}
+
+async function framedTitle(control: Locator) {
+  await expect(control).toBeFocused();
   await expect(control).toHaveCSS('outline-width', '0px');
-  await expect(control).toHaveCSS('box-shadow', /^(?=.*inset)(?=.*0px -2px)/);
+  await expect(control).toHaveCSS('box-shadow', /0px 0px 0px 1px/);
+  await expect(control).not.toHaveCSS('box-shadow', /0px 0px 0px 4px/);
 }
 
 for (const [width, height, colorScheme] of [
@@ -54,9 +62,35 @@ for (const [width, height, colorScheme] of [
       await openReference(prototype);
       await prototype.locator('[data-a="create"]').first().click();
       const sample = prototype.getByRole('dialog', { name: 'New issue' });
-      await expect(textbox(sample, 'Issue title')).toBeFocused();
+      const referenceTitleInput = textbox(sample, 'Issue title');
+      await expect(referenceTitleInput).toBeFocused();
+      const referenceTitleStyle = await referenceTitleInput.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return {
+          outlineWidth: style.outlineWidth,
+          boxShadow: style.boxShadow,
+          borderTopWidth: style.borderTopWidth
+        };
+      });
+      expect(referenceTitleStyle).toEqual({
+        outlineWidth: '0px',
+        boxShadow: 'none',
+        borderTopWidth: '0px'
+      });
+      await referenceTitleInput.press('Tab');
+      const referenceTool = sample.locator('[data-x="style"]');
+      await expect(referenceTool).toBeFocused();
+      const referenceFocusStyle = await referenceTool.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return { outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth };
+      });
+      expect(referenceFocusStyle).toEqual({ outlineStyle: 'solid', outlineWidth: '2px' });
+      const referenceEditorShadow = await sample
+        .locator('.ed')
+        .first()
+        .evaluate((el) => getComputedStyle(el).boxShadow);
       const referenceBox = await sample.boundingBox();
-      const referenceTitle = await textbox(sample, 'Issue title').boundingBox();
+      const referenceTitle = await referenceTitleInput.boundingBox();
       await info.attach('Mockup', { body: await sample.screenshot(), contentType: 'image/png' });
       await prototype.close();
 
@@ -69,6 +103,15 @@ for (const [width, height, colorScheme] of [
       await expect(description).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
       await borderless(title);
+      const appTitleStyle = await title.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return {
+          outlineWidth: style.outlineWidth,
+          boxShadow: style.boxShadow,
+          borderTopWidth: style.borderTopWidth
+        };
+      });
+      expect(appTitleStyle).toEqual(referenceTitleStyle);
       const box = await dialog.boundingBox();
       const titleBox = await title.boundingBox();
       await info.attach('Application', {
@@ -85,19 +128,28 @@ for (const [width, height, colorScheme] of [
       expect(box!.height).toBeLessThanOrEqual(referenceBox!.height + 3);
       expect(box!.height).toBeGreaterThanOrEqual(referenceBox!.height - (width < 500 ? 30 : 3));
       const props = dialog.getByRole('group', { name: 'Issue properties' });
-      await expect(props.getByRole('button')).toHaveCount(8);
+      await expect(props.locator('button')).toHaveCount(8);
       await expect(dialog.getByLabel('Points', { exact: true })).toBeHidden();
       await expect(dialog.getByRole('switch', { name: 'Create another' })).not.toBeChecked();
       await expect(button(dialog, 'Create issue')).toBeDisabled();
       await title.press('Tab');
       const style = button(dialog, 'Text style');
       await keyboardMark(style);
+      const appFocusStyle = await style.evaluate((el) => {
+        const computed = getComputedStyle(el);
+        return { outlineStyle: computed.outlineStyle, outlineWidth: computed.outlineWidth };
+      });
+      expect(appFocusStyle).toEqual(referenceFocusStyle);
       await description.click();
       await borderless(description);
       await expect(dialog.locator('.editor')).toHaveCSS('box-shadow', 'none');
+      expect(await dialog.locator('.editor').evaluate((el) => getComputedStyle(el).boxShadow)).toBe(
+        referenceEditorShadow
+      );
       await expect(dialog.locator('.formatting')).toHaveCSS('border-bottom-width', '0px');
       await expect(dialog).toBeInViewport({ ratio: 0.99 });
-      const type = button(props, 'Type: Task');
+      const type = combo(props, 'Type');
+      await expect(type).toContainText('Task');
       await type.press('Enter');
       await expect(page.getByRole('dialog', { name: 'Type', exact: true })).toBeVisible();
       await page.keyboard.press('Escape');
@@ -253,7 +305,7 @@ test('All issues leaves space for detail, keeps extra fields tucked away and res
   await expect(panel.getByLabel('Reporter', { exact: true })).toBeVisible();
   await button(panel, 'Edit title: ' + first.title).click();
   const title = textbox(panel, 'Issue title');
-  await borderless(title);
+  await framedTitle(title);
   await title.fill('Keep every word of a long order in view while editing. '.repeat(3));
   await expect.poll(() => title.evaluate((el) => el.clientHeight)).toBeGreaterThan(48);
   await title.press('j');
@@ -302,7 +354,9 @@ test('Settings keeps its active link visible on phones and preserves edits throu
   await name.click();
   await name.press('a');
   await expect(name).toHaveCSS('outline-width', '0px');
-  await expect(name).toHaveCSS('box-shadow', restingShadow);
+  await expect(name).not.toHaveCSS('box-shadow', restingShadow);
+  await expect(name).toHaveCSS('box-shadow', /0px 0px 0px 1px/);
+  await expect(name).toHaveCSS('box-shadow', /0px 0px 0px 4px/);
   await name.fill(revisedName);
   await name.press('ControlOrMeta+k');
   const search = page.getByRole('dialog', { name: 'Search' });
@@ -313,7 +367,7 @@ test('Settings keeps its active link visible on phones and preserves edits throu
   await expect(name).toHaveValue(revisedName);
   await button(page, 'Create').click();
   const dialog = page.getByRole('dialog', { name: 'New issue' });
-  await expect(dialog).toContainText(project.project.name);
+  await expect(dialog).toContainText(revisedName);
   await expect(page).toHaveURL(settings);
   await expect(textbox(dialog, 'Issue title')).toBeFocused();
   await page.keyboard.press('Escape');
@@ -338,9 +392,9 @@ test('Settings keeps its active link visible on phones and preserves edits throu
   await button(warning, 'Refresh').click();
   await expect(warning).toHaveCount(0);
   await expect(name).toHaveValue(revisedName);
-  await expect(button(page, 'Save changes')).toBeEnabled();
-  await button(page, 'Save changes').click();
-  await expect(page.getByText('Project settings saved.', { exact: true })).toBeVisible();
+  expect(
+    (await read<ProjectSettings>(page.request, project.route + '/settings')).project.name
+  ).toBe(revisedName);
   await page.getByRole('link', { name: 'Open issue' }).click();
   await expect(page).toHaveURL('/issue/' + project.key + '-1');
   await expect(page.getByRole('heading', { name: 'Created from Settings' })).toBeVisible();
@@ -355,7 +409,7 @@ for (const kind of ['release', 'label'] as const) {
     await page.goto('/p/' + project.key + '/settings/general');
     const name = page.getByLabel('Project name');
     const revisedName = 'Zinc review ' + project.key;
-    await name.fill(revisedName);
+    await expect(name).toBeVisible();
     await button(page, 'Create').click();
     const dialog = page.getByRole('dialog', { name: 'New issue' });
     await button(dialog, 'More fields').click();
@@ -374,22 +428,26 @@ for (const kind of ['release', 'label'] as const) {
     await button(dialog, 'Create ' + kind).click();
     await textbox(dialog, 'New ' + kind).fill('Winter');
     await button(dialog, 'Create ' + kind).click();
-    if (kind === 'release')
-      await expect(combo(dialog, 'Release').locator('option:checked')).toHaveText('Winter');
+    if (kind === 'release') await expect(combo(dialog, 'Release')).toContainText('Winter');
     else await expect(button(dialog, 'Winter')).toHaveAttribute('aria-pressed', 'true');
     await button(dialog, 'Cancel').click();
     await expect(dialog).toHaveCount(0);
-    await expect(name).toHaveValue(revisedName);
+    await name.fill(revisedName);
     if (kind === 'label') {
       const warning = page.getByRole('alert').filter({ hasText: 'Couldn’t refresh details' });
       await expect(warning).toBeVisible();
-      await expect(button(page, 'Save changes')).toBeDisabled();
       await expect(name).toBeEditable();
+      // Longer than the autosave delay. Nothing is saved over details that may be old.
+      await page.waitForTimeout(700);
+      const { project: stored } = await read<ProjectSettings>(
+        page.request,
+        project.route + '/settings'
+      );
+      expect(stored.name).not.toBe(revisedName);
       await button(warning, 'Refresh').click();
       await expect(warning).toHaveCount(0);
       await expect(name).toHaveValue(revisedName);
     }
-    await button(page, 'Save changes').click();
     await expect(page.getByText('Project settings saved.', { exact: true })).toBeVisible();
     await page.reload();
     await expect(name).toHaveValue(revisedName);
@@ -429,21 +487,21 @@ test('Creating a release supersedes an unfinished first read of project details'
     finish.resolve();
   }
   await page.getByLabel('Project name').fill('Zinc review ' + project.key);
-  await button(page, 'Save changes').click();
   await expect(page.getByText('Project settings saved.', { exact: true })).toBeVisible();
 });
 
-test('An unrelated project revision keeps the draft for a deliberate retry', async ({ page }) => {
+test('An unrelated project revision does not block or lose an automatic save', async ({ page }) => {
   const project = await newProject(page.request);
   await page.goto('/p/' + project.key + '/settings/general');
   const name = page.getByLabel('Project name');
   const revisedName = 'Zinc shipping ' + project.key;
-  await name.fill(revisedName);
+  await expect(name).toBeVisible();
   await project.create('Organize delivery');
-  await button(page, 'Save changes').click();
-  await expect(page.getByRole('alert')).toContainText('Review the latest settings');
-  await expect(name).toHaveValue(revisedName);
-  await button(page, 'Save changes').click();
+  const rejected = page.waitForResponse(
+    (r) => r.request().method() === 'PATCH' && r.url().endsWith(project.route + '/settings')
+  );
+  await name.fill(revisedName);
+  expect((await rejected).status()).toBe(409);
   await expect(page.getByText('Project settings saved.', { exact: true })).toBeVisible();
   await page.reload();
   await expect(name).toHaveValue(revisedName);
@@ -532,10 +590,10 @@ test('The create shortcut also works from a property after a selection', async (
   await button(page, 'Create').click();
   const dialog = page.getByRole('dialog', { name: 'New issue' });
   await textbox(dialog, 'Issue title').fill('Publish the schedule');
-  await button(dialog, 'Type: Task').click();
-  await button(page.getByRole('dialog', { name: 'Type', exact: true }), 'Story').click();
-  const choice = button(dialog, 'Type: Story');
-  await expect(choice).toBeFocused();
+  const type = combo(dialog, 'Type');
+  await choose(type, { label: 'Story' });
+  await expect(type).toContainText('Story');
+  await expect(type).toBeFocused();
   await page.keyboard.press('ControlOrMeta+Enter');
   await expect(dialog).toBeHidden();
   expect(await project.get(1)).toMatchObject({ title: 'Publish the schedule', type: 'story' });

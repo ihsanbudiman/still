@@ -2,6 +2,7 @@ import type { Locator } from '@playwright/test';
 import type { Label } from '../src/lib/api/client';
 import { test, expect } from './fixtures';
 import { body, newProject, write } from './issue-fixtures';
+import { choose, expectValue } from './board-fixtures';
 
 // Copy from outside ProseMirror so the browser supplies plain text or external HTML,
 // not the editor's internal slice metadata. Exercise the actual paste shortcut.
@@ -61,7 +62,7 @@ test('pasting over selected description text preserves plain text and safe rich 
   expect(JSON.stringify(saved.body)).not.toMatch(/mailto:|unsafe|external|"start":0/);
 });
 
-test('conflict reapply keeps concurrent labels and a reverted priority until an explicit save', async ({
+test('conflict reapply keeps concurrent labels and a reverted priority until an explicit reapply', async ({
   page
 }) => {
   const p = await newProject(page.request);
@@ -80,11 +81,22 @@ test('conflict reapply keeps concurrent labels and a reverted priority until an 
   const button = (name: string) => detail.getByRole('button', { name, exact: true });
   const priority = detail.getByRole('combobox', { name: 'Priority' });
   const points = detail.getByLabel('Points', { exact: true });
+  const path = '**/api/v1/issues/' + issue.id;
+  const sent = Promise.withResolvers<void>();
+  const hold = Promise.withResolvers<void>();
+  await page.route(path, async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    sent.resolve();
+    await hold.promise;
+    await route.continue();
+  });
   await detail.getByRole('button', { name: /^Edit labels/ }).click();
-  await button(b.name).click();
   await points.fill('2');
-  await priority.selectOption('high');
-  await priority.selectOption('medium');
+  await sent.promise;
+  // These edits wait behind the save that is about to conflict.
+  await button(b.name).click();
+  await choose(priority, 'high');
+  await choose(priority, 'medium');
   await write(page.request, 'PATCH', '/issues/' + issue.id, {
     changes: [
       { field: 'points', expected: 1, value: 3 },
@@ -92,22 +104,20 @@ test('conflict reapply keeps concurrent labels and a reverted priority until an 
     ],
     addLabelIds: [c.id]
   });
-  await button('Save changes').click();
+  hold.resolve();
   await expect(detail).toContainText('points: 3');
-  await expect(button('Save changes')).toBeDisabled();
-  await button('Reapply my draft').click();
-  await expect(priority).toHaveValue('low');
-  await expect(points).toHaveValue('2');
-  for (const item of [a, b, c])
-    await expect(button(item.name)).toHaveAttribute('aria-pressed', 'true');
   expect((await p.get(1)).points).toBe(3);
   const updated = page.waitForResponse(
     (response) =>
       response.request().method() === 'PATCH' && response.url().endsWith('/issues/' + issue.id)
   );
-  await button('Save changes').click();
+  await button('Reapply my draft').click();
+  await expectValue(priority, 'low');
+  await expect(points).toHaveValue('2');
+  for (const item of [a, b, c])
+    await expect(button(item.name)).toHaveAttribute('aria-pressed', 'true');
   expect((await updated).status()).toBe(200);
-  await expect(button('Save changes')).toHaveCount(0);
+  await expect(button('Reapply my draft')).toHaveCount(0);
   const saved = await p.get(1);
   expect(saved).toMatchObject({ points: 2, priority: 'low' });
   expect(saved.labels.map((item) => item.id).sort()).toEqual([a.id, b.id, c.id].sort());

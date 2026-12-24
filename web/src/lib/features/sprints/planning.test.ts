@@ -8,6 +8,7 @@ import {
   nextCard,
   placement,
   placementState,
+  projectPlan,
   resetPosition,
   searchGroups
 } from './planning';
@@ -122,6 +123,30 @@ function board(...cards: Issue[]): Board {
     ]
   };
 }
+
+describe('a dropped issue', () => {
+  const data = board(card(1, active.id), card(2, active.id), card(3, null));
+  const ids = (next: Board) => next.cards.map((c) => [c.id, c.sprintId]);
+  it('shows in its new sprint and position before the save returns', () => {
+    const [first, , last] = data.cards;
+    expect(ids(projectPlan(data, placement(last, active.id, data.cards[1])))).toEqual([
+      ['1', active.id],
+      ['3', active.id],
+      ['2', active.id]
+    ]);
+    expect(ids(projectPlan(data, placement(first, null)))).toEqual([
+      ['2', active.id],
+      ['3', null],
+      ['1', null]
+    ]);
+  });
+  it('gives way to a newer board', () => {
+    const request = placement(data.cards[2], active.id);
+    const newer = board(data.cards[0], { ...data.cards[2], positionVersion: 9 });
+    expect(projectPlan(newer, request)).toBe(newer);
+    expect(projectPlan(board(data.cards[0]), request).cards).toHaveLength(1);
+  });
+});
 
 describe('backlog', () => {
   it('groups across statuses without treating unknown, inherited or completed membership as backlog', () => {

@@ -221,7 +221,7 @@
     <Dialog.Root bind:open={drawer}>
       <Dialog.Content
         showCloseButton={false}
-        class="left-0 top-0 h-dvh max-h-none w-fit max-w-full translate-x-0 translate-y-0 rounded-none bg-sidebar"
+        class="left-0 top-0 h-dvh max-h-none w-fit max-w-full translate-x-0 translate-y-0 rounded-none bg-sidebar shadow-popup animate-[ds-slide-drawer_0.2s]"
       >
         <Dialog.Title class="sr-only">Navigation</Dialog.Title>
         {@render sidebar()}
@@ -248,7 +248,7 @@
       </Button>
       <nav aria-label="Breadcrumb" class="flex items-center gap-[7px]">
         <a
-          class="flex items-center gap-[7px] text-muted-foreground hover:text-foreground"
+          class="-mx-[5px] flex items-center gap-[7px] rounded-[6px] px-[5px] py-[3px] text-muted-foreground hover:bg-hover hover:text-foreground"
           href={project ? viewPath(project.key, 'board') : '/'}
           title={project ? project.name + ' board' : 'Back to Still'}
         >
@@ -268,8 +268,8 @@
       <div class="grow"></div>
       {#if project}
         <Button
-          variant="ghost"
-          class="settings-link bg-accent text-accent-foreground"
+          variant="active"
+          class="settings-link"
           aria-label={manage ? 'Project settings' : 'Export CSV'}
           title={manage ? 'Project settings' : 'Export CSV'}
           href={'/p/' + project.key + '/settings/' + (manage ? 'general' : 'data')}
@@ -381,24 +381,10 @@
   .surface.collapsed {
     margin-left: 8px;
   }
-  kbd {
-    margin-right: -4px;
-    color: inherit;
-    background: light-dark(#ffffff24, #0000001a);
-  }
   main {
     position: relative;
     overflow: auto;
     flex: 1;
-  }
-  @media (forced-colors: none) {
-    main :global(.field select) {
-      appearance: none;
-      padding-inline-end: 30px;
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m3.5 4 2.5-2.5L8.5 4m-5 4L6 10.5 8.5 8' fill='none' stroke='%2386827e' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-      background-position: right 9px center;
-      background-repeat: no-repeat;
-    }
   }
   .layout {
     display: grid;

@@ -1,5 +1,10 @@
 import type { Person, Project, ProjectGrant, ProjectSettings } from '$lib/api/client';
 
+export const visibilities = [
+  { value: 'workspace', label: 'Workspace' },
+  { value: 'private', label: 'Private' }
+];
+
 // Creating an issue advances the same revision used by project settings.
 // Only carry an unfinished form forward when its settings and access are unchanged.
 export function unchangedSettings(original: ProjectSettings, next: ProjectSettings) {

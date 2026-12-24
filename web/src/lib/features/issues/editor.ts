@@ -11,6 +11,7 @@ export type EditorSource = {
   options: IssueOptions;
   target?: AttachmentTarget;
   issues?: IssueRef[];
+  attachments?: Attachment[];
   uploaded?: (file: Attachment) => void;
 };
 export type Passage = Omit<InlineCommentInput, 'body' | 'sourceVersion'>;

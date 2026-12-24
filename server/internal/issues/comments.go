@@ -160,7 +160,7 @@ func (h handler) createComment(w http.ResponseWriter, r *http.Request, d discuss
 					return nil, err
 				}
 			}
-			if err := collab.BindImages(ctx, tx, content.Images, collab.Binding{CommentID: event.CommentID}); err != nil {
+			if err := collab.BindImages(ctx, tx, content.Attachments(), collab.Binding{CommentID: event.CommentID}); err != nil {
 				return nil, err
 			}
 			if err := d.activity(ctx, tx, "comment.create"); err != nil {
@@ -232,7 +232,7 @@ func (h handler) changeComment(w http.ResponseWriter, r *http.Request, input any
 			if err != nil {
 				return nil, err
 			}
-			if err := collab.BindImages(ctx, tx, content.Images, collab.Binding{CommentID: id}); err != nil {
+			if err := collab.BindImages(ctx, tx, content.Attachments(), collab.Binding{CommentID: id}); err != nil {
 				return nil, err
 			}
 			if err := c.activity(ctx, tx, "comment.edit"); err != nil {

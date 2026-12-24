@@ -1,8 +1,9 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { updateProjectSettings, type ProjectSettings } from '$lib/api/client';
-  import { Button } from '$lib/components/ui/button';
-  import { eligibleLead, leadLabels, unchangedSettings } from './project';
+  import { beforeNavigate } from '$app/navigation';
+  import { updateProjectSettings, type Project, type ProjectSettings } from '$lib/api/client';
+  import { Button, Select } from '$lib/design-system';
+  import { eligibleLead, leadLabels, unchangedSettings, visibilities } from './project';
   import type { Changes } from './changes.svelte';
   import Feedback from './Feedback.svelte';
 
@@ -11,42 +12,114 @@
     changes,
     current
   }: { settings: ProjectSettings; changes: Changes; current: boolean } = $props();
-  const original = untrack(() => settings);
-  const initial = original.project;
-  const expectedRevision = $derived(settings.project.revision);
+  const initial = untrack(() => settings.project);
+  const initialBaseline = untrack(() => settings);
+  let baseline = $state.raw(initialBaseline);
+  let expectedRevision = $state(initialBaseline.project.revision);
   let name = $state(initial.name);
   let color = $state(initial.color);
   let leadId = $state(initial.lead.id);
   let visibility = $state(initial.visibility);
+  let attempted = $state('');
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
   const label = $derived(leadLabels(settings.people.map((g) => g.person)));
   const leads = $derived(settings.people.filter((grant) => eligibleLead(initial, grant)));
+  const values = $derived({
+    name: name.trim(),
+    color: color.toLowerCase(),
+    leadId,
+    visibility
+  });
+  const original = $derived({
+    name: baseline.project.name,
+    color: baseline.project.color.toLowerCase(),
+    leadId: baseline.project.lead.id,
+    visibility: baseline.project.visibility
+  });
+  const valid = $derived(!!values.name && leads.some((g) => g.person.id === leadId));
+  const changed = $derived(valid && JSON.stringify(values) !== JSON.stringify(original));
   const outdated = $derived(
-    expectedRevision !== initial.revision && !unchangedSettings(original, settings)
+    !changes.pending &&
+      settings.project.revision > expectedRevision &&
+      !unchangedSettings(baseline, settings)
   );
-  const changed = $derived(
-    !!name.trim() &&
-      leads.some((g) => g.person.id === leadId) &&
-      (name.trim() !== initial.name ||
-        color.toLowerCase() !== initial.color.toLowerCase() ||
-        leadId !== initial.lead.id ||
-        visibility !== initial.visibility)
-  );
-  const canSave = $derived(current && changed && !outdated && !changes.locked);
-  function submit(event: SubmitEvent) {
-    event.preventDefault();
-    if (!canSave) return;
+
+  function adopt(next: ProjectSettings) {
+    baseline = next;
+    expectedRevision = next.project.revision;
+    name = next.project.name;
+    color = next.project.color;
+    leadId = next.project.lead.id;
+    visibility = next.project.visibility;
+  }
+
+  $effect(() => {
+    const next = settings;
+    if (next.project.revision <= expectedRevision) return;
+    if (changes.pending || changes.retry || changes.resetting) return;
+    if (unchangedSettings(baseline, next)) {
+      untrack(() => {
+        baseline = next;
+        expectedRevision = next.project.revision;
+      });
+    } else if (!changed) {
+      untrack(() => adopt(next));
+    }
+  });
+
+  async function flush() {
+    if (!changed || outdated || changes.locked || !current || !valid) return;
     const input = { expectedRevision, name: name.trim(), color, leadId, visibility };
-    void changes.save(
-      (key) => updateProjectSettings(initial.key, input, key),
+    const key = JSON.stringify(input);
+    attempted = key;
+    await changes.save(
+      (token) => updateProjectSettings(initial.key, input, token),
       'Project settings saved.',
-      { resetForm: true }
+      {
+        success(result) {
+          attempted = '';
+          const saved = result as Project;
+          baseline = { ...baseline, project: saved };
+          expectedRevision = saved.revision;
+        }
+      }
     );
   }
+
+  // Do not lose a change made just before following a link.
+  beforeNavigate(() => void flush());
+
+  $effect(() => {
+    const key =
+      changed && valid
+        ? JSON.stringify({ expectedRevision, name: name.trim(), color, leadId, visibility })
+        : '';
+    const ready =
+      changed &&
+      valid &&
+      current &&
+      !outdated &&
+      !changes.pending &&
+      !changes.retry &&
+      !changes.resetting;
+    const failed = !!changes.error;
+    clearTimeout(timer);
+    if (!ready) return;
+    if (failed && (key === attempted || changes.retry)) return;
+    timer = setTimeout(() => void flush(), 350);
+    return () => clearTimeout(timer);
+  });
 </script>
 
-<form class="panel" onsubmit={submit}>
-  <fieldset disabled={changes.locked || outdated}>
+<form
+  class="panel"
+  onsubmit={(event) => {
+    event.preventDefault();
+    void flush();
+  }}
+>
+  <fieldset disabled={outdated || !!changes.retry || changes.resetting}>
     <div class="settings-fields">
       <label class="field">
         Name<input
@@ -55,15 +128,20 @@
           maxlength="100"
           autocomplete="off"
           bind:value={name}
+          onblur={() => void flush()}
         />
       </label>
       <label class="field">
         Lead
-        <select required bind:value={leadId} aria-describedby="lead-help">
-          {#each leads as grant (grant.person.id)}
-            <option value={grant.person.id}>{label(grant.person)}</option>
-          {/each}
-        </select>
+        <Select
+          label="Lead"
+          required
+          searchPlaceholder="Find a person"
+          aria-describedby="lead-help"
+          options={leads.map(({ person }) => ({ value: person.id, label: label(person) }))}
+          unavailableLabel={initial.lead.name}
+          bind:value={leadId}
+        />
       </label>
       <div class="col-span-full grid gap-1.5">
         <label class="field">
@@ -94,10 +172,12 @@
       </div>
       <label class="field">
         Visibility
-        <select bind:value={visibility} aria-describedby="visibility-help">
-          <option value="workspace">Workspace</option>
-          <option value="private">Private</option>
-        </select>
+        <Select
+          label="Visibility"
+          aria-describedby="visibility-help"
+          options={visibilities}
+          bind:value={() => visibility, (next) => (visibility = next as typeof visibility)}
+        />
       </label>
       <p id="visibility-help" class="col-span-full text-muted-foreground -mt-2">
         {#if visibility === 'workspace'}
@@ -120,10 +200,8 @@
     {#if outdated && !changes.locked}
       <span role="alert" class="mr-auto">Project changed elsewhere. Reload before editing.</span>
       <Button variant="outline" onclick={() => changes.reload()}>Reload</Button>
-    {:else}
-      <Button type="submit" disabled={!canSave}>
-        {changes.pending ? 'Saving…' : 'Save changes'}
-      </Button>
+    {:else if changes.pending}
+      <span role="status" class="text-muted-foreground">Saving…</span>
     {/if}
   </footer>
 </form>

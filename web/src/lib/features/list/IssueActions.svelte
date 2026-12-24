@@ -18,8 +18,7 @@
     User
   } from '@lucide/svelte';
   import type { IssueOptions, IssueRef, ScalarValue } from '$lib/api/client';
-  import { Button } from '$lib/components/ui/button';
-  import Avatar from '$lib/components/Avatar.svelte';
+  import { Avatar, Button, DatePicker } from '$lib/design-system';
   import { priorities, label } from '$lib/features/board/options';
   import PriorityMark from '$lib/features/board/PriorityMark.svelte';
   import StatusMark from '$lib/features/board/StatusMark.svelte';
@@ -99,37 +98,50 @@
 <Popup {anchor} {title} {close}>
   <div bind:this={panel}>
     {#if picker === 'more'}
-      <button onclick={() => launch(() => openIssue(first.key))}><PanelRight />Open</button>
-      <a href={path}><Maximize2 />Open full view</a>
+      <button class="ds-option" onclick={() => launch(() => openIssue(first.key))}>
+        <PanelRight />Open
+      </button>
+      <a class="ds-option" href={path}><Maximize2 />Open full view</a>
       {#if canWrite}
         <hr />
-        <button onclick={() => show('columnId')}><CircleDot />Status</button>
-        <button onclick={() => show('assigneeId')}><User />Assignee</button>
+        <button class="ds-option" onclick={() => show('columnId')}><CircleDot />Status</button>
+        <button class="ds-option" onclick={() => show('assigneeId')}><User />Assignee</button>
         {#if canPlan(first)}
-          <button onclick={() => show('sprintId')}><RefreshCw />Sprint</button>
+          <button class="ds-option" onclick={() => show('sprintId')}><RefreshCw />Sprint</button>
         {/if}
-        <button onclick={() => show('priority')}><Flag />Priority</button>
-        <button onclick={() => show('dueDate')}><Calendar />Due date</button>
+        <button class="ds-option" onclick={() => show('priority')}><Flag />Priority</button>
+        <button class="ds-option" onclick={() => show('dueDate')}><Calendar />Due date</button>
         {#if first.assignee?.id !== userId}
-          <button onclick={() => edit('assigneeId', userId)}>
+          <button class="ds-option" onclick={() => edit('assigneeId', userId)}>
             <CircleUserRound />Assign to me
           </button>
         {/if}
-        <button onclick={() => edit('flagged', !first.flagged)}>
+        <button class="ds-option" onclick={() => edit('flagged', !first.flagged)}>
           <Flag />{first.flagged ? 'Remove flag' : 'Add flag'}
         </button>
         {#if createIssue && first.type !== 'subtask'}
-          <button onclick={() => launch(() => createIssue?.(first))}>
+          <button class="ds-option" onclick={() => launch(() => createIssue?.(first))}>
             <Plus />Add child issue
           </button>
         {/if}
       {/if}
       <hr />
-      <button onclick={() => copy(first.key, 'Key copied')}><Hash />Copy key</button>
-      <button onclick={() => copy(location.origin + path, 'Link copied')}><Link />Copy link</button>
+      <button class="ds-option" onclick={() => copy(first.key, 'Key copied')}>
+        <Hash />Copy key
+      </button>
+      <button class="ds-option" onclick={() => copy(location.origin + path, 'Link copied')}>
+        <Link />Copy link
+      </button>
       {#if canWrite}
-        <button onclick={() => submit({ kind: 'duplicate' })}><Copy />Duplicate</button>
-        <button class="text-destructive" onclick={() => show('delete')}><Trash2 />Delete</button>
+        <button class="ds-option" onclick={() => submit({ kind: 'duplicate' })}>
+          <Copy />Duplicate
+        </button>
+        <button
+          class="ds-option text-destructive [&_svg]:text-destructive"
+          onclick={() => show('delete')}
+        >
+          <Trash2 />Delete
+        </button>
       {/if}
     {:else if picker === 'delete'}
       <p class="p-2 wrap-anywhere">
@@ -139,7 +151,7 @@
       </p>
       <div class="flex justify-end gap-2 p-2">
         <Button variant="ghost" onclick={close}>Cancel</Button>
-        <Button onclick={() => submit({ kind: 'delete' })}>Delete</Button>
+        <Button variant="destructive" onclick={() => submit({ kind: 'delete' })}>Delete</Button>
       </div>
     {:else if picker === 'dueDate'}
       <form
@@ -150,7 +162,8 @@
         }}
       >
         <label class="field">
-          Due date<input type="date" bind:value={date} required max="9999-12-31" />
+          Due date
+          <DatePicker label="Due date" bind:value={date} required clearable={false} />
         </label>
         <div class="mt-3 flex justify-end gap-2">
           <Button variant="ghost" onclick={() => edit('dueDate', null)}>Clear date</Button>
@@ -160,6 +173,7 @@
     {:else if picker === 'columnId'}
       {#each options.columns as column (column.id)}
         <button
+          class="ds-option"
           aria-pressed={all('columnId', column.id)}
           onclick={() => edit('columnId', column.id)}
         >
@@ -170,7 +184,11 @@
       {/each}
     {:else if picker === 'priority'}
       {#each priorities as priority}
-        <button aria-pressed={all('priority', priority)} onclick={() => edit('priority', priority)}>
+        <button
+          class="ds-option"
+          aria-pressed={all('priority', priority)}
+          onclick={() => edit('priority', priority)}
+        >
           <PriorityMark {priority} />{label(priority)}{#if all('priority', priority)}<Check
               class="ml-auto"
             />{/if}
@@ -181,14 +199,18 @@
         type="search"
         aria-label="Search sprints"
         bind:value={search}
-        class="control h-8 mb-1"
+        class="ds-popover-search"
         placeholder="Search sprints"
       />
       {#each [null, ...options.sprints.filter((s) => s.state !== 'completed')].filter( (s) => (s?.name ?? 'Backlog')
             .toLowerCase()
             .includes(search.trim().toLowerCase()) ) as sprint (sprint?.id)}
         {const id = $derived(sprint?.id ?? null)}
-        <button aria-pressed={all('sprintId', id)} onclick={() => edit('sprintId', id)}>
+        <button
+          class="ds-option"
+          aria-pressed={all('sprintId', id)}
+          onclick={() => edit('sprintId', id)}
+        >
           <RefreshCw /><span class="min-w-0 wrap-anywhere">
             {sprint ? sprintLabel(sprint.name) : 'Backlog'}
           </span>
@@ -205,14 +227,18 @@
         type="search"
         aria-label="Search people"
         bind:value={search}
-        class="control h-8 mb-1"
+        class="ds-popover-search"
         placeholder="Search people"
       />
       {#each [null, ...options.people].filter((p) => (p?.name ?? 'Unassigned')
           .toLowerCase()
           .includes(search.trim().toLowerCase())) as person (person?.id)}
         {const id = $derived(person?.id ?? null)}
-        <button aria-pressed={all('assigneeId', id)} onclick={() => edit('assigneeId', id)}>
+        <button
+          class="ds-option"
+          aria-pressed={all('assigneeId', id)}
+          onclick={() => edit('assigneeId', id)}
+        >
           <Avatar {person} />{person?.name ?? 'Unassigned'}{#if all('assigneeId', id)}<Check
               class="ml-auto"
             />{/if}
@@ -227,20 +253,6 @@
 <style>
   button,
   a {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    width: 100%;
-    min-height: 30px;
-    padding: 4px 8px;
-    border-radius: 6px;
     overflow-wrap: anywhere;
-  }
-  button:hover,
-  a:hover {
-    background: var(--hover-strong);
-  }
-  hr {
-    margin-block: 4px;
   }
 </style>

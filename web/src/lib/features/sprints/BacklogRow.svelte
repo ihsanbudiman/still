@@ -30,7 +30,7 @@
   } = $props();
 </script>
 
-<div class="row flex items-center gap-[9px] border-t pr-2 hover:bg-hover">
+<div class="row flex items-center gap-[9px] border-t pr-2">
   <button
     data-issue-key={issue.key}
     aria-haspopup="dialog"
@@ -59,18 +59,20 @@
     >
       {issue.title}
     </span>
-    {#if issue.flagged}<Flag class="text-destructive" fill="currentColor" /><span class="sr-only">
-        Flagged
-      </span>{/if}
+    {#if issue.flagged}<Flag class="text-amber" /><span class="sr-only"> Flagged </span>{/if}
     {#if issue.parent}
       <span class="epic w-[190px] ml-auto shrink-0">
         <EpicBadge epic={issue.parent} />
       </span>
     {/if}
-    <span class="status truncate" style:--tone={column.color} title={column.name}>
+    <span
+      class="status ds-badge ds-badge-tinted truncate"
+      style:--tone={column.color}
+      title={column.name}
+    >
       {column.name}
     </span>
-    <span class="points text-muted-foreground tabular-nums shrink-0" title="Story points">
+    <span class="points ds-meta text-muted-foreground tabular-nums shrink-0" title="Story points">
       {issue.points ?? '–'}<span class="sr-only"> points</span>
     </span>
     <span class="priority shrink-0" title={issue.priority + ' priority'}>
@@ -99,10 +101,14 @@
 
 <style>
   .row {
-    border-color: color-mix(in oklab, var(--border) 72%, transparent);
+    height: 38px;
+    border-color: var(--border-subtle);
+  }
+  .row:hover {
+    background: color-mix(in oklab, var(--card), var(--foreground) 2.2%);
   }
   .row button {
-    height: 37px;
+    height: 100%;
   }
   .row button[draggable='true'] {
     cursor: grab;
@@ -110,25 +116,14 @@
   .key {
     min-width: 50px;
   }
-  .status,
-  .points {
-    border-radius: 6px;
-    padding: 0 6px;
-    height: 20px;
-    font-size: 11.5px;
-    font-weight: 500;
-    line-height: 20px;
-    text-align: center;
-  }
   .status {
     width: 78px;
     flex: none;
-    background: color-mix(in oklab, var(--tone) 12%, transparent);
-    color: color-mix(in oklab, var(--tone) 30%, var(--foreground));
+    justify-content: center;
   }
   .points {
     min-width: 26px;
-    box-shadow: inset 0 0 0 1px var(--border);
+    justify-content: center;
   }
   @container (max-width:900px) {
     .epic {
@@ -136,8 +131,8 @@
     }
   }
   @container (max-width:560px) {
-    .row button {
-      height: 43px;
+    .row {
+      height: 44px;
     }
     .row :global([aria-label^='Move ']) {
       height: 40px;

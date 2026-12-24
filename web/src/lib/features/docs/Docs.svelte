@@ -3,10 +3,12 @@
   import type { Snippet } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
   import { getDoc, type IssueOptions } from '$lib/api/client';
+  import { parseIssueKey } from '$lib/state/navigation';
   import { useSession } from '$lib/state/session';
   import { failure, retryable } from '$lib/state/requests';
   import { Button } from '$lib/components/ui/button';
   import RefreshWarning from '$lib/components/RefreshWarning.svelte';
+  import type { IssueSeed } from '../board/configuration';
   import Directory from './Directory.svelte';
   import Page from './Page.svelte';
   import { directoryPath } from './pages';
@@ -14,11 +16,15 @@
   let {
     options,
     refresh,
-    header
+    header,
+    createIssue,
+    openIssue
   }: {
     options: IssueOptions;
     refresh: () => Promise<void>;
     header: Snippet<[string, Snippet?]>;
+    createIssue?: (seed: IssueSeed) => void;
+    openIssue: (key: string) => void;
   } = $props();
   const session = useSession();
   const id = $derived(page.params.id);
@@ -39,12 +45,37 @@
       ? query.data
       : undefined
   );
+
+  // Show an issue beside the page instead of leaving it. Opening a link in
+  // a new tab still works, and a click while editing only selects the chip.
+  function issueLinks(element: HTMLElement) {
+    function click(event: MouseEvent) {
+      if (
+        event.defaultPrevented ||
+        event.button ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey ||
+        !(event.target instanceof Element)
+      )
+        return;
+      const link = event.target.closest<HTMLAnchorElement>('a[href^="/issue/"]');
+      if (!link || link.closest('[contenteditable="true"]')) return;
+      const issue = parseIssueKey(decodeURIComponent(link.pathname.slice('/issue/'.length)));
+      if (!issue || link.search || issue.project !== options.project.key) return;
+      event.preventDefault();
+      openIssue(issue.key);
+    }
+    element.addEventListener('click', click);
+    return () => element.removeEventListener('click', click);
+  }
 </script>
 
 {#key options.project.id + '/' + (id ?? '')}
-  <div class="docs flex min-h-0 flex-1 flex-col wrap-anywhere">
+  <div class="docs flex min-h-0 flex-1 flex-col wrap-anywhere" {@attach issueLinks}>
     {#if detail}
-      <Page {options} {refresh} {detail} {header}>
+      <Page {options} {refresh} {detail} {header} {createIssue}>
         {#if query.isError}
           <RefreshWarning
             inline
@@ -56,7 +87,7 @@
       </Page>
     {:else}
       {@render header('Docs')}
-      <div class="min-h-0 flex-1 overflow-auto scroll-py-12">
+      <div class="relative min-h-0 flex-1 overflow-auto scroll-py-12">
         {#if !id}
           <Directory {options} {refresh} />
         {:else if query.isPending}

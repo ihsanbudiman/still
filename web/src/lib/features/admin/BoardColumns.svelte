@@ -165,10 +165,12 @@
     padding: 4px 10px;
     background: var(--card);
     border-radius: 7px;
-    box-shadow: 0 0 0 1px var(--input);
+    box-shadow:
+      0 0 0 1px var(--input),
+      var(--soft);
   }
   .field-value:hover {
-    background: var(--hover);
+    background: color-mix(in oklab, var(--card), var(--foreground) 3%);
   }
   td {
     width: 1%;

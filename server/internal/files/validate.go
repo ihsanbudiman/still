@@ -74,15 +74,8 @@ func readFile(w http.ResponseWriter, r *http.Request) (metadata, []byte, error) 
 		return metadata{}, nil, invalid
 	}
 	data := buf.Bytes()
-	kind := detect(name, data)
-	declared := part.Header.Get("Content-Type")
-	if declared != "" {
-		declared, _, err = mime.ParseMediaType(declared)
-	}
-	if kind == "" || err != nil || (declared != "" && declared != "application/octet-stream" && declared != kind) {
-		return metadata{}, nil, change.Invalid("Provide a valid PNG, JPEG, PDF or UTF-8 text file with a matching name and type.")
-	}
-	return metadata{Name: name, MediaType: kind, Size: int64(len(data)), Image: strings.HasPrefix(kind, "image/"), Digest: sha256.Sum256(data)}, data, nil
+	kind, isImage := detect(name, data, part.Header.Get("Content-Type"))
+	return metadata{Name: name, MediaType: kind, Size: int64(len(data)), Image: isImage, Digest: sha256.Sum256(data)}, data, nil
 }
 
 func safeName(s string) bool {
@@ -98,32 +91,46 @@ func safeName(s string) bool {
 	return true
 }
 
-func detect(name string, data []byte) string {
+// detect classifies valid PNG/JPEG images for inline rendering and valid PDF or
+// UTF-8 text files by media type. All other files are accepted as inert binary
+// downloads (application/octet-stream, never inline).
+func detect(name string, data []byte, rawDeclared string) (string, bool) {
+	declared := ""
+	if rawDeclared != "" {
+		if parsed, _, err := mime.ParseMediaType(rawDeclared); err == nil {
+			declared = parsed
+		}
+	}
 	kind, _, _ := mime.ParseMediaType(http.DetectContentType(data))
 	ext := strings.ToLower(path.Ext(name))
 	switch {
 	case kind == "text/plain" && ext == ".txt":
-		if utf8.Valid(data) && bytes.IndexFunc(data, func(r rune) bool {
+		if (declared == "" || declared == "application/octet-stream" || declared == kind) &&
+			utf8.Valid(data) && bytes.IndexFunc(data, func(r rune) bool {
 			return unicode.IsControl(r) && r != '\r' && r != '\n' && r != '\t'
 		}) == -1 {
-			return kind
+			return kind, false
 		}
 	case kind == "application/pdf" && ext == ".pdf":
-		if bytes.HasSuffix(bytes.TrimSpace(data), []byte("%%EOF")) {
-			return kind
+		if (declared == "" || declared == "application/octet-stream" || declared == kind) &&
+			bytes.HasSuffix(bytes.TrimSpace(data), []byte("%%EOF")) {
+			return kind, false
 		}
 	case kind == "image/png" && ext == ".png", kind == "image/jpeg" && (ext == ".jpg" || ext == ".jpeg"):
+		if declared != "" && declared != "application/octet-stream" && declared != kind {
+			return "application/octet-stream", false
+		}
 		// Bound allocation before full decoding. Header-only or truncated
 		// images must never become eligible for inline display.
 		cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 		if err != nil || "image/"+format != kind || cfg.Width < 1 || cfg.Height < 1 ||
 			cfg.Width > 8192 || cfg.Height > 8192 || cfg.Width*cfg.Height > 16<<20 {
-			return ""
+			return "application/octet-stream", false
 		}
 		img, _, err := image.Decode(bytes.NewReader(data))
 		if err == nil && img.Bounds().Dx() == cfg.Width && img.Bounds().Dy() == cfg.Height {
-			return kind
+			return kind, true
 		}
 	}
-	return ""
+	return "application/octet-stream", false
 }

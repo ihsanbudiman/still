@@ -5,6 +5,7 @@
   import { ChevronRight, Flag, Plus } from '@lucide/svelte';
   import { planIssue, type Board, type Issue, type IssueOptions } from '$lib/api/client';
   import { Button } from '$lib/components/ui/button';
+  import { Badge } from '$lib/design-system';
   import ProjectToolbar from '$lib/components/ProjectToolbar.svelte';
   import BoardFilters from '../board/BoardFilters.svelte';
   import BoardFilterChips from '../board/BoardFilterChips.svelte';
@@ -28,6 +29,7 @@
     nextCard,
     placement,
     placementState,
+    projectPlan,
     type Group,
     type Plan
   } from './planning';
@@ -55,7 +57,11 @@
   const { projectId, reload } = untrack(() => ({ projectId: board.project.id, reload: refresh }));
   const manage = $derived(session.me.permissions.includes('sprint.manage'));
   const writable = $derived(session.me.permissions.includes('issue.write'));
-  const snapshot = $derived(backlog(board, options.sprints));
+  // A drop shows its result at once. The refreshed board then takes over.
+  let dropped = $state.raw<Plan>();
+  let settling = $state(false);
+  const display = $derived(dropped ? projectPlan(board, dropped) : board);
+  const snapshot = $derived(backlog(display, options.sprints));
   const revision = $derived(board.project.revision);
   const split = $derived(snapshot.incomplete || revision !== options.project.revision);
   const active = $derived(options.sprints.find((s) => s.state === 'active'));
@@ -86,7 +92,7 @@
       state: page.state
     });
   }
-  const results = $derived(searchGroups(board, snapshot, filters, session.me.user.id));
+  const results = $derived(searchGroups(display, snapshot, filters, session.me.user.id));
   const filtering = $derived(hasIssueFilters(filters));
   let refreshing = $state(false);
   const blocked = $derived(stale || split || refreshing);
@@ -176,8 +182,17 @@
     const focus = !!editing;
     draft.value = request;
     notice = '';
-    const result = await save(request, (key) => planIssue(request.id, request.input, key));
-    if (result || draft.conflict || unavailable(draft.error)) await refreshData();
+    settling = true;
+    if (!focus) dropped = request;
+    let result: Issue | undefined;
+    try {
+      result = await save(request, (key) => planIssue(request.id, request.input, key));
+      if (!result) dropped = undefined;
+      if (result || draft.conflict || unavailable(draft.error)) await refreshData();
+    } finally {
+      dropped = undefined;
+      settling = false;
+    }
     if (!viewport?.isConnected) return;
     if (result) {
       editing = undefined;
@@ -238,7 +253,7 @@
   role="region"
   aria-label="Sprint planning"
 >
-  <div class="plan mx-auto max-w-[1180px] grid grid-cols-1 gap-3.5">
+  <div class={['plan mx-auto max-w-[1180px] grid grid-cols-1 gap-3.5', { settling }]}>
     <div class="flex items-center gap-3">
       <div class="mr-auto">
         <h2 class="text-[17px] font-semibold tracking-[-0.015em]">Plan your sprints</h2>
@@ -257,17 +272,18 @@
         </Button>
       {/if}
     </div>
-    {#if split}
+    {#if split && !settling}
       <div role="alert" class="flex flex-wrap items-center gap-2">
         Sprint and issue snapshots differ. Refresh before planning.
         <Button variant="outline" disabled={refreshing} onclick={refreshData}>Refresh</Button>
       </div>
     {/if}
-    <div role="status" class="text-muted-foreground empty:hidden">
+    <!-- Only a filter count takes up space. Progress text would push the list down on every move. -->
+    <div role="status" class={filtering ? 'text-muted-foreground' : 'sr-only'}>
       {#if saving}Saving…{:else if filtering}{results.total} of {snapshot.cards.size} issues match{:else if notice}{notice}{/if}
     </div>
     {#if !editing && !sprint}
-      {#if draft.value && writable && !draft.pending}
+      {#if draft.value && writable && !draft.pending && !settling}
         <div class="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
@@ -312,7 +328,10 @@
       <section
         aria-label={group.name}
         data-sprint-id={key}
-        class={['rounded-xl bg-card shadow-raised', { hovering }]}
+        class={[
+          'rounded-[11px] bg-card shadow-raised overflow-hidden transition-[box-shadow] duration-120',
+          { hovering }
+        ]}
         ondragover={(e) => over(e, id, items, folded)}
         ondrop={(e) => drop(e, id, next, limit)}
       >
@@ -333,7 +352,7 @@
           </h3>
           {#if item}
             {#if item.state === 'active'}
-              <span class="badge active">{scheduled ? 'Scheduled' : 'Active'}</span>
+              <Badge variant="tinted" tone="green">{scheduled ? 'Scheduled' : 'Active'}</Badge>
             {:else}
               <span class="sr-only">Planned</span>
             {/if}
@@ -347,13 +366,13 @@
             {group.cards.length === 1 ? 'issue' : 'issues'}
             <span class="sr-only"> · {group.points} {group.points === 1 ? 'point' : 'points'}</span>
           </span>
-          <div class="flex gap-[3px] ml-auto tabular-nums" title={group.points + ' points'}>
+          <div class="pts ml-auto tabular-nums" title={group.points + ' points'}>
             {#if group.points}
               {#each ['todo', 'active', 'done'] as category, i}
                 {const points = $derived(group.estimates[category as keyof typeof group.estimates])}
                 {const label = $derived(['Not started', 'In progress', 'Done'][i])}
                 <span
-                  class="badge"
+                  class="pt"
                   style:--tone={['var(--gray)', 'var(--amber)', 'var(--green)'][i]}
                   title={label + ': ' + points + ' points'}
                 >
@@ -429,7 +448,7 @@
             </div>
           {:else}
             {#if !next}
-              <p data-drop-zone class="border-t text-muted-foreground text-center py-5">
+              <p data-drop-zone>
                 {group.cards.length
                   ? 'No matching issues'
                   : item && writable
@@ -527,25 +546,35 @@
     border-bottom-left-radius: 0;
     border-bottom-right-radius: 0;
   }
-  .badge {
+  /* Buttons are off for a moment during a move. Fading them all would flash. */
+  .settling :global(button:disabled) {
+    opacity: 1;
+  }
+  .pts {
+    display: flex;
+    gap: 3px;
+  }
+  .pt {
     --tone: var(--gray);
-    color: color-mix(in oklab, var(--tone) 42%, var(--foreground));
-    background: color-mix(in oklab, var(--tone) 14%, transparent);
-    padding: 1px 5px;
+    font-size: 11.5px;
+    font-weight: 600;
     min-width: 22px;
     text-align: center;
     border-radius: 5px;
-    font-size: 11.5px;
-    font-weight: 600;
+    padding: 1px 5px;
+    background: color-mix(in oklab, var(--tone) 13%, transparent);
+    color: color-mix(in oklab, var(--tone) 78%, var(--foreground));
   }
-  .badge.active {
-    --tone: var(--green);
-    padding: 2px 7px;
-    font-weight: 500;
+  .hovering {
+    box-shadow: 0 0 0 1.5px var(--accent-foreground);
   }
-  .hovering,
-  .hovering > header {
-    background: var(--accent);
+  [data-drop-zone] {
+    margin: 10px;
+    padding: 20px;
+    text-align: center;
+    border: 1px dashed var(--input);
+    border-radius: 9px;
+    color: var(--muted-foreground);
   }
   .dragging {
     opacity: 0.4;

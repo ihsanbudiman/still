@@ -7,9 +7,18 @@
   import { useSession } from '$lib/state/session';
   import Avatar from '$lib/components/Avatar.svelte';
   import { Button } from '$lib/components/ui/button';
+  import { Badge, Select } from '$lib/design-system';
   import Page from './Page.svelte';
-  import PersonDialog, { type Selection } from './PersonDialog.svelte';
+  import PersonDialog, { roles, type Selection } from './PersonDialog.svelte';
 
+  const states = [
+    { value: 'all', label: 'All people' },
+    { value: 'active', label: 'Active' },
+    { value: 'inactive', label: 'Inactive' },
+    { value: 'invited', label: 'Invited' },
+    { value: 'requests', label: 'Requests' },
+    { value: 'resets', label: 'Reset links' }
+  ];
   const session = useSession();
   const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   let searchWidth = $state(190);
@@ -62,14 +71,13 @@
       />
     </div>
     <div class="field">
-      <select aria-label="Filter people" bind:value={status} onchange={() => (page = 1)}>
-        <option value="all">All people</option>
-        <option value="active">Active</option>
-        <option value="inactive">Inactive</option>
-        <option value="invited">Invited</option>
-        <option value="requests">Requests</option>
-        <option value="resets">Reset links</option>
-      </select>
+      <Select
+        variant="compact"
+        label="Filter people"
+        options={states}
+        bind:value={status}
+        onchange={() => (page = 1)}
+      />
     </div>
     <Button onclick={() => (selection = { action: 'invite' })}><Plus />Invite</Button>
   {/snippet}
@@ -98,7 +106,7 @@
                 {#snippet activity()}
                   {#if member}
                     {#if !entry.active}
-                      <span class="rounded bg-muted px-2 py-1 text-xs">Inactive</span>
+                      <Badge variant="solid">Inactive</Badge>
                       {#if entry.lastActiveAt}<time
                           class="block mt-1 text-xs text-muted-foreground"
                           datetime={entry.lastActiveAt}
@@ -125,7 +133,11 @@
                         {date.format(new Date(entry.requestedAt))}
                       </div>{/if}
                   {:else}
-                    <div>{entry.kind === 'invite' ? 'Invited' : 'Reset link'}</div>
+                    {#if entry.kind === 'invite'}
+                      <Badge variant="tinted" tone="amber">Invited</Badge>
+                    {:else}
+                      <div>Reset link</div>
+                    {/if}
                     {#if entry.expiresAt}<div class="text-xs text-muted-foreground">
                         Expires {date.format(new Date(entry.expiresAt))}
                       </div>{/if}
@@ -172,21 +184,17 @@
                     <td class="capitalize">
                       {#if member}
                         <div class="field w-fit">
-                          <select
+                          <Select
+                            variant="compact"
                             class="role"
-                            aria-label={'Role for ' + entry.email}
-                            value={entry.role}
-                            onchange={(event) => {
-                              const proposedRole = event.currentTarget.value;
-                              event.currentTarget.value = entry.role;
-                              if (proposedRole !== entry.role)
-                                selection = { action: 'manage', entry, proposedRole };
-                            }}
-                          >
-                            <option value="admin">Admin</option>
-                            <option value="member">Member</option>
-                            <option value="viewer">Viewer</option>
-                          </select>
+                            label={'Role for ' + entry.email}
+                            options={roles}
+                            bind:value={
+                              () => entry.role,
+                              (proposedRole) =>
+                                (selection = { action: 'manage', entry, proposedRole })
+                            }
+                          />
                         </div>
                       {:else}{entry.role || '—'}{/if}
                     </td>
@@ -263,11 +271,6 @@
   summary::-webkit-details-marker {
     display: none;
   }
-  .field select.role {
-    width: auto;
-    height: 30px;
-    field-sizing: content;
-  }
   th:first-child {
     width: 41%;
   }
@@ -295,7 +298,7 @@
     .identity > div {
       min-width: 0;
     }
-    .field select.role {
+    .field :global(.role) {
       max-width: 90px;
       padding-left: 8px;
       font-size: 12px;

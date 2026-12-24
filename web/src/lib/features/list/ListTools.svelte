@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Code, Copy, Keyboard } from '@lucide/svelte';
   import type { IssueOptions } from '$lib/api/client';
-  import { Button } from '$lib/components/ui/button';
+  import { Button, restoreFocus } from '$lib/design-system';
   import ExportCsv from '../transfer/ExportCsv.svelte';
   import Popup from './Popup.svelte';
   import { choices, filterKeys, jql } from './filters';
@@ -25,8 +25,9 @@
   let anchor = $state<HTMLButtonElement>();
   let copyStatus = $state('');
   function close() {
-    anchor?.focus({ preventScroll: true });
+    const previous = anchor;
     anchor = undefined;
+    restoreFocus(previous);
   }
   async function copy() {
     try {

@@ -1,15 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { createMutation, createQuery } from '@tanstack/svelte-query';
-  import {
-    ChevronLeft,
-    ChevronRight,
-    Download,
-    Eye,
-    Paperclip,
-    Plus,
-    Trash2
-  } from '@lucide/svelte';
+  import { ChevronLeft, ChevronRight, FileText, Paperclip, Plus, Trash2 } from '@lucide/svelte';
   import {
     ApiError,
     getDocAttachments,
@@ -64,9 +56,10 @@
   }));
   const uid = $props.id();
   let chooser = $state<HTMLInputElement>();
-  let browse = $state<HTMLButtonElement>();
+  let browse = $state<HTMLDivElement>();
   let attach = $state<HTMLButtonElement | null>(null);
   let dragging = $state(false);
+  let dragDepth = 0;
   let pending = $state(false);
   let retry = $state.raw<Attempt>();
   let error = $state('');
@@ -137,6 +130,35 @@
     if (!error) void send({ kind: 'upload', file, key: newRetryKey() });
   }
 
+  function hasFiles(event: DragEvent) {
+    return !!event.dataTransfer && Array.from(event.dataTransfer.types).includes('Files');
+  }
+  function dragEnter(event: DragEvent) {
+    if (!writable || !data || !hasFiles(event)) return;
+    event.preventDefault();
+    if (locked) return;
+    dragDepth++;
+    dragging = true;
+  }
+  function dragOver(event: DragEvent) {
+    if (!writable || !data || !hasFiles(event)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = locked ? 'none' : 'copy';
+    if (!locked) dragging = true;
+  }
+  function dragLeave() {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) dragging = false;
+  }
+  function drop(event: DragEvent) {
+    if (!writable || !data || !hasFiles(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    dragDepth = 0;
+    dragging = false;
+    if (!locked) choose(event.dataTransfer?.files ?? null);
+  }
+
   function canPreview(file: Attachment) {
     return file.image && (file.mediaType === 'image/png' || file.mediaType === 'image/jpeg');
   }
@@ -154,7 +176,14 @@
   }
 </script>
 
-<section class="grid gap-2 wrap-anywhere my-[22px]" aria-label="Attachments">
+<section
+  class="grid gap-2 wrap-anywhere my-[22px]"
+  aria-label="Attachments"
+  ondragenter={dragEnter}
+  ondragover={dragOver}
+  ondragleave={dragLeave}
+  ondrop={drop}
+>
   <div class="flex items-center gap-2">
     <h3 id={uid} tabindex="-1" class="font-semibold grow">
       Attachments
@@ -198,41 +227,31 @@
       aria-label="Choose attachment"
       bind:this={chooser}
       disabled={locked}
-      accept=".png,.jpg,.jpeg,.pdf,.txt"
       onchange={(event) => {
         choose(event.currentTarget.files);
         event.currentTarget.value = '';
       }}
     />
-    <button
-      type="button"
+    <div
+      role="button"
+      tabindex={locked ? -1 : 0}
       aria-describedby={uid + '-hint'}
       bind:this={browse}
-      class={[
-        'flex items-center justify-center gap-2 rounded-lg border border-dashed border-input p-3 hover:bg-hover aria-disabled:opacity-50',
-        'drop-zone',
-        { dragging }
-      ]}
+      class={['ds-dropzone aria-disabled:opacity-50', { dragging }]}
       aria-disabled={locked}
       onclick={() => !locked && chooser?.click()}
-      ondragover={(e) => {
-        e.preventDefault();
-        dragging = !locked;
-      }}
-      ondragleave={() => (dragging = false)}
-      ondrop={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        dragging = false;
-        choose(e.dataTransfer?.files ?? null);
+      onkeydown={(event) => {
+        if (locked || event.isComposing) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          chooser?.click();
+        }
       }}
     >
       <Paperclip />
       Drop files here, or browse
-    </button>
-    <p id={uid + '-hint'} class="sr-only">
-      Drop here or browse for a PNG, JPEG, PDF or text file (.txt) up to 25 MiB.
-    </p>
+    </div>
+    <p id={uid + '-hint'} class="sr-only">Drop here or browse for any file up to 25 MiB.</p>
   {/if}
   {#if !removal}
     {#if status}<p role="status" class="text-muted-foreground">{status}</p>{/if}
@@ -251,39 +270,46 @@
   {/if}
   {#if data}
     {#if data.items.length}
-      <ul class="divide-y rounded-lg border bg-card">
+      <ul class="ats">
         {#each data.items as file (file.id)}
-          <li class="p-2">
+          <li class="at">
+            {#if canPreview(file)}
+              <button
+                type="button"
+                class="ath"
+                title="Preview"
+                aria-label={'Preview ' + file.name}
+                aria-expanded={preview === file.id}
+                onclick={() => show(preview === file.id ? '' : file.id)}
+              >
+                <img src={fileUrl(file.id, true)} alt="" />
+              </button>
+            {:else}
+              <div class="ath">
+                <FileText />
+                <span>
+                  {file.name.includes('.') ? file.name.split('.').pop()!.toUpperCase() : 'FILE'}
+                </span>
+              </div>
+            {/if}
             <div class="flex items-center gap-1">
-              <div class="grow">
+              <div class="grow min-w-0">
                 <a
                   href={fileUrl(file.id)}
                   download={file.name}
                   aria-label={'Download ' + file.name}
-                  class="flex items-center gap-2 min-h-6 font-medium hover:underline"
+                  class="block truncate font-medium hover:underline"
                 >
-                  <Download class="text-muted-foreground" /><bdi>{file.name}</bdi>
+                  <bdi>{file.name}</bdi>
                 </a>
-                <p class="text-xs text-muted-foreground">
+                <p class="text-[11.5px] text-muted-foreground">
                   {Math.ceil(file.size / 1024)} KiB · {file.author.name} ·
                   <time datetime={file.createdAt}>{dated(file.createdAt)}</time>
                 </p>
               </div>
-              {#if canPreview(file)}
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  title="Preview"
-                  aria-label={'Preview ' + file.name}
-                  aria-expanded={preview === file.id}
-                  onclick={() => show(preview === file.id ? '' : file.id)}
-                >
-                  <Eye />
-                </Button>
-              {/if}
               {#if writable && (admin || session.me.user.id === file.author.id)}
                 <Button
-                  size="icon"
+                  size="icon-sm"
                   variant="ghost"
                   title="Remove"
                   aria-label={'Remove ' + file.name}
@@ -393,16 +419,40 @@
 </Dialog.Root>
 
 <style>
-  .drop-zone {
-    height: 52px;
+  .ats {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+    gap: 12px;
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+  .ath {
+    display: grid;
+    place-items: center;
+    align-content: center;
+    gap: 5px;
+    width: 100%;
+    height: 88px;
     border-radius: 9px;
+    box-shadow: 0 0 0 1px var(--border);
+    background: var(--muted);
     color: var(--muted-foreground);
+    font-size: 11px;
+    font-weight: 600;
+    overflow: hidden;
+    margin-bottom: 6px;
   }
-  .drop-zone:hover,
-  .drop-zone.dragging {
-    color: var(--accent-foreground);
+  .ath :global(svg) {
+    width: 22px;
+    height: 22px;
   }
-  .dragging {
-    background: var(--accent);
+  .ath img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .ath:hover {
+    box-shadow: 0 0 0 1px var(--muted-foreground);
   }
 </style>

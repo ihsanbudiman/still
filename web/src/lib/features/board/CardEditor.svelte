@@ -26,6 +26,8 @@
   import { unavailable, useParentReference } from './configuration';
   import { personNames } from './lanes';
   import { label, priorities } from './options';
+  import PriorityMark from './PriorityMark.svelte';
+  import { Avatar, DatePicker, Select } from '$lib/design-system';
 
   let {
     issue,
@@ -75,11 +77,17 @@
   };
   const personName = $derived(personNames(options.people));
   let active = true;
-  onDestroy(() => (active = false));
+  onDestroy(() => {
+    active = false;
+    clearTimeout(timer);
+  });
 
   // A conflict refresh can move the card to another cell, unmounting its
   // editor. Keep both halves of this single-field edit in the session draft.
   const field = origin.action === 'me' ? 'assigneeId' : origin.action;
+  const autoEdit = origin.action !== 'delete' && origin.action !== 'duplicate';
+  let attempted = $state('');
+  let timer: ReturnType<typeof setTimeout> | undefined;
   function current(item: Issue) {
     switch (field) {
       case 'assigneeId':
@@ -124,8 +132,9 @@
     draft.reset();
     void close();
   }
-  async function submit() {
+  async function submit(retryExact = false) {
     if (disabled || draft.pending) return;
+    if (autoEdit && draft.error && !retryExact && JSON.stringify(input) === attempted) return;
     if (action === 'delete') {
       const attempt = notices.begin([key], { id });
       if (attempt) remove.mutate(attempt);
@@ -133,6 +142,7 @@
       return;
     }
     const data = change && { changes: [change] };
+    attempted = JSON.stringify(input);
     const result = await save(input, (token) =>
       data ? editIssue(id, data, token) : duplicateIssue(id, token)
     );
@@ -143,6 +153,17 @@
     if (result && data) await updates.edited(result);
     if (result || draft.conflict || unavailable(draft.error)) await origin.refresh();
   }
+  $effect(() => {
+    if (!autoEdit || !draft.value) return;
+    const key = JSON.stringify(input);
+    const ready = !disabled && !draft.pending && !changed && !missingEpic && !draft.conflict;
+    const failed = !!draft.error;
+    clearTimeout(timer);
+    if (!ready) return;
+    if (failed && (key === attempted || draft.conflict)) return;
+    timer = setTimeout(() => void submit(), 150);
+    return () => clearTimeout(timer);
+  });
   onMount(() => {
     if (!resumed && (action === 'me' || action === 'flagged') && !draft.value) {
       draft.value = initial;
@@ -165,6 +186,8 @@
         : 'Save'}
   locked={draft.pending}
   destructive={action === 'delete'}
+  auto={autoEdit}
+  failed={!!draft.error}
 >
   {#if action === 'delete'}
     <p>
@@ -179,22 +202,49 @@
   {:else if action === 'priority'}
     <label class="field">
       Priority
-      <select value={proposal.value} onchange={(event) => propose(event.currentTarget.value)}>
-        {#each priorities as value}<option {value}>{label(value)}</option>{/each}
-      </select>
+      <Select
+        variant="compact"
+        label="Priority"
+        options={priorities.map((x) => ({ value: x, label: label(x), data: x }))}
+        bind:value={() => String(proposal.value), propose}
+      >
+        {#snippet triggerContent(option)}
+          {#if option?.data}<PriorityMark priority={option.data} />{/if}
+          <span class="truncate">{option?.label ?? ''}</span>
+        {/snippet}
+        {#snippet optionContent(option)}
+          {#if option.data}<PriorityMark priority={option.data} />{/if}{option.label}
+        {/snippet}
+      </Select>
     </label>
   {:else if action === 'assigneeId'}
     <label class="field">
       Assignee
-      <select
-        value={proposal.value ?? ''}
-        onchange={(event) => propose(event.currentTarget.value || null)}
+      <Select
+        variant="compact"
+        label="Assignee"
+        searchable
+        searchPlaceholder="Find a person"
+        options={[
+          { value: '', label: 'Unassigned' },
+          ...options.people.map((x) => ({ value: x.id, label: personName(x), data: x }))
+        ]}
+        unavailableLabel={origin.issue.assignee?.name}
+        bind:value={() => String(proposal.value ?? ''), (id) => propose(id || null)}
       >
-        <option value="">Unassigned</option>
-        {#each options.people as person (person.id)}<option value={person.id}>
-            {personName(person)}
-          </option>{/each}
-      </select>
+        {#snippet triggerContent(option)}
+          <Avatar
+            person={option?.data ?? (proposal.value ? (origin.issue.assignee ?? null) : null)}
+          />
+          <span class="truncate">
+            {option?.label ?? origin.issue.assignee?.name ?? 'Unassigned'}
+          </span>
+        {/snippet}
+        {#snippet optionContent(option)}
+          <Avatar person={option.data ?? null} />
+          <span class="truncate" title={option.label}>{option.label}</span>
+        {/snippet}
+      </Select>
     </label>
   {:else if action === 'parentId'}
     <ParentPicker
@@ -219,21 +269,13 @@
   {:else if action === 'dueDate'}
     <label class="field">
       Due date
-      <input
-        type="date"
+      <DatePicker
+        variant="compact"
+        label="Due date"
         min={issue.startDate ?? undefined}
-        max="9999-12-31"
-        value={proposal.value ?? ''}
-        oninput={(event) => propose(event.currentTarget.value || null)}
+        bind:value={() => String(proposal.value ?? ''), (date) => propose(date || null)}
       />
     </label>
-    {#if proposal.value}<button
-        type="button"
-        class="underline justify-self-start"
-        onclick={() => propose(null)}
-      >
-        Clear date
-      </button>{/if}
   {/if}
   <Conflict
     pending={pending || draft.pending}
@@ -241,6 +283,7 @@
     {refresh}
     error={draft.error}
     conflict={draft.conflict}
+    retry={draft.retrying(input) ? () => void submit(true) : undefined}
     reapply={() => draft.reapply({ ...proposal, expected: latest })}
   >
     Current value:

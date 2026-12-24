@@ -72,6 +72,27 @@ describe('discussion anchors', () => {
     });
     expect(passage(doc, positions[9], positions[12])).toBeUndefined();
   });
+  it('counts a story block as one empty line, so text after it keeps its place', () => {
+    const body = {
+      type: 'doc',
+      content: [
+        { type: 'paragraph', content: [text('Goal')] },
+        { type: 'issueChildren', attrs: { id } },
+        { type: 'paragraph', content: [text('Notes')] }
+      ]
+    };
+    const doc = schema.nodeFromJSON(body);
+    doc.check();
+    const { characters, positions } = projection(doc);
+    expect(characters.join('')).toBe('Goal\n\nNotes');
+    expect(textOf(body)).toBe('Goal\n\nNotes');
+    expect(passage(doc, positions[6], positions[11])).toMatchObject({
+      start: 6,
+      end: 11,
+      quote: 'Notes'
+    });
+    expect(cleanDocument(doc.toJSON())).toEqual(body);
+  });
   it('bounds context by code point and skips malformed decorations without touching content', () => {
     const doc = schema.nodeFromJSON(plain('🪶'.repeat(66) + 'ok' + '字'.repeat(67)));
     const before = doc.toJSON();
@@ -131,17 +152,22 @@ describe('discussion anchors', () => {
     const live = getSchema(extensions(true, () => source));
     const mention = live.node('mention', { id });
     const chip = live.node('issueChip', { id });
-    const render = (node: typeof chip) => node.type.spec.toDOM!(node);
+    const render = (node: typeof chip) => JSON.stringify(node.type.spec.toDOM!(node));
     const grant = (name: string, title: string) =>
       ({
-        options: { project: { key: 'PROJ' }, people: [{ id, name }] },
-        issues: [{ id, key: 'PROJ-1', title }]
+        options: {
+          project: { key: 'PROJ' },
+          people: [{ id, name }],
+          columns: [{ id: 'done', name: 'Shipped', category: 'done', color: 'green', position: 2 }]
+        },
+        issues: [{ id, key: 'PROJ-1', title, columnId: 'done' }]
       }) as unknown as EditorSource;
     expect(render(mention)).toContain('@Unavailable member');
     expect(render(chip)).toContain('Unavailable issue');
     source = grant('Alex', 'Initial');
     expect(render(mention)).toContain('@Alex');
     expect(render(chip)).toContain('PROJ-1 · Initial');
+    expect(render(chip)).toContain('Shipped');
     source = grant('Alexandra', 'Renamed');
     expect(render(mention)).toContain('@Alexandra');
     expect(render(chip)).toContain('PROJ-1 · Renamed');

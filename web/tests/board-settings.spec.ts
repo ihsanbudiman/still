@@ -3,7 +3,9 @@ import { newProject, write } from './issue-fixtures';
 import {
   button,
   card,
+  choose,
   combo,
+  expectValue,
   boardURL,
   boardData,
   options,
@@ -50,8 +52,8 @@ test('Settings shows the shared workflow and uses the board confirmations for co
   await expect(button(row, 'Move Testing up')).toBeFocused();
   await row.getByRole('button', { name: /Category for Testing/ }).click();
   await expect(modal).toContainText('0 live · 0 deleted');
-  await combo(modal, 'Category').selectOption('todo');
-  await submitDialog(page, 'Change category');
+  await choose(combo(modal, 'Category'), 'todo');
+  await submitDialog(page, 'Done');
   await expect(row).toContainText('Not started');
   await page.reload();
   await expect(row).toContainText('Not started');
@@ -102,8 +104,8 @@ test('named board lifecycle preserves issues and My work always returns to the d
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Board name').fill('Bug triage');
   await dialog.getByRole('radio', { name: 'In sprints' }).check();
-  await combo(dialog, 'Scope').selectOption('type');
-  await combo(dialog, 'Issue type').selectOption('bug');
+  await choose(combo(dialog, 'Scope'), 'type');
+  await choose(combo(dialog, 'Issue type'), 'bug');
   await submitDialog(page, 'Add board');
   await expect(switcher(page, 'Bug triage')).toBeVisible();
   const named = (await options(page, p)).boards.find((b) => b.name === 'Bug triage')!;
@@ -118,7 +120,7 @@ test('named board lifecycle preserves issues and My work always returns to the d
   await expect(card(page, done.key)).toBeVisible();
   await expect(card(page, task.key)).toHaveCount(0);
   await button(page, 'Add issue to To do').click();
-  await expect(button(dialog, 'Type: Bug')).toBeVisible();
+  await expectValue(combo(dialog, 'Type'), 'bug');
   await button(dialog, 'Cancel').click();
   await rows(page, 'Assignee');
   await page.getByLabel('Filter by text or name', { exact: true }).fill('no hits');
@@ -136,8 +138,8 @@ test('named board lifecycle preserves issues and My work always returns to the d
   await chooseBoardAction(page, 'Another queue', 'Board settings');
   await dialog.getByLabel('Board name').fill('Updated board');
   await dialog.getByRole('radio', { name: 'Continuous (Kanban)' }).check();
-  await combo(dialog, 'Scope').selectOption('all');
-  await submitDialog(page, 'Save');
+  await choose(combo(dialog, 'Scope'), 'all');
+  await submitDialog(page, 'Done');
   await expect(switcher(page, 'Updated board')).toBeVisible();
   await expect(card(page, task.key)).toBeVisible();
   const link = page.url();
@@ -176,8 +178,8 @@ test('broken epic scopes fail closed and can be repaired without exposing a fore
   await expect(page.getByText('Board scope unavailable', { exact: true })).toBeVisible();
   await expect(page.locator('[data-issue-key]')).toHaveCount(0);
   await button(page, 'Repair scope').click();
-  await combo(dialog, 'Scope').selectOption('all');
-  await submitDialog(page, 'Save');
+  await choose(combo(dialog, 'Scope'), 'all');
+  await submitDialog(page, 'Done');
   await expect(card(page, outside.key)).toBeVisible();
   await page.goto(boardURL(p, other.project.defaultBoardId));
   await expect(page.getByRole('alert')).toContainText('unavailable');
@@ -198,7 +200,7 @@ test('WIP counts use the saved scope even with no matches and never block a move
   await page.goto(boardURL(p, bugs.id));
   const dialog = await columnAction(page, 'To do', 'Set WIP limit');
   await dialog.getByRole('spinbutton', { name: 'WIP limit' }).fill('1');
-  await submitDialog(page, 'Save');
+  await submitDialog(page, 'Done');
   const over = page.locator('[data-column-header="' + todo.id + '"] [data-wip-over]');
   await expect(over).toHaveAttribute('data-wip-over', '1');
   await rows(page, 'Epic');
@@ -213,7 +215,7 @@ test('WIP counts use the saved scope even with no matches and never block a move
   await expect(page).toHaveURL((url) => url.searchParams.get('group') === 'epic');
   await card(page, extra.key).click();
   await page.getByRole('button', { name: 'More fields', exact: true }).click();
-  await combo(dialog, 'Move to').selectOption(todo.id);
+  await choose(combo(dialog, 'Move to'), todo.id);
   await button(dialog, 'Move issue').click();
   await expect.poll(async () => (await p.get(extra.number)).columnId).toBe(todo.id);
   await button(dialog, 'Close').click();
@@ -235,14 +237,14 @@ test('column management reconfirms changed impact and reassigns a deleted issue 
   await page.goto(boardURL(p));
   const dialog = await columnAction(page, 'To do', 'Add column to the right');
   await dialog.getByLabel('Column name').fill('Verification');
-  await combo(dialog, 'Category').selectOption('active');
+  await choose(combo(dialog, 'Category'), 'active');
   await dialog.getByLabel('WIP limit').fill('2');
   await submitDialog(page, 'Add column');
   const added = (await p.board()).columns[1];
   expect(added).toMatchObject({ name: 'Verification', wipLimit: 2, category: 'active' });
   await columnAction(page, 'Verification', 'Rename');
   await dialog.getByLabel('Column name').fill('Checking');
-  await submitDialog(page, 'Save');
+  await submitDialog(page, 'Done');
   await columnAction(page, 'Checking', 'Move right');
   await expect(page.locator('[data-column-header]').nth(2)).toHaveAttribute(
     'data-column-header',
@@ -254,21 +256,21 @@ test('column management reconfirms changed impact and reassigns a deleted issue 
   const batch = await write<BatchResult>(page.request, 'DELETE', '/issues/' + deleted.id, {});
   await page.reload();
   await columnAction(page, 'Checking', 'Change category');
-  await combo(dialog, 'Category').selectOption('done');
+  await choose(combo(dialog, 'Category'), 'done');
   await expect(dialog).toContainText('0 live · 1 deleted');
-  await submitDialog(page, 'Change category');
+  await submitDialog(page, 'Done');
   await columnAction(page, 'Checking', 'Delete column');
   await expect(dialog).toContainText('0 live · 1 deleted');
   await expect(button(dialog, 'Delete column')).toBeDisabled();
   const done = p.options.columns[3];
-  await combo(dialog, 'Move to').selectOption(done.id);
+  await choose(combo(dialog, 'Move to'), done.id);
   const addedWhileOpen = await p.create('Arrived after preview', { columnId: added.id });
   const stale = page.waitForResponse((r) => r.url().includes('/columns/' + added.id + '/delete'));
   await button(dialog, 'Delete column').click();
   expect((await stale).status()).toBe(409);
   await expect(dialog).toContainText('1 live · 1 deleted');
-  await expect(combo(dialog, 'Move to')).toHaveValue('');
-  await combo(dialog, 'Move to').selectOption(done.id);
+  await expectValue(combo(dialog, 'Move to'), '');
+  await choose(combo(dialog, 'Move to'), done.id);
   await submitDialog(page, 'Delete column');
   await expect(button(page, 'Options for the Checking column')).toHaveCount(0);
   await write(page.request, 'POST', '/delete-batches/' + batch.batchId + '/restore', {});

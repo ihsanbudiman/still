@@ -5,13 +5,19 @@ import { Plugin, type Selection } from '@tiptap/pm/state';
 export function referenceCount(content: Fragment, includeLinks = false) {
   let count = 0;
   content.descendants((node) => {
-    if (['privateImage', 'mention', 'issueChip'].includes(node.type.name)) count++;
+    if (
+      ['privateImage', 'privateFile', 'mention', 'issueChip', 'issueChildren'].includes(
+        node.type.name
+      )
+    )
+      count++;
     if (includeLinks && node.isText && node.marks.some((mark) => mark.type.name === 'link'))
       count += node.nodeSize;
   });
   return count;
 }
 
+// Tables and story lists belong to the page itself, not to another block.
 export function canInsertTable({ $from, $to }: Selection) {
   return $from.depth <= 1 && $to.depth <= 1;
 }
@@ -25,6 +31,8 @@ export function contentProblem(content: Fragment) {
     for (let i = 0; i < fragment.childCount; i++) {
       const node = fragment.child(i);
       if (depth > 24) return 'Use at most 24 levels of nested content.';
+      if (node.type.name === 'issueChildren' && depth !== 1)
+        return 'Insert stories at the top level, outside other blocks.';
       switch (node.type.name) {
         case 'table': {
           if (depth !== 1) return 'Insert tables at the top level, outside other blocks.';
@@ -45,10 +53,13 @@ export function contentProblem(content: Fragment) {
             return 'Remove unsupported table widths or alignment.';
           break;
         }
+        case 'issueChildren':
         case 'mention':
         case 'issueChip':
         case 'privateImage':
-          if (++references > 256) return 'Use at most 256 mentions, issues and images combined.';
+        case 'privateFile':
+          if (++references > 256)
+            return 'Use at most 256 mentions, issues, images and files combined.';
       }
       if (node.childCount) {
         const problem = visit(node.content, depth + 1);

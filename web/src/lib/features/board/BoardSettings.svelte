@@ -30,6 +30,8 @@
     useParentReference
   } from './configuration';
   import { personNames } from './lanes';
+  import { Select } from '$lib/design-system';
+  import { Button } from '$lib/components/ui/button';
 
   let {
     board,
@@ -57,13 +59,13 @@
     {
       id: 'sprint',
       name: 'In sprints',
-      detail: 'Show the active sprint, or all work between sprints.',
+      detail: 'Opens on the active sprint. You can complete it from the board.',
       icon: RefreshCw
     },
     {
       id: 'flow',
       name: 'Continuous (Kanban)',
-      detail: 'Show all matching work across sprints.',
+      detail: 'Opens on the active sprint if there is one, or all work.',
       icon: SquareKanban
     }
   ] as const;
@@ -81,6 +83,7 @@
   );
 
   const initial = origin.action === 'add' ? undefined : origin.board;
+  let baselineVersion = $state(initial?.version ?? 0);
   let name = $state(
     origin.action === 'duplicate'
       ? origin.board.name.slice(0, 93) + ' (copy)'
@@ -88,12 +91,39 @@
   );
   let kind = $state<BoardKind>(initial?.kind ?? 'flow');
   let scope = $state<BoardScope['kind']>(initial?.scope.kind ?? 'all');
-  let type = $state<BoardScope['type']>(initial?.scope.type ?? 'bug');
+  let type = $state<NonNullable<BoardScope['type']>>(initial?.scope.type ?? 'bug');
   let epic = $state.raw<IssueRef | null>(
     initial?.scopeAvailable ? (initial.scopeEpic ?? null) : null
   );
   let assignee = $state(initial?.scopeAvailable ? (initial.scope.assigneeId ?? '') : '');
   let label = $state(initial?.scopeAvailable ? (initial.scope.labelId ?? '') : '');
+  let baseline = $state.raw<{
+    name: string;
+    kind: BoardKind;
+    scope: BoardScope['kind'];
+    type: NonNullable<BoardScope['type']>;
+    epic: IssueRef | null;
+    assignee: string;
+    label: string;
+  }>({
+    name:
+      origin.action === 'duplicate'
+        ? origin.board.name.slice(0, 93) + ' (copy)'
+        : (initial?.name ?? ''),
+    kind: initial?.kind ?? 'flow',
+    scope: initial?.scope.kind ?? 'all',
+    type: initial?.scope.type ?? 'bug',
+    epic: initial?.scopeAvailable ? (initial.scopeEpic ?? null) : null,
+    assignee: initial?.scopeAvailable ? (initial.scope.assigneeId ?? '') : '',
+    label: initial?.scopeAvailable ? (initial.scope.labelId ?? '') : ''
+  });
+  let attempted = $state('');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let active = true;
+  onDestroy(() => {
+    active = false;
+    clearTimeout(timer);
+  });
   const resolveEpic = useParentReference(() => ({
     board,
     parent: scope === 'epic' && !deleting ? epic : null
@@ -112,22 +142,118 @@
         (scope === 'label' && label) ||
         (initial && !board.scopeAvailable && scope === board.scope.kind))
   );
+  const values = $derived({
+    name: name.trim(),
+    kind,
+    scope,
+    type,
+    epic: epic?.id ?? null,
+    assignee,
+    label
+  });
+  const original = $derived({
+    name: baseline.name,
+    kind: baseline.kind,
+    scope: baseline.scope,
+    type: baseline.type,
+    epic: baseline.epic?.id ?? null,
+    assignee: baseline.assignee,
+    label: baseline.label
+  });
+  const changed = $derived(JSON.stringify(values) !== JSON.stringify(original));
+  // A new scope reloads the board behind this dialog, so it saves on the way out.
+  const rescoped = $derived(
+    (['scope', 'type', 'epic', 'assignee', 'label'] as const).some(
+      (field) => values[field] !== original[field]
+    )
+  );
   const input = $derived.by(() => {
-    const expectedVersion = origin.board.version;
+    const expectedVersion = baselineVersion;
     if (deleting) return isDefault ? undefined : { expectedVersion };
     if (!selected || !name.trim()) return;
     const data = { name: name.trim(), kind, scope: selected };
     return creating ? data : { ...data, expectedVersion };
   });
   const retry = $derived(!!input && draft.retrying(input));
-  const stale = $derived(!creating && !retry && board.version !== origin.board.version);
+  const stale = $derived(!creating && !retry && board.version > baselineVersion);
   const disabled = $derived(stale || !input);
-  let active = true;
-  onDestroy(() => (active = false));
-  function cancel() {
+
+  async function cancel() {
+    if (origin.action === 'edit' && changed && input && !draft.pending && !stale) {
+      if (rescoped && !draft.error) {
+        await saveEdit(true);
+        return;
+      }
+      void saveEdit();
+    }
     draft.reset();
     close();
   }
+
+  async function saveEdit(closing = false) {
+    if (origin.action !== 'edit' || !input || !changed || stale || draft.pending) return;
+    const data = input as {
+      name: string;
+      kind: BoardKind;
+      scope: BoardScope;
+      expectedVersion: number;
+    };
+    const inputKey = JSON.stringify(data);
+    const snapshot = {
+      name: name.trim(),
+      kind,
+      scope,
+      type,
+      epic,
+      assignee,
+      label
+    };
+    attempted = inputKey;
+    const projectKey = origin.project.key;
+    const id = origin.board.id;
+    const result = await save(data, (token) => updateBoard(projectKey, id, data, token));
+    if (!result) {
+      if (draft.conflict || unavailable(draft.error)) await origin.refresh();
+      return;
+    }
+    if (!active) {
+      await updates.configured(result);
+      await origin.refresh();
+      return;
+    }
+    // Close before the board reloads, so it can return focus to the switcher.
+    if (closing) await close();
+    attempted = '';
+    baseline = snapshot;
+    baselineVersion = (result as BoardSummary).version;
+    if (
+      name.trim() === snapshot.name &&
+      kind === snapshot.kind &&
+      scope === snapshot.scope &&
+      type === snapshot.type &&
+      epic?.id === snapshot.epic?.id &&
+      assignee === snapshot.assignee &&
+      label === snapshot.label
+    ) {
+      name = snapshot.name;
+      epic = snapshot.epic;
+    }
+    await updates.configured(result);
+    await origin.refresh();
+  }
+
+  $effect(() => {
+    if (origin.action !== 'edit') return;
+    const data = input;
+    const inputKey = data ? JSON.stringify(data) : '';
+    const ready = !!data && changed && !rescoped && !stale && !draft.pending && !draft.conflict;
+    const failed = !!draft.error;
+    clearTimeout(timer);
+    if (!ready) return;
+    if (failed && inputKey === attempted) return;
+    timer = setTimeout(() => void saveEdit(), 350);
+    return () => clearTimeout(timer);
+  });
 
   async function submit() {
     const data = input;
@@ -156,10 +282,12 @@
     ? 'A board shows the same issues in its own way. Nothing is copied.'
     : undefined}
   close={cancel}
-  {submit}
+  submit={origin.action === 'edit' ? () => void saveEdit() : submit}
   {disabled}
   locked={draft.pending}
   destructive={deleting}
+  auto={origin.action === 'edit'}
+  failed={!!draft.error}
   label={retry ? 'Retry' : deleting ? 'Delete board' : creating ? 'Add board' : 'Save'}
 >
   {#if deleting}
@@ -176,18 +304,21 @@
         maxlength="100"
         autocomplete="off"
         bind:value={name}
+        onblur={() => {
+          if (!rescoped) void saveEdit();
+        }}
         placeholder="Such as Design or Bug triage"
       />
     </label>
     <fieldset class="grid gap-[9px]">
       <legend class="font-medium pb-1.5">How the team works</legend>
       {#each modes as mode}
-        <label class="mode">
-          <span class="grid shrink-0 size-9 place-items-center rounded-[9px] bg-card shadow-raised">
-            <mode.icon class="size-[18px]" />
+        <label class="mode ds-radio-card">
+          <span class="ds-icon-tile">
+            <mode.icon />
           </span>
-          <span class="grow">
-            <span class="block font-medium">{mode.name}</span>
+          <span>
+            <b>{mode.name}</b>
             <span class="text-muted-foreground" id={'about-' + mode.id}>{mode.detail}</span>
           </span>
           <input
@@ -195,6 +326,7 @@
             name="board-kind"
             value={mode.id}
             bind:group={kind}
+            class="ds-radio-indicator"
             aria-label={mode.name}
             aria-describedby={'about-' + mode.id}
           />
@@ -212,18 +344,24 @@
       <div class="scope">
         <label class="field">
           Scope
-          <select bind:value={scope}>
-            {#each Object.entries(scopes) as [id, text]}<option value={id}>{text}</option>{/each}
-          </select>
+          <Select
+            label="Scope"
+            options={Object.entries(scopes).map(([value, label]) => ({ value, label }))}
+            bind:value={() => scope, (id) => (scope = id as BoardScope['kind'])}
+          />
         </label>
         {#if scope === 'type'}
           <label class="field">
             Issue type
-            <select bind:value={type}>
-              <option value="story">Story</option>
-              <option value="task">Task</option>
-              <option value="bug">Bug</option>
-            </select>
+            <Select
+              label="Issue type"
+              options={[
+                { value: 'story', label: 'Story' },
+                { value: 'task', label: 'Task' },
+                { value: 'bug', label: 'Bug' }
+              ]}
+              bind:value={() => type ?? '', (id) => (type = id as NonNullable<BoardScope['type']>)}
+            />
           </label>
         {:else if scope === 'epic'}
           <div class="grid gap-1">
@@ -238,22 +376,26 @@
         {:else if scope === 'assignee'}
           <label class="field">
             Assignee
-            <select bind:value={assignee} required>
-              <option value="">Select a person</option>
-              {#each people as person (person.id)}<option value={person.id}>
-                  {personName(person)}
-                </option>{/each}
-            </select>
+            <Select
+              label="Assignee"
+              required
+              placeholder="Select a person"
+              searchPlaceholder="Find a person"
+              options={people.map((x) => ({ value: x.id, label: personName(x) }))}
+              bind:value={assignee}
+            />
           </label>
         {:else if scope === 'label'}
           <label class="field">
             Label
-            <select bind:value={label} required>
-              <option value="">{labels.length ? 'Select a label' : 'No labels yet'}</option>
-              {#each labels as item (item.id)}<option value={item.id}>
-                  {item.name}
-                </option>{/each}
-            </select>
+            <Select
+              label="Label"
+              required
+              placeholder={labels.length ? 'Select a label' : 'No labels yet'}
+              emptyMessage="No labels yet"
+              options={labels.map((x) => ({ value: x.id, label: x.name }))}
+              bind:value={label}
+            />
           </label>
         {/if}
       </div>
@@ -262,7 +404,12 @@
   {#if stale}
     <p role="alert">The board changed. Close and reopen to review the latest settings.</p>
   {:else if draft.error}
-    <p role="alert" class="text-destructive">{failure(draft.error)}</p>
+    <div role="alert" class="flex flex-wrap items-center gap-2 text-destructive">
+      {failure(draft.error)}
+      {#if retry && origin.action === 'edit'}
+        <Button size="sm" variant="outline" onclick={() => void saveEdit()}>Retry</Button>
+      {/if}
+    </div>
   {/if}
 </BoardDialog>
 
@@ -272,35 +419,15 @@
     grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
     gap: 14px;
   }
-  .mode {
-    display: flex;
-    gap: 13px;
-    align-items: center;
-    padding: 13px 14px;
-    border-radius: 10px;
-    background: var(--muted);
+  .mode input {
+    appearance: none;
+    margin: 0;
+    background: none;
     cursor: pointer;
   }
-  .mode:hover {
-    background: var(--hover-strong);
-  }
-  .mode:has(:checked) {
-    background: var(--accent);
-  }
-  .mode input {
-    flex: none;
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    cursor: inherit;
-  }
-  @media (forced-colors: none) {
+  @media (forced-colors: active) {
     .mode input {
-      appearance: none;
-      box-shadow: inset 0 0 0 1.4px var(--input);
-    }
-    .mode input:checked {
-      box-shadow: inset 0 0 0 5px var(--accent-foreground);
+      appearance: auto;
     }
   }
 </style>

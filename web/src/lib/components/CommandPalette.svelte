@@ -58,7 +58,7 @@
     { name: 'Shortcuts', icon: Keyboard, run: () => shortcuts() }
   ]);
   const option =
-    'group forced-colors:data-selected:outline-2 forced-colors:data-selected:-outline-offset-2 forced-colors:data-selected:outline-[Highlight] flex min-h-9 cursor-pointer items-center gap-[9px] rounded-md px-2.5 data-selected:bg-hover-strong';
+    'group forced-colors:data-selected:outline-2 forced-colors:data-selected:-outline-offset-2 forced-colors:data-selected:outline-[Highlight] flex min-h-9 cursor-pointer items-center gap-[9px] rounded-[6px] px-2.5 data-selected:bg-hover-strong';
   const heading = 'px-2 pt-[7px] pb-1 text-[11.5px] font-medium text-muted-foreground';
   let input: HTMLInputElement | null = $state(null);
   let searchWidth = $state(580);
@@ -126,7 +126,7 @@
         placeholder={searchWidth < 350 ? 'Search' : 'Search issues, docs and commands'}
         maxlength={200}
         autocomplete="off"
-        class="h-12 min-w-0 grow text-[15px] text-foreground outline-none"
+        class="h-12 min-w-0 grow border-0 bg-transparent p-0 text-[15px] text-foreground shadow-none outline-none focus:outline-none focus:shadow-none"
       />
       <kbd>esc</kbd>
     </div>
@@ -222,7 +222,7 @@
     {:else if term && waitingOnDocs && !pending}
       <p role="status" class="px-4 pb-3 text-muted-foreground">Searching docs…</p>
     {/if}
-    <footer class="dialog-footer justify-start py-2 text-xs text-muted-foreground">
+    <footer class="dialog-footer justify-start px-[14px] py-2 text-xs text-muted-foreground">
       <kbd>↑</kbd><kbd>↓</kbd> move <kbd class="ml-2">↵</kbd> open
     </footer>
   </Command.Root>

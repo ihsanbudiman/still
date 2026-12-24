@@ -199,3 +199,53 @@ func TestIssueValidationAndScopedRelationships(t *testing.T) {
 	expect(t, s.send(a, "PATCH", issuePath(child), "nullable", edit(fields{"field": "points", "value": 1000000})), 400)
 	expect(t, s.request(a, path, "nulls", fields{"title": "Clear", "columnId": child.ColumnId, "parentId": nil, "releaseId": nil, "points": nil, "startDate": nil, "dueDate": nil, "assigneeId": nil}), 201)
 }
+
+func TestUnusedLabelsCanBeDeleted(t *testing.T) {
+	s := setup(t)
+	a := s.admin
+	viewer := s.person(t, a.workspace, "viewer")
+	b := s.project(t, "DL", a, api.Workspace)
+	const base = "/projects/DL"
+	create := func(key, name string) api.Label {
+		t.Helper()
+		return decode[api.Label](t, s.request(a, base+"/labels", key, fields{"name": name}), 201)
+	}
+	unused := create("unused", "Unused")
+	used := create("used", "Used")
+	scoped := create("scoped", "Scoped")
+	s.project(t, "OT", a, api.Workspace)
+
+	issue := decode[api.Issue](t, s.request(a, base+"/issues", "issue", fields{
+		"title": "Uses a label", "columnId": b.Columns[0].Id, "labelIds": []string{used.Id},
+	}), 201)
+	if issue.Labels[0].Id != used.Id {
+		t.Fatal("label was not attached")
+	}
+	expect(t, s.request(a, base+"/boards", "board", fields{
+		"kind": "flow", "name": "Scoped board", "scope": fields{"kind": "label", "labelId": scoped.Id},
+	}), 201)
+
+	expect(t, s.send(viewer, "DELETE", base+"/labels/"+unused.Id, "denied", fields{}), 403)
+	expect(t, s.send(a, "DELETE", base+"/labels/"+used.Id, "used", fields{}), 409)
+	expect(t, s.send(a, "DELETE", base+"/labels/"+scoped.Id, "scoped", fields{}), 409)
+	expect(t, s.send(a, "DELETE", "/projects/OT/labels/"+used.Id, "foreign", fields{}), 404)
+	expect(t, s.send(a, "DELETE", base+"/labels/not-an-id", "invalid", fields{}), 404)
+
+	deleted := decode[api.DeletedLabel](t, s.send(a, "DELETE", base+"/labels/"+unused.Id, "delete", fields{}), 200)
+	if deleted.Id != unused.Id {
+		t.Fatal("deleted label id mismatch")
+	}
+	// The committed receipt is replayed even after the row is gone.
+	expect(t, s.send(a, "DELETE", base+"/labels/"+unused.Id, "delete", fields{}), 200)
+	expect(t, s.send(a, "DELETE", base+"/labels/"+unused.Id, "again", fields{}), 404)
+
+	options := decode[api.IssueOptions](t, s.request(a, base+"/issue-options", "", nil), 200)
+	for _, item := range options.Labels {
+		if item.Id == unused.Id {
+			t.Fatal("deleted label is still listed")
+		}
+	}
+	if len(options.Labels) != 2 {
+		t.Fatalf("unexpected labels after deletion: %+v", options.Labels)
+	}
+}

@@ -22,6 +22,7 @@
   import type { IssueOptions } from '$lib/api/client';
   import Avatar from '$lib/components/Avatar.svelte';
   import { Button } from '$lib/components/ui/button';
+  import { Checkbox, Chip, Select, restoreFocus } from '$lib/design-system';
   import Menu from '$lib/components/Menu.svelte';
   import ProjectToolbar from '$lib/components/ProjectToolbar.svelte';
   import BoardFilterBar from '../board/BoardFilterBar.svelte';
@@ -92,6 +93,9 @@
       : 'rank'
   );
   const text = $derived(params.get('q') ?? '');
+  const pageSizes = $derived(
+    [...new Set([10, 25, 50, 100, Number(params.get('limit') ?? 50)])].sort((a, b) => a - b)
+  );
   let anchor = $state<HTMLButtonElement>();
   let panel = $state<'Filter' | 'Display'>('Filter');
   let field = $state<Filter>();
@@ -115,9 +119,7 @@
   function close() {
     const previous = anchor;
     anchor = undefined;
-    void tick().then(() =>
-      (previous?.isConnected ? previous : picker)?.focus({ preventScroll: true })
-    );
+    void tick().then(() => restoreFocus(previous?.isConnected ? previous : picker));
   }
   $effect(() => {
     // Removing the last value can remove the chip that opened this picker.
@@ -210,9 +212,9 @@
     {#each active as key (key)}
       {const values = $derived(params.getAll(key))}
       {const Icon = $derived(icons[key])}
-      <span class="chip">
+      <span class="chip ds-filter-chip">
         <button aria-haspopup="dialog" onclick={(e) => open(e.currentTarget, 'Filter', key)}>
-          <Icon /><span class="text-secondary-foreground">{filterNames[key]}</span>
+          <Icon /><span class="text-muted-foreground">{filterNames[key]}</span>
           <span class="truncate">
             {values.length > 2
               ? `${values.length} selected`
@@ -220,11 +222,11 @@
           </span>
         </button>
         <button
-          class="shrink-0 border-l"
+          class="shrink-0"
           aria-label={'Remove ' + filterNames[key] + ' filter'}
           onclick={() => {
             change(key);
-            picker?.focus();
+            restoreFocus(picker);
           }}
         >
           <X />
@@ -264,7 +266,7 @@
         type="search"
         bind:this={searchInput}
         bind:value={search}
-        class="control h-8 mb-1"
+        class="ds-popover-search"
         placeholder={key === 'assignee' || key === 'reporter'
           ? 'Search people'
           : 'Search ' + filterNames[key].toLowerCase()}
@@ -274,9 +276,8 @@
         {const checked = $derived(
           params.has(key, item.id) || (!!item.person && params.has(key, item.person.id))
         )}
-        <label class="option">
-          <input
-            type="checkbox"
+        <label class="option ds-option">
+          <Checkbox
             {checked}
             disabled={!checked && params.getAll(key).length >= 100}
             onchange={() => change(key, item.id)}
@@ -293,7 +294,7 @@
       {#each filterKeys as key}
         {const Icon = $derived(icons[key])}
         <button
-          class="option"
+          class="option ds-option"
           onclick={async () => {
             field = key;
             await tick();
@@ -309,27 +310,23 @@
       <div class="grid gap-3 p-2">
         <fieldset>
           <legend>Group by</legend>
-          {#each Object.entries(groups) as [id, name]}
-            <button
-              class="pill"
-              aria-pressed={group === id}
-              onclick={() => update(patch(params, { group: id }))}
-            >
-              {name}
-            </button>
-          {/each}
+          <div class="flex flex-wrap gap-[5px]">
+            {#each Object.entries(groups) as [id, name]}
+              <Chip active={group === id} onclick={() => update(patch(params, { group: id }))}>
+                {name}
+              </Chip>
+            {/each}
+          </div>
         </fieldset>
         <fieldset>
           <legend>Columns</legend>
-          {#each columnKeys as key}
-            <button
-              class="pill"
-              aria-pressed={!hidden.includes(key)}
-              onclick={() => toggleColumn(key)}
-            >
-              {columns[key]}
-            </button>
-          {/each}
+          <div class="flex flex-wrap gap-[5px]">
+            {#each columnKeys as key}
+              <Chip active={!hidden.includes(key)} onclick={() => toggleColumn(key)}>
+                {columns[key]}
+              </Chip>
+            {/each}
+          </div>
           <p class="narrow mt-1 text-xs text-muted-foreground">
             Some columns hide on smaller screens.
           </p>
@@ -337,36 +334,39 @@
         <div class="flex gap-2">
           <label class="field grow">
             Sort by
-            <select
-              value={sort}
-              onchange={(e) =>
-                update(patch(params, { sort: e.currentTarget.value, direction: 'asc' }))}
-            >
-              {#each Object.entries(sorts) as [id, name]}<option value={id}>{name}</option>{/each}
-            </select>
+            <Select
+              variant="compact"
+              label="Sort by"
+              options={Object.entries(sorts).map(([value, label]) => ({ value, label }))}
+              bind:value={() => sort, (sort) => update(patch(params, { sort, direction: 'asc' }))}
+            />
           </label>
           <label class="field grow">
             Direction
-            <select
-              value={params.get('direction') ?? 'asc'}
-              onchange={(e) => update(patch(params, { direction: e.currentTarget.value }))}
-            >
-              <option value="asc">Ascending</option><option value="desc">Descending</option>
-            </select>
+            <Select
+              variant="compact"
+              label="Direction"
+              options={[
+                { value: 'asc', label: 'Ascending' },
+                { value: 'desc', label: 'Descending' }
+              ]}
+              bind:value={
+                () => params.get('direction') ?? 'asc',
+                (direction) => update(patch(params, { direction }))
+              }
+            />
           </label>
         </div>
         <label class="field">
           {group === 'parent' ? 'Roots' : 'Issues'} per page
-          <select
-            value={params.get('limit') ?? '50'}
-            onchange={(e) => update(patch(params, { limit: e.currentTarget.value }))}
-          >
-            {#each [...new Set( [10, 25, 50, 100, Number(params.get('limit') ?? 50)] )].sort((a, b) => a - b) as count}<option
-                value={String(count)}
-              >
-                {count}
-              </option>{/each}
-          </select>
+          <Select
+            variant="compact"
+            label={(group === 'parent' ? 'Roots' : 'Issues') + ' per page'}
+            options={pageSizes.map((size) => ({ value: String(size), label: String(size) }))}
+            bind:value={
+              () => params.get('limit') ?? '50', (limit) => update(patch(params, { limit }))
+            }
+          />
         </label>
       </div>
     {/if}
@@ -378,58 +378,14 @@
     max-height: 25%;
     flex: none;
   }
-  .chip {
-    display: inline-flex;
-    border-radius: 6px;
-    box-shadow: inset 0 0 0 1px var(--input);
-    max-width: 100%;
-  }
-  .chip button {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 0 7px;
-    min-height: 26px;
-    border-radius: 5px;
-  }
-  .chip button:hover,
-  .option:hover,
-  .pill:hover {
-    background: var(--hover-strong);
-  }
   .option {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    width: 100%;
-    min-height: 30px;
-    padding: 4px 8px;
     cursor: pointer;
-    border-radius: 6px;
-  }
-  input[type='checkbox'] {
-    accent-color: var(--accent-foreground);
-    flex: none;
   }
   legend {
     font-size: 11.5px;
     color: var(--muted-foreground);
     font-weight: 500;
     margin-bottom: 5px;
-  }
-  .pill {
-    margin: 0 4px 4px 0;
-    padding: 4px 8px;
-    font-size: 12px;
-    box-shadow: inset 0 0 0 1px var(--input);
-    border-radius: 6px;
-    color: var(--muted-foreground);
-  }
-  .pill[aria-pressed='true'] {
-    background: var(--accent);
-    font-weight: 500;
-    color: var(--accent-foreground);
-    box-shadow: none;
   }
   @media (min-width: 1250px) {
     .narrow {

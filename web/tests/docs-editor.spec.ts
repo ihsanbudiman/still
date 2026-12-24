@@ -4,7 +4,8 @@ import {
   createPage,
   textbox,
   article,
-  sharedProject
+  sharedProject,
+  textSelection
 } from './collaboration-fixtures';
 import { newProject, read, write, body } from './issue-fixtures';
 import { button } from './board-fixtures';
@@ -52,7 +53,7 @@ test('Internal rich clipboard preserves chips and previews resolve historical li
   await editor.press('End');
   await editor.pressSequentially(' #' + issue.key);
   await button(page, issue.key + ' · ' + issue.title).click();
-  await expect(editor.getByRole('link')).toHaveText(issue.key + ' · ' + issue.title);
+  await expect(editor.getByRole('link')).toContainText(issue.key + ' · ' + issue.title);
   await editor.press('ControlOrMeta+a');
   const html = await editor.evaluate((el) => {
     // Firefox supplies its own clipboard object on constructed events.
@@ -76,15 +77,15 @@ test('Internal rich clipboard preserves chips and previews resolve historical li
     event.clipboardData!.setData('text/html', html);
     el.dispatchEvent(event);
   }, html);
-  await expect(editor.getByRole('link')).toHaveText(issue.key + ' · ' + issue.title);
+  await expect(editor.getByRole('link')).toContainText(issue.key + ' · ' + issue.title);
   await button(page, 'Save page').click();
   const chip = article(page).getByRole('link');
-  await expect(chip).toHaveText(issue.key + ' · ' + issue.title);
+  await expect(chip).toContainText(issue.key + ' · ' + issue.title);
   await write(page.request, 'PATCH', '/issues/' + issue.id, {
     changes: [{ field: 'title', expected: issue.title, value: 'Updated summary' }]
   });
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(chip).toHaveText(issue.key + ' · Updated summary');
+  await expect(chip).toContainText(issue.key + ' · Updated summary');
   await button(page, 'Edit page').click();
   await editor.fill('No chip');
   await button(page, 'Save page').click();
@@ -92,7 +93,7 @@ test('Internal rich clipboard preserves chips and previews resolve historical li
   await button(page, 'Versions').click();
   await page.getByRole('button', { name: /^Version 2\b/ }).click();
   const preview = page.getByRole('article', { name: 'Version content' });
-  await expect(preview.getByRole('link')).toHaveText(issue.key + ' · Updated summary');
+  await expect(preview.getByRole('link')).toContainText(issue.key + ' · Updated summary');
   expect((await read<DocDetail>(page.request, path)).issues).toEqual([]);
 });
 
@@ -121,6 +122,57 @@ test('Slash commands and table tools keep the draft within the accepted page sch
   await button(page, 'Save page').click();
   await expect(article(page).getByRole('row')).toHaveCount(4);
   await expect(article(page)).toContainText('Team');
+});
+
+test('The slash menu opens beside the cursor and stays inside the window', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const p = await newProject(page.request);
+  const doc = await createPage(page, p, 'Rota', 'First line');
+  await page.goto('/docs/' + doc.id);
+  await button(page, 'Edit page').click();
+  const editor = textbox(page, 'Page body');
+  await editor.click();
+  await editor.press('End');
+  await editor.press('Enter');
+  await editor.pressSequentially('/');
+  const blocks = page.getByRole('group', { name: 'Insert a block' });
+  const names = blocks.getByRole('button');
+  await expect(names.nth(0)).toHaveAccessibleName('Heading 1');
+  await expect(names.nth(1)).toHaveAccessibleName('Heading 2');
+  const line = editor.locator('p').last();
+  const near = async () => {
+    const text = (await line.boundingBox())!;
+    const menu = (await blocks.locator('..').boundingBox())!;
+    expect(menu.width).toBe(250);
+    expect(Math.abs(menu.x - text.x)).toBeLessThan(4);
+    expect(menu.y).toBeGreaterThanOrEqual(0);
+    expect(menu.y + menu.height).toBeLessThanOrEqual(720);
+    return { text, menu };
+  };
+  // Typing can scroll the page between the two measurements, so settle first.
+  await expect(async () => {
+    const { text, menu } = await near();
+    expect(menu.y - text.y - text.height).toBeLessThan(12);
+    expect(menu.y).toBeGreaterThan(text.y);
+  }).toPass();
+  await editor.press('Escape');
+  await expect(blocks).toHaveCount(0);
+  await editor.press('Backspace');
+  for (let i = 0; i < 24; i++) await editor.press('Enter');
+  await editor.pressSequentially('/');
+  await expect(blocks).toBeVisible();
+  const above = await near();
+  expect(above.menu.y + above.menu.height).toBeLessThanOrEqual(above.text.y + 6);
+  await editor.pressSequentially('quo');
+  await expect(names).toHaveCount(1);
+  await expect
+    .poll(async () => {
+      const { text, menu } = await near();
+      return Math.abs(menu.y + menu.height - text.y);
+    })
+    .toBeLessThan(12);
+  await editor.press('Enter');
+  await expect(editor.locator('blockquote')).toHaveCount(1);
 });
 
 test('Coincident discussion anchors stay individually reachable and survive deletion of a replied-to root', async ({
@@ -234,7 +286,7 @@ test('A reopened draft resolves unpublished issue chips and all code block contr
   await editor.press('End');
   await editor.pressSequentially(' #' + issue.key);
   await button(page, issue.key + ' · ' + issue.title).click();
-  await expect(chip).toHaveText(issue.key + ' · ' + issue.title);
+  await expect(chip).toContainText(issue.key + ' · ' + issue.title);
   await page
     .getByRole('navigation', { name: 'Breadcrumb' })
     .getByRole('link', { name: 'Docs' })
@@ -249,7 +301,7 @@ test('A reopened draft resolves unpublished issue chips and all code block contr
     .getByRole('link', { name: /^Draft links\b/ });
   await expect(draftLink).toHaveAttribute('href', path);
   await draftLink.click();
-  await expect(chip).toHaveText(issue.key + ' · Warehouse review');
+  await expect(chip).toContainText(issue.key + ' · Warehouse review');
   await page
     .getByRole('navigation', { name: 'Breadcrumb' })
     .getByRole('link', { name: 'Docs' })
@@ -268,7 +320,7 @@ test('A reopened draft resolves unpublished issue chips and all code block contr
   } finally {
     release();
   }
-  await expect(chip).toHaveText(issue.key + ' · Warehouse review');
+  await expect(chip).toContainText(issue.key + ' · Warehouse review');
   await expect(editor).toBeFocused();
   await page.unroute(search);
   const controls = page.getByRole('group', { name: 'Text formatting' }).first();
@@ -286,11 +338,11 @@ test('A reopened draft resolves unpublished issue chips and all code block contr
     const warning = page.getByRole('alert').filter({ hasText: 'before converting' });
     await expect(warning).toBeVisible();
     await expect(editor.locator('pre')).toHaveCount(0);
-    await expect(chip).toHaveText(issue.key + ' · Warehouse review');
+    await expect(chip).toContainText(issue.key + ' · Warehouse review');
     await button(warning, 'Dismiss').click();
   }
   await button(page, 'Save page').click();
-  await expect(article(page).getByRole('link')).toHaveText(issue.key + ' · Warehouse review');
+  await expect(article(page).getByRole('link')).toContainText(issue.key + ' · Warehouse review');
   expect((await read<DocDetail>(page.request, path)).issues[0].embedded).toBe(true);
 });
 
@@ -367,8 +419,8 @@ test('Clicking an issue chip in a highlighted passage opens that issue', async (
   const chip = mark.getByRole('link', { name: issue.key + ' · ' + issue.title });
   await expect(chip).toBeVisible();
   await chip.click();
-  await expect(page).toHaveURL('/issue/' + issue.key);
-  await expect(page.getByRole('article', { name: 'Issue' })).toContainText(issue.title);
+  await expect(page).toHaveURL(path + '?issue=' + issue.key);
+  await expect(page.getByRole('dialog', { name: issue.title })).toBeVisible();
 });
 
 test('Converting a named link to code cannot silently discard the URL', async ({ page }) => {
@@ -401,4 +453,398 @@ test('Converting a named link to code cannot silently discard the URL', async ({
   await textbox(page, 'Page title').fill('Updated design sources');
   await button(page, 'Save page').click();
   await expect(article(page).getByRole('link', { name: title })).toHaveAttribute('href', href);
+});
+
+test('A file dropped under an empty page takes the first line', async ({ page }) => {
+  const p = await newProject(page.request);
+  const doc = await createPage(page, p, 'Rota', 'First line');
+  await page.goto('/docs/' + doc.id);
+  await button(page, 'Edit page').click();
+  const editor = textbox(page, 'Page body');
+  await editor.fill('');
+  await editor.evaluate((el) => {
+    const data = new DataTransfer();
+    data.items.add(new File(['rows'], 'report.txt', { type: 'text/plain' }));
+    const line = el.querySelector('p')!.getBoundingClientRect();
+    el.dispatchEvent(
+      new DragEvent('drop', {
+        dataTransfer: data,
+        bubbles: true,
+        cancelable: true,
+        clientX: line.x + 200,
+        clientY: line.bottom + 80
+      })
+    );
+  });
+  await expect(editor.locator('.file-chip-name')).toHaveText('report.txt');
+  await expect(editor.locator('p')).toHaveCount(1);
+
+  // Save sits in the top bar, where Edit was.
+  const bar = page.locator('header.header-row');
+  await expect(button(page, 'Discard draft')).toBeInViewport();
+  await page.screenshot({ path: test.info().outputPath('editing.png') });
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(bar.getByRole('button', { name: 'Save page' })).toBeInViewport({ ratio: 1 });
+  expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath('narrow.png') });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await bar.getByRole('button', { name: 'Save page' }).click();
+  await expect(button(page, 'Edit page')).toBeVisible();
+
+  // Reading keeps every blank line that was saved, and the scroll area
+  // leaves room for the card's outline.
+  const path = '/docs/' + doc.id;
+  const saved = await read<DocDetail>(page.request, path);
+  const blank = { type: 'paragraph' };
+  await write(page.request, 'PUT', path, {
+    title: saved.page.title,
+    expectedVersion: saved.page.version,
+    body: { type: 'doc', content: [blank, ...(saved.body.content as object[]), blank, blank] }
+  });
+  await page.reload();
+  const article = page.getByRole('article', { name: 'Page content' });
+  const chip = article.locator('.file-chip');
+  await expect(chip).toBeVisible();
+  await expect(article.locator('p').filter({ visible: true })).toHaveCount(4);
+  const [outer, card] = [(await article.boundingBox())!, (await chip.boundingBox())!];
+  expect(card.x - outer.x).toBeGreaterThanOrEqual(2);
+  expect(card.y - outer.y).toBeGreaterThan(24);
+  await page.screenshot({ path: test.info().outputPath('reader.png') });
+});
+
+test('A story block lists its issues and follows later changes without a page edit', async ({
+  page
+}) => {
+  const p = await newProject(page.request);
+  const epic = await p.create('October release', { type: 'epic' });
+  const first = await p.create('Export invoices', { type: 'task', parentId: epic.id });
+  const doc = await createPage(page, p, 'Release plan', 'Goal');
+  await page.goto('/docs/' + doc.id);
+  await button(page, 'Edit page').click();
+  const editor = textbox(page, 'Page body');
+  await editor.press('End');
+  await editor.press('Enter');
+  await editor.pressSequentially('/story');
+  await button(page.getByRole('group', { name: 'Insert a block' }), 'Story or epic').click();
+  const picker = page.getByRole('group', { name: 'Insert a story or epic' });
+  await expect(button(picker, epic.key + ' · ' + epic.title)).toBeVisible();
+  // Only something that can hold other issues is offered.
+  await expect(picker.getByRole('button')).toHaveCount(1);
+  await editor.pressSequentially('october');
+  await expect(button(picker, epic.key + ' · ' + epic.title)).toBeVisible();
+  await editor.press('Enter');
+  const block = (scope: typeof editor) =>
+    scope.getByRole('group', { name: epic.key + ' · ' + epic.title });
+  await expect(block(editor)).toContainText(first.title);
+  await expect(block(editor).getByRole('link')).toHaveCount(0);
+  await expect(editor).not.toContainText('/story');
+  await editor.pressSequentially('After the list');
+  await expect(block(editor)).toBeVisible();
+  await button(page, 'Save page').click();
+
+  const story = block(article(page));
+  await expect(story.getByRole('img', { name: '0 of 1 done' })).toBeVisible();
+  await expect(article(page)).toContainText('After the list');
+  const second = await p.create('Fix rounding', { type: 'bug', parentId: epic.id });
+  const done = p.options.columns.find((column) => column.category === 'done')!;
+  await p.create('Update prices', { type: 'task', parentId: epic.id, columnId: done.id });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(story).toContainText(second.title);
+  await expect(story).toContainText(done.name);
+  await expect(story.getByRole('img', { name: '1 of 3 done' })).toBeVisible();
+  const saved = await read<DocDetail>(page.request, '/docs/' + doc.id);
+  expect(saved.page.version).toBe(2);
+  expect(saved.issues.map((link) => link.issue.id)).toEqual([epic.id]);
+  await page.screenshot({ path: test.info().outputPath('story-block.png') });
+
+  await textSelection(page, 'After the list');
+  await button(page, 'Comment on selection').click();
+  await textbox(page, 'Inline comment').fill('Check this');
+  await button(page, 'Post inline comment').click();
+  await expect(article(page).locator('[data-thread]')).toHaveText('After the list');
+
+  await story.getByRole('link', { name: second.title }).click();
+  // The issue opens beside the page, which stays where it was.
+  const panel = page.getByRole('dialog', { name: second.title });
+  await expect(panel).toBeVisible();
+  await expect(page).toHaveURL('/docs/' + doc.id + '?issue=' + second.key);
+  await page.screenshot({ path: test.info().outputPath('story-panel.png') });
+  await button(panel, 'Close').click();
+  await expect(panel).toHaveCount(0);
+  await expect(page).toHaveURL('/docs/' + doc.id);
+  await expect(story).toBeVisible();
+});
+
+test('A story block handles long, empty and deleted stories, and can be removed', async ({
+  page
+}) => {
+  const p = await newProject(page.request);
+  const long = await p.create('Long story', { type: 'story' });
+  const empty = await p.create('Empty story', { type: 'story' });
+  for (let i = 1; i <= 22; i++) await p.create('Step ' + i, { type: 'subtask', parentId: long.id });
+  const doc = await write<{ id: string }>(
+    page.request,
+    'POST',
+    p.route + '/docs',
+    {
+      title: 'Stories',
+      parentId: null,
+      body: {
+        type: 'doc',
+        content: [
+          { type: 'issueChildren', attrs: { id: long.id } },
+          { type: 'issueChildren', attrs: { id: empty.id } },
+          { type: 'paragraph' }
+        ]
+      }
+    },
+    201
+  );
+  await page.goto('/docs/' + doc.id);
+  const block = article(page).getByRole('group', { name: long.key + ' · Long story' });
+  // The header is a link too.
+  await expect(block.getByRole('link')).toHaveCount(21);
+  await button(block, 'Show all 22').click();
+  await expect(block.getByRole('link')).toHaveCount(23);
+  await expect(article(page)).toContainText('No sub-tasks or linked issues yet.');
+
+  await write(page.request, 'DELETE', '/issues/' + empty.id, {});
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(article(page)).toContainText('Unavailable story');
+
+  await button(page, 'Edit page').click();
+  const editor = textbox(page, 'Page body');
+  await editor.getByText('Long story').click();
+  await editor.press('Backspace');
+  await expect(editor.getByText('Long story')).toHaveCount(0);
+  await expect(editor).toContainText('Unavailable story');
+  await button(page, 'Save page').click();
+  await expect(article(page).getByText('Long story')).toHaveCount(0);
+});
+
+test('A page with content from a newer version is never opened as a blank page', async ({
+  page
+}) => {
+  const p = await newProject(page.request);
+  const doc = await createPage(page, p, 'Future', 'Keep me');
+  await page.route('**/api/v1/docs/' + doc.id, async (route) => {
+    const response = await route.fetch();
+    const detail = await response.json();
+    detail.body.content.push({ type: 'fromTheFuture' });
+    await route.fulfill({ response, json: detail });
+  });
+  await page.goto('/docs/' + doc.id);
+  const notice = page.getByRole('alert').filter({ hasText: 'Reload to continue' });
+  await expect(notice).toBeVisible();
+  await button(page, 'Edit page').click();
+  await expect(notice).toBeVisible();
+  await expect(textbox(page, 'Page body')).toHaveCount(0);
+});
+
+test('An issue chip shows its current status and opens beside the page', async ({ page }) => {
+  const p = await newProject(page.request);
+  const issue = await p.create('Pay suppliers');
+  const doc = await write<{ id: string }>(
+    page.request,
+    'POST',
+    p.route + '/docs',
+    {
+      title: 'Chips',
+      parentId: null,
+      body: {
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [{ type: 'issueChip', attrs: { id: issue.id } }] }]
+      }
+    },
+    201
+  );
+  await page.goto('/docs/' + doc.id);
+  const chip = article(page).getByRole('link');
+  await expect(chip).toContainText(p.options.columns[0].name);
+  const done = p.options.columns.find((column) => column.category === 'done')!;
+  await write(page.request, 'POST', '/issues/' + issue.id + '/move', {
+    columnId: done.id,
+    expectedPositionVersion: issue.positionVersion
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(chip).toContainText(done.name);
+  await page.screenshot({ path: test.info().outputPath('chip.png') });
+  await chip.click();
+  const panel = page.getByRole('dialog', { name: issue.title });
+  await expect(panel).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(page).toHaveURL('/docs/' + doc.id);
+});
+
+test('A comment stays on its text after the page is edited, even if the words repeat', async ({
+  page
+}) => {
+  const p = await newProject(page.request);
+  const lines = (...text: string[]) => ({
+    type: 'doc',
+    content: text.map((line) =>
+      line ? { type: 'paragraph', content: [{ type: 'text', text: line }] } : { type: 'paragraph' }
+    )
+  });
+  const doc = await write<{ id: string }>(
+    page.request,
+    'POST',
+    p.route + '/docs',
+    { title: 'Notes', parentId: null, body: lines('asdfadsf', '', 'adsf asdfadsf', 'end') },
+    201
+  );
+  const path = '/docs/' + doc.id;
+  const text = 'asdfadsf\n\nadsf asdfadsf\nend';
+  await write(
+    page.request,
+    'POST',
+    path + '/inline-comments',
+    {
+      sourceVersion: 1,
+      start: 15,
+      end: 23,
+      quote: 'asdfadsf',
+      prefix: text.slice(0, 15),
+      suffix: text.slice(23),
+      body: body('Check this')
+    },
+    201
+  );
+  await page.goto(path);
+  const mark = article(page).locator('p [data-thread]');
+  await expect(mark).toHaveText('asdfadsf');
+  const save = async (next: ReturnType<typeof lines>, version: number) => {
+    await write(page.request, 'PUT', path, {
+      title: 'Notes',
+      expectedVersion: version,
+      body: next
+    });
+    await page.reload();
+  };
+  await save(lines('asdfadsf', 'new line', '', 'adsf asdfadsf', 'more', 'end'), 1);
+  await expect(mark).toHaveText('asdfadsf');
+  await expect(article(page).locator('p').nth(3).locator('[data-thread]')).toHaveCount(1);
+  await save(lines('asdfadsf', '', 'adsf asdf!adsf', 'end'), 2);
+  await expect(mark).toHaveText('asdf!adsf');
+  await expect(page.getByText('Check this')).toBeVisible();
+});
+
+test('A story block also lists linked issues and follows changes to them', async ({ page }) => {
+  const p = await newProject(page.request);
+  const story = await p.create('Checkout', { type: 'story' });
+  const step = await p.create('Write copy', { type: 'subtask', parentId: story.id });
+  const done = p.options.columns.find((column) => column.category === 'done')!;
+  const bug = await p.create('Rounding error', { type: 'bug', columnId: done.id });
+  const doc = await write<{ id: string }>(
+    page.request,
+    'POST',
+    p.route + '/docs',
+    {
+      title: 'Release',
+      parentId: null,
+      body: { type: 'doc', content: [{ type: 'issueChildren', attrs: { id: story.id } }] }
+    },
+    201
+  );
+  await page.goto('/docs/' + doc.id);
+  const block = article(page).getByRole('group', { name: story.key + ' · Checkout' });
+  await expect(block).toContainText(step.title);
+  await expect(block.getByRole('img', { name: '0 of 1 done' })).toBeVisible();
+  await expect(block).not.toContainText('Linked issues');
+  // Reading a page never shows the editor's selection outline.
+  const shadow = (target: typeof block) =>
+    target.evaluate((element) => getComputedStyle(element).boxShadow);
+  expect(await shadow(block)).not.toContain('0px 0px 0px 2px');
+  const link = await write<{ id: string }>(
+    page.request,
+    'POST',
+    '/issues/' + story.id + '/links',
+    { targetId: bug.id, kind: 'blocked_by' },
+    201
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(block).toContainText('Linked issues');
+  const row = block.getByRole('link', { name: bug.title });
+  await expect(row).toContainText('Is blocked by');
+  await expect(row).toContainText(done.name);
+  await expect(block.getByRole('img', { name: '1 of 2 done' })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('linked.png') });
+  await row.click();
+  await expect(page.getByRole('dialog', { name: bug.title })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await write(page.request, 'DELETE', '/issue-links/' + link.id, {});
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(block).not.toContainText(bug.title);
+});
+
+test('A long page scrolls inside the app, never the app itself', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const p = await newProject(page.request);
+  const story = await p.create('Checkout', { type: 'story' });
+  await p.create('Write copy', { type: 'subtask', parentId: story.id });
+  const line = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  const doc = await write<{ id: string }>(
+    page.request,
+    'POST',
+    p.route + '/docs',
+    {
+      title: 'Long',
+      parentId: null,
+      body: {
+        type: 'doc',
+        content: [
+          ...Array.from({ length: 30 }, (_, i) => line('Line ' + i)),
+          { type: 'issueChildren', attrs: { id: story.id } },
+          { type: 'paragraph', content: [{ type: 'issueChip', attrs: { id: story.id } }] },
+          line('Last line')
+        ]
+      }
+    },
+    201
+  );
+  await write(
+    page.request,
+    'POST',
+    '/docs/' + doc.id + '/comments',
+    { body: body('A comment') },
+    201
+  );
+  const outside = () =>
+    page.evaluate(() => {
+      const escaped = [...document.querySelectorAll<HTMLElement>('body *')]
+        .filter((element) => {
+          const parent = element.offsetParent;
+          return (
+            getComputedStyle(element).position === 'absolute' &&
+            (!parent || parent === document.body) &&
+            element.getBoundingClientRect().bottom > innerHeight
+          );
+        })
+        .map((element) => element.outerHTML.slice(0, 120));
+      const root = document.scrollingElement!;
+      return { extra: root.scrollHeight - innerHeight, scrolled: root.scrollTop, escaped };
+    });
+  const contained = { extra: 0, scrolled: 0, escaped: [] };
+  await page.goto('/docs/' + doc.id);
+  await expect(page.getByText('A comment')).toBeVisible();
+  expect(await outside()).toEqual(contained);
+  // Saving a comment moves to the discussion. Only the page may scroll.
+  await article(page).getByText('Last line').scrollIntoViewIfNeeded();
+  await textSelection(page, 'Last line');
+  await button(page, 'Comment on selection').click();
+  await textbox(page, 'Inline comment').fill('Look here');
+  await button(page, 'Post inline comment').click();
+  await expect(page.getByText('Look here')).toBeVisible();
+  expect(await outside()).toEqual(contained);
+  await button(page, 'Edit page').click();
+  const editor = textbox(page, 'Page body');
+  await editor.getByText('Last line').click();
+  await editor.pressSequentially(' /');
+  await expect(page.getByRole('group', { name: 'Insert a block' })).toBeVisible();
+  expect(await outside()).toEqual(contained);
+  await page.keyboard.press('Escape');
+  await button(page, 'Save page').click();
+  await expect(textbox(page, 'Page body')).toHaveCount(0);
+  expect(await outside()).toEqual(contained);
 });

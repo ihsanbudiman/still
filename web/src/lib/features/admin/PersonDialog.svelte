@@ -4,6 +4,11 @@
     | { action: 'invite'; entry?: undefined }
     | { action: 'manage'; entry: DirectoryEntry; proposedRole?: string }
     | { action: 'issue' | 'dismiss' | 'revoke'; entry: DirectoryEntry };
+  export const roles = [
+    { value: 'admin', label: 'Admin' },
+    { value: 'member', label: 'Member' },
+    { value: 'viewer', label: 'Viewer' }
+  ];
 </script>
 
 <script lang="ts">
@@ -19,8 +24,7 @@
   import { inForeground, sameSession, watchForeground } from '../account/credentials';
   import { unauthorized } from '$lib/state/requests';
   import { useSession } from '$lib/state/session';
-  import * as Dialog from '$lib/components/ui/dialog';
-  import { Button } from '$lib/components/ui/button';
+  import { Button, Checkbox, Dialog, Select } from '$lib/design-system';
   import { prepareHandoff, recipient } from './handoff';
   import type { Changes } from './changes.svelte';
   import Feedback from './Feedback.svelte';
@@ -40,6 +44,9 @@
     selection.action === 'manage' ? selection.proposedRole : undefined
   );
   let role = $state(proposedRole || entry?.role || 'viewer');
+  let baseline = $state.raw(untrack(() => entry));
+  let attempted = $state('');
+  let timer: ReturnType<typeof setTimeout> | undefined;
   let preparing = $state(false);
   let privateLink = $state('');
   let copyMessage = $state('');
@@ -51,9 +58,10 @@
   let verification: AbortController | undefined;
   let disposed = false;
 
-  const changed = $derived(active !== entry?.active || role !== entry?.role);
+  const changed = $derived(!!baseline && (active !== baseline.active || role !== baseline.role));
   const locked = $derived(preparing || changes.locked);
   const busy = $derived((preparing || changes.pending) && !privateLink);
+  const destructive = $derived(action === 'dismiss' || action === 'revoke');
   const title = $derived(
     privateLink
       ? reset
@@ -77,6 +85,7 @@
   function clearDialog() {
     if (disposed) return;
     disposed = true;
+    clearTimeout(timer);
     verification?.abort();
     pendingLink = '';
     privateLink = '';
@@ -170,16 +179,52 @@
       preparing = false;
     }
   }
+  async function flushManage() {
+    if (!managing || !entry || !baseline || !changed || locked || privateLink || changes.locked)
+      return;
+    const input = { expectedVersion: baseline.version, active, role };
+    attempted = JSON.stringify(input);
+    await changes.save((key) => updateMember(entry.id, input, key), 'Account updated.', {
+      identity: self,
+      success(result) {
+        attempted = '';
+        const saved = result as typeof entry;
+        baseline = saved;
+        if (role === input.role && active === input.active) {
+          role = saved.role;
+          active = saved.active;
+        }
+      }
+    });
+  }
+
+  $effect(() => {
+    const key =
+      managing && entry && baseline
+        ? JSON.stringify({ expectedVersion: baseline.version, active, role })
+        : '';
+    const ready =
+      managing &&
+      !!entry &&
+      !!baseline &&
+      changed &&
+      !locked &&
+      !privateLink &&
+      !changes.pending &&
+      !changes.retry;
+    const failed = !!changes.error || !!changes.conflict;
+    clearTimeout(timer);
+    if (!ready) return;
+    if (failed && (key === attempted || changes.retry || changes.conflict)) return;
+    timer = setTimeout(() => void flushManage(), 250);
+    return () => clearTimeout(timer);
+  });
+
   function submit(event: SubmitEvent) {
     event.preventDefault();
     if (locked || privateLink) return;
     if (managing && entry) {
-      if (!changed) return;
-      const input = { expectedVersion: entry.version, active, role };
-      void changes.save((key) => updateMember(entry.id, input, key), 'Account updated.', {
-        success: close,
-        identity: self
-      });
+      void flushManage();
     } else if (action === 'dismiss') {
       void changes.save((key) => dismissAccessRequest(entry.id, key), 'Request dismissed.', {
         success: close
@@ -206,9 +251,9 @@
     escapeKeydownBehavior={busy ? 'ignore' : 'close'}
     interactOutsideBehavior={busy ? 'ignore' : 'close'}
   >
-    <Dialog.Title class="px-5 pt-5 pr-12">{title}</Dialog.Title>
+    <Dialog.Title class="pl-[22px] pr-12 pt-5 pb-3.5">{title}</Dialog.Title>
     {#if privateLink && !linkVerified}
-      <div class="grid gap-4 p-5">
+      <div class="grid gap-4 px-[22px] pt-1 pb-5">
         <Dialog.Description>
           {foreground
             ? 'Still verifies your session before showing the link.'
@@ -222,7 +267,7 @@
         {/if}
       </div>
     {:else if privateLink}
-      <div class="grid gap-4 overflow-auto p-5">
+      <div class="grid gap-4 overflow-auto px-[22px] pt-1 pb-5">
         <Dialog.Description>
           Share this single-use link privately with <strong>{email}</strong> after verifying their
           identity. It expires in {reset ? '1 hour' : '72 hours'} and won’t be shown again.
@@ -247,7 +292,10 @@
     {:else}
       <form class="flex min-h-0 flex-col" onsubmit={submit}>
         <div class="overflow-auto">
-          <fieldset class="grid gap-4 p-5" disabled={locked}>
+          <fieldset
+            class="grid gap-4 px-[22px] pt-1 pb-5"
+            disabled={preparing || !!changes.retry || (!managing && changes.pending)}
+          >
             {#if entry}
               <Dialog.Description>
                 {#if entry.name}<span class="block font-medium text-foreground">
@@ -270,17 +318,27 @@
             {#if managing || action === 'invite'}
               <label class="field">
                 Role
-                <select bind:value={role}>
-                  <option value="admin">Admin</option>
-                  <option value="member">Member</option>
-                  <option value="viewer">Viewer</option>
-                </select>
+                <Select
+                  label="Role"
+                  options={roles}
+                  bind:value={role}
+                  onchange={(value) => {
+                    role = value;
+                    void flushManage();
+                  }}
+                />
               </label>
             {/if}
             {#if managing && entry}
-              <label class="flex items-center gap-2 font-medium">
-                <input type="checkbox" class="size-4 accent-primary" bind:checked={active} />Active
-              </label>
+              <Checkbox
+                label="Active"
+                labelClass="font-medium"
+                bind:checked={active}
+                onchange={(value) => {
+                  active = value;
+                  void flushManage();
+                }}
+              />
               <p class="text-muted-foreground">
                 Two-step sign-in: {entry.twoStep ? 'Set up' : 'Not set up'}
               </p>
@@ -289,13 +347,13 @@
                   Saving ends {self ? 'your' : 'this person’s'} sessions and revokes outstanding links
                   issued by or for {self ? 'you' : 'them'}.
                 </p>
-                {#if entry.active !== active}
+                {#if baseline?.active !== active}
                   <p>Deactivation removes all project grants. Reactivation doesn’t restore them.</p>
                 {/if}
-                {#if entry.role === 'admin' && entry.active}
+                {#if baseline?.role === 'admin' && baseline?.active}
                   <p>Keep an active admin in the workspace and in every private project.</p>
                 {/if}
-              {:else if entry.active}
+              {:else if baseline?.active}
                 <Button
                   variant="outline"
                   class="justify-self-start"
@@ -331,21 +389,30 @@
               </p>
             {/if}
           </fieldset>
+          {#if changes.notice}<p role="status" class="px-[22px] pb-2 text-secondary-foreground">
+              {changes.notice}
+            </p>{/if}
           <Feedback {changes} modal />
         </div>
         <footer class="dialog-footer">
-          <Button variant="outline" disabled={busy} onclick={dismiss}>Cancel</Button>
-          <Button type="submit" disabled={locked || (managing && !changed)}>
-            {busy
-              ? 'Saving…'
-              : managing
-                ? 'Save changes'
+          {#if managing}
+            <Button variant="outline" disabled={busy} onclick={dismiss}>Done</Button>
+          {:else}
+            <Button variant="outline" disabled={busy} onclick={dismiss}>Cancel</Button>
+            <Button
+              type="submit"
+              variant={destructive ? 'destructive' : 'default'}
+              disabled={locked}
+            >
+              {busy
+                ? 'Saving…'
                 : action === 'dismiss'
                   ? 'Dismiss'
                   : action === 'revoke'
                     ? 'Revoke'
                     : 'Create link'}
-          </Button>
+            </Button>
+          {/if}
         </footer>
       </form>
     {/if}

@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { DocSummary, IssueComment } from '$lib/api/client';
 import { plain, textOf } from '../issues/document';
-import { headings, inlineInput, pageTree, possibleParents, threadHighlights } from './pages';
+import {
+  headings,
+  inlineInput,
+  issueSeed,
+  pageTree,
+  possibleParents,
+  threadHighlights
+} from './pages';
 import { templates } from './templates';
 
 const person = { id: 'person', name: 'Editor' };
@@ -85,6 +92,30 @@ describe('rich page templates and outline', () => {
   });
 });
 
+describe('issue from selected text', () => {
+  const at = (quote: string) => ({ start: 2, end: 9, quote, prefix: '', suffix: '' });
+  it('titles the issue with the first line and quotes everything with a link', () => {
+    const seed = issueSeed(
+      page('a'),
+      at('\n Fix  the \uFFFC login\nIt loops'),
+      'https://still.test'
+    );
+    expect(seed.title).toBe('Fix the login');
+    expect(textOf(seed.body)).toBe('Fix the login\nIt loops\nFrom a');
+    expect(JSON.stringify(seed.body)).toContain('"https://still.test/docs/a"');
+    expect(seed.id).toBe('a/1/2/9');
+  });
+  it('shortens a long title without splitting a character', () => {
+    const { title } = issueSeed(page('a'), at('🍎'.repeat(300)), 'https://still.test');
+    expect(title).toBe('🍎'.repeat(127) + '…');
+  });
+  it('leaves the title empty when only an image is selected', () => {
+    const seed = issueSeed(page('a'), at('\uFFFC'), 'https://still.test');
+    expect(seed.title).toBe('');
+    expect(textOf(seed.body)).toBe('From a');
+  });
+});
+
 describe('inline discussions', () => {
   const passage = { start: 1, end: 4, quote: '🍌\n\uFFFC', prefix: 'a', suffix: 'b' };
   const text = 'a🍌\n\uFFFCb';
@@ -140,7 +171,10 @@ describe('inline discussions', () => {
       resolved,
       { ...placed, id: 'retained', deleted: true, replyCount: 1 }
     ];
-    expect(threadHighlights(text, threads, 7)).toEqual([]);
+    // The server may place a comment on text edited after it was written.
+    expect(threadHighlights(text, threads, 7)).toHaveLength(2);
+    expect(threadHighlights(text, threads, 8)).toEqual([]);
+    expect(threadHighlights('ab', threads, 7)).toEqual([]);
     expect(threadHighlights(passage.quote.repeat(2), threads, 8)).toEqual([]);
     expect(threadHighlights(passage.quote.repeat(2), threads, 7)).toEqual([
       { id: 'placed', start: 0, end: 3 },

@@ -84,7 +84,16 @@
     !title || titleLong || bodyLong || draft.pending || uploading || (changed && !retry)
   );
 
-  async function submit() {
+  const label = $derived(draft.pending ? 'Saving…' : retry ? 'Retry save' : 'Save page');
+  // An existing page shows Save and Discard in its header instead.
+  export function status() {
+    return { disabled, label, busy: draft.pending || uploading };
+  }
+  export function discard() {
+    draft.reset();
+    close?.();
+  }
+  export async function submit() {
     if (!input || disabled || !session.me.permissions.includes('doc.write')) return;
     const request = input;
     const id = detail?.page.id;
@@ -101,7 +110,8 @@
     if (
       event.defaultPrevented ||
       event.isComposing ||
-      !panel?.contains(event.target as Node) ||
+      !(event.target instanceof Element) ||
+      !(panel?.contains(event.target) || event.target.closest('[data-page-save]')) ||
       event.altKey ||
       !(event.ctrlKey || event.metaKey) ||
       event.key.toLowerCase() !== 's'
@@ -186,23 +196,14 @@
         </p>
       {/if}
     </Conflict>
-    <div class="flex flex-wrap items-center justify-end gap-2">
-      <span class="grow text-xs text-muted-foreground">
-        {uploading ? 'Uploading image…' : 'Ctrl / ⌘ + S to save'}
-      </span>
-      <Button
-        variant="ghost"
-        disabled={draft.pending || uploading}
-        onclick={() => {
-          draft.reset();
-          close?.();
-        }}
-      >
-        Discard draft
-      </Button>
-      <Button {disabled} aria-keyshortcuts="Control+S Meta+S" onclick={submit}>
-        {draft.pending ? 'Saving…' : retry ? 'Retry save' : 'Save page'}
-      </Button>
-    </div>
+    {#if !detail}
+      <div class="flex flex-wrap items-center justify-end gap-2">
+        <span class="grow text-xs text-muted-foreground">Ctrl / ⌘ + S to save</span>
+        <Button variant="ghost" disabled={draft.pending || uploading} onclick={discard}>
+          Discard draft
+        </Button>
+        <Button {disabled} aria-keyshortcuts="Control+S Meta+S" onclick={submit}>{label}</Button>
+      </div>
+    {/if}
   </div>
 {/if}

@@ -4,10 +4,12 @@
 </script>
 
 {#if rows.length}
-  <div class="sample rounded-lg border">
+  <div class="sample ds-box rounded-[10px]">
     <table class="w-full table-fixed text-left">
       <caption class="sr-only">Issue preview (up to 5 issues)</caption>
-      <thead class="bg-muted text-xs text-muted-foreground">
+      <thead
+        class="bg-[color-mix(in_oklab,var(--card),var(--muted)_55%)] text-xs text-muted-foreground"
+      >
         <tr>
           <th scope="col">Key</th>
           <th scope="col">Parent</th>
@@ -18,7 +20,7 @@
       </thead>
       <tbody>
         {#each rows.slice(0, 5) as row}
-          <tr class="border-t">
+          <tr>
             <th scope="row" class="tabular-nums">{row.key || '—'}</th>
             <td><span>Parent: </span>{row.parent || '—'}</td>
             <td class="capitalize"><span>Type: </span>{row.type || '—'}</td>
@@ -39,6 +41,12 @@
   }
   th {
     font-weight: 500;
+  }
+  thead tr {
+    border-bottom: 1px solid var(--border);
+  }
+  tbody tr + tr {
+    border-top: 1px solid var(--border-subtle);
   }
   th,
   td {

@@ -28,7 +28,9 @@ func (m *permissionMatrix) workflow(board api.Board) {
 }
 
 func (m *permissionMatrix) issues(board api.Board) {
-	m.run("createLabel", "", api.CreateLabelInput{Name: "Label"}, nil)
+	var label api.Label
+	m.run("createLabel", "", api.CreateLabelInput{Name: "Label"}, &label)
+	m.run("deleteLabel", label.Id, struct{}{}, nil)
 	m.run("createRelease", "", api.CreateReleaseInput{Name: "Release"}, nil)
 	var issue, duplicate api.Issue
 	m.run("createIssue", "", api.CreateIssueInput{Title: "Needle", ColumnId: board.Columns[0].Id}, &issue)
@@ -49,6 +51,7 @@ func (m *permissionMatrix) issues(board api.Board) {
 	var link api.IssueLink
 	m.run("linkIssue", issue.Id, api.LinkIssueInput{Kind: "relates", TargetId: duplicate.Id}, &link)
 	m.run("getLinks", issue.Id, nil, nil)
+	m.run("editLink", link.Id, api.EditLinkInput{IssueId: issue.Id, Expected: "relates", Kind: "blocks"}, nil)
 	m.run("unlinkIssue", link.Id, struct{}{}, nil)
 	var batch api.BatchResult
 	m.run("deleteIssue", duplicate.Id, struct{}{}, &batch)

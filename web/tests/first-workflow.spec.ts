@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import type { Board, Issue, Me, Project } from '../src/lib/api/client';
+import { choose, combo, expectValue } from './board-fixtures';
 import { test as signedIn, loginAPI, loginUI, testCredentials } from './fixtures';
 
 const origin = process.env.STILL_TEST_URL!;
@@ -69,8 +70,8 @@ test('first administrator signs in, makes a private project, creates and moves t
   const key = newKey();
   await dialog.getByLabel('Project name').fill('Notebook');
   await dialog.getByLabel('Project key').fill(key.toLowerCase());
-  await dialog.getByLabel('Visibility').selectOption('private');
-  await expect(dialog.getByLabel('Lead')).toBeEnabled();
+  await choose(combo(dialog, 'Visibility'), 'private');
+  await expect(combo(dialog, 'Lead')).toBeEnabled();
   await audit(page);
   await dialog.getByRole('button', { name: 'Create project', exact: true }).click();
   await expect(page).toHaveURL((url) => url.pathname === '/p/' + key + '/board');
@@ -94,11 +95,7 @@ test('first administrator signs in, makes a private project, creates and moves t
     await dialog
       .getByRole('textbox', { name: 'Description', exact: true })
       .fill('A synthetic description.');
-    await dialog.getByRole('button', { name: 'Assignee: Unassigned' }).click();
-    await page
-      .getByRole('dialog', { name: 'Assignee', exact: true })
-      .getByRole('button', { name: 'Test Owner', exact: true })
-      .click();
+    await choose(combo(dialog, 'Assignee'), { label: 'Test Owner' });
     await dialog.getByRole('button', { name: 'Create issue', exact: true }).click();
     await expect(dialog).not.toBeVisible();
     await expect(card(column(page, 'To do'), key + '-' + (index + 1))).toContainText(title);
@@ -106,9 +103,7 @@ test('first administrator signs in, makes a private project, creates and moves t
   await card(page, key + '-1').focus();
   await page.keyboard.press('Enter');
   await page.getByRole('button', { name: 'More fields', exact: true }).click();
-  await dialog
-    .getByRole('combobox', { name: 'Move to', exact: true })
-    .selectOption({ label: 'In progress' });
+  await choose(combo(dialog, 'Move to'), { label: 'In progress' });
   const moved = page.waitForResponse(
     (res) => res.url().endsWith('/move') && res.request().method() === 'POST'
   );
@@ -197,9 +192,7 @@ signedIn(
     await second.click();
     const dialog = page.getByRole('dialog');
     await page.getByRole('button', { name: 'More fields', exact: true }).click();
-    await dialog
-      .getByRole('combobox', { name: 'Move to', exact: true })
-      .selectOption({ label: 'In review' });
+    await choose(combo(dialog, 'Move to'), { label: 'In review' });
     await dialog.getByRole('button', { name: 'Move issue', exact: true }).click();
     await expect(page.getByRole('alert').first()).toBeVisible();
     await page.keyboard.press('Escape');
@@ -233,7 +226,7 @@ test('viewer sees only permitted data and cannot mutate cards through UI or API'
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await card(page, 'WR-11').click();
   await expect(page.getByRole('dialog')).toBeVisible();
-  await expect(page.getByRole('combobox', { name: 'Move to', exact: true })).toHaveCount(0);
+  await expect(combo(page, 'Move to')).toHaveCount(0);
   const issue: Issue = await (await page.request.get('/api/v1/projects/WR/issues/11')).json();
   const denied = await page.request.post('/api/v1/projects/WR/issues', {
     headers: headers(),
@@ -291,9 +284,7 @@ test('incorrect credentials stay generic and external return destinations are di
 });
 
 async function moveFromPanel(page: Page, destination: string) {
-  await page
-    .getByRole('combobox', { name: 'Move to', exact: true })
-    .selectOption({ label: destination });
+  await choose(combo(page, 'Move to'), { label: destination });
   await page.getByRole('button', { name: 'Move issue', exact: true }).click();
 }
 
@@ -426,7 +417,7 @@ signedIn(
     await moveFromPanel(page, 'In progress');
     expect((await moved).status()).toBe(200);
     await refresh;
-    const select = dialog.getByRole('combobox', { name: 'Move to', exact: true });
+    const select = combo(dialog, 'Move to');
     await expect(select).toBeEnabled();
     await expect(dialog.getByRole('alert').filter({ hasText: /refresh/i })).toBeVisible();
     await expect(dialog).not.toContainText('Could not move');
@@ -434,7 +425,7 @@ signedIn(
     await expect(card(column(page, 'In progress'), issue.key)).toBeVisible();
     await card(page, issue.key).click();
     await page.getByRole('button', { name: 'More fields', exact: true }).click();
-    await expect(select).toHaveValue(columns[1].id);
+    await expectValue(select, columns[1].id);
     const next = page.waitForResponse((res) => res.url().endsWith('/move'));
     await moveFromPanel(page, 'In review');
     const response = await next;
@@ -542,9 +533,7 @@ signedIn(
     await expect(dialog).toContainText(other.title);
     await expect(dialog).not.toContainText(first.title);
     await page.getByRole('button', { name: 'More fields', exact: true }).click();
-    await expect(dialog.getByRole('combobox', { name: 'Move to', exact: true })).toHaveValue(
-      b.columns[0].id
-    );
+    await expectValue(combo(dialog, 'Move to'), b.columns[0].id);
     const next = page.waitForResponse((r) => r.url().endsWith('/move'));
     await moveFromPanel(page, 'In review');
     const response = await next;

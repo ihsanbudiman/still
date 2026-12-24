@@ -1,7 +1,16 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from './fixtures';
 import { newProject } from './issue-fixtures';
-import { boardURL, button, card, combo, item, namedBoard, switcher } from './board-fixtures';
+import {
+  boardURL,
+  button,
+  card,
+  choose,
+  combo,
+  item,
+  namedBoard,
+  switcher
+} from './board-fixtures';
 
 for (const theme of ['light', 'dark'] as const) {
   for (const width of [1440, 1024, 760, 390]) {
@@ -76,9 +85,9 @@ test.describe('touch placement', () => {
     await button(page, 'Actions for ' + first.key).tap();
     await item(page, 'Move').tap();
     const dialog = page.getByRole('dialog');
-    await combo(dialog, 'Assignee row').selectOption(p.me.user.id);
-    await combo(dialog, 'Move to').selectOption(next.columnId);
-    await combo(dialog, 'Position').selectOption(next.id);
+    await choose(combo(dialog, 'Assignee row'), p.me.user.id);
+    await choose(combo(dialog, 'Move to'), next.columnId);
+    await choose(combo(dialog, 'Position'), next.id);
     await button(dialog, 'Move issue').tap();
     await expect.poll(async () => (await p.get(first.number)).assignee?.id).toBe(p.me.user.id);
     const cells = page.locator('[data-column-id="' + next.columnId + '"] [data-issue-key]');

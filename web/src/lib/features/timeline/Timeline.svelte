@@ -547,11 +547,11 @@
   .gridview {
     --label: 300px;
     --lead: 34px;
-    --rule: color-mix(in oklab, var(--border) 65%, transparent);
+    --rule: var(--border-subtle);
     flex: 1;
     min-height: 140px;
     overflow: auto;
-    outline-offset: -3px;
+    outline-offset: -2px;
     scroll-padding: 52px 0 0 var(--label);
   }
   .sheet {
@@ -717,12 +717,6 @@
   .child .identity {
     padding-left: 2px;
   }
-  :global(:root[data-keyboard]) .item:focus {
-    --focus-mark: none;
-  }
-  :global(:root[data-keyboard]) .item:focus .identity {
-    box-shadow: var(--keyboard-edge);
-  }
   .title,
   .key,
   .bar.sprint > span:first-child,
@@ -742,9 +736,11 @@
     font-size: 12px;
     max-width: 40%;
   }
-  .item:hover .title {
-    color: var(--accent-foreground);
-    text-decoration: underline;
+  .item:focus-visible {
+    outline-offset: -2px;
+  }
+  .item:hover .bar {
+    filter: brightness(0.96);
   }
   .track {
     position: relative;
@@ -759,8 +755,9 @@
     height: 20px;
     border-radius: 6px;
     overflow: hidden;
-    background: color-mix(in oklab, var(--tone) 26%, var(--background));
+    background: color-mix(in oklab, var(--tone) 20%, var(--background));
     box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tone) 40%, transparent);
+    transition: filter 0.12s;
   }
   .bar.epic {
     top: 12px;
@@ -770,7 +767,7 @@
   .bar i {
     display: block;
     height: 100%;
-    background: color-mix(in oklab, var(--tone) 75%, transparent);
+    background: color-mix(in oklab, var(--tone) 55%, transparent);
   }
   .bar.sprint {
     display: flex;

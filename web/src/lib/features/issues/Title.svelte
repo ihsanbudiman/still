@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { tick, untrack } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import { editIssue, type Issue } from '$lib/api/client';
-  import { Button } from '$lib/components/ui/button';
+  import { unavailable } from '../board/configuration';
   import { useWrite } from './write';
   import Conflict from './Conflict.svelte';
   let {
@@ -22,44 +22,125 @@
   const { draft, save } = untrack(() =>
     useWrite<{ value: string; expected: string }, Issue>(projectId, issue.id, 'title')
   );
+  let editing = $state(false);
+  let value = $state('');
+  let expected = $state('');
+  let version = $state(0);
+  let attempted = $state('');
+  let syncing = $state(false);
+  let active = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => {
+    clearTimeout(timer);
+    if (editing && data && trimmed && !changed && !draft.pending && !syncing && writable)
+      void flush();
+    active = false;
+  });
   let input = $state<HTMLTextAreaElement>();
   let width = $state(0);
   let trigger = $state<HTMLButtonElement>();
-  const changed = $derived(!!draft.value && draft.value.expected !== issue.title);
+  const trimmed = $derived(value.trim());
+  const change = $derived(
+    editing && trimmed ? { field: 'title' as const, expected, value: trimmed } : undefined
+  );
+  const data = $derived(change ? { changes: [change] } : undefined);
+  const key = $derived(data ? JSON.stringify(data) : '');
+  const retry = $derived(!!data && draft.retrying(data));
+  const changed = $derived(
+    editing && !syncing && expected !== issue.title && !(data && draft.retrying(data))
+  );
   // Let long titles wrap at the same width in both reading and editing mode.
   $effect(() => {
-    if (!input || !width || !draft.value) return;
+    void value;
+    if (!input || !width || !editing) return;
     input.style.height = 'auto';
     input.style.height = input.scrollHeight + 'px';
   });
-  async function reset() {
+  // Leaving by clicking elsewhere keeps focus and scroll where the click put them.
+  async function close(refocus = true) {
+    editing = false;
     draft.reset();
+    attempted = '';
     await tick();
-    trigger?.focus();
+    if (refocus) trigger?.focus({ preventScroll: true });
   }
-  async function submit(e: SubmitEvent) {
-    e.preventDefault();
-    const form = e.currentTarget as HTMLFormElement;
-    if (!draft.value || !draft.value.value.trim() || changed || draft.pending) return;
-    const change = {
-      field: 'title' as const,
-      expected: draft.value.expected,
-      value: draft.value.value.trim()
-    };
-    if (change.expected === change.value) return reset();
-    const data = { changes: [change] };
-    const result = await save(data, (key) => editIssue(issue.id, data, key));
+  async function flush(retryExact = false, leaving = false) {
+    if (!editing || !data || !trimmed || changed || draft.pending || syncing || !writable) return;
+    if (trimmed === expected) {
+      await close(!leaving);
+      return;
+    }
+    if (draft.error && !retryExact && key === attempted) return;
+    const snapshotVersion = version;
+    const request = data;
+    attempted = key;
+    const result = await save(request, (token) => editIssue(issue.id, request, token));
+    if (!active) {
+      // The panel closed while saving. Other views still show the previous title.
+      if (result) await saved(result);
+      return;
+    }
     if (result) {
-      await tick();
-      if (document.activeElement === document.body || form.contains(document.activeElement))
-        trigger?.focus({ preventScroll: true });
-      await saved(result);
-    } else if (draft.conflict) await refresh();
+      attempted = '';
+      if (version === snapshotVersion) {
+        editing = false;
+        await tick();
+        if (document.activeElement === document.body) trigger?.focus({ preventScroll: true });
+        await saved(result);
+      } else {
+        expected = result.title;
+        syncing = true;
+        try {
+          await saved(result);
+        } finally {
+          syncing = false;
+        }
+      }
+    } else if (draft.conflict || unavailable(draft.error)) await refresh();
+  }
+  $effect(() => {
+    const inputKey = key;
+    const ready =
+      editing &&
+      !!data &&
+      trimmed !== expected &&
+      !changed &&
+      !draft.pending &&
+      !syncing &&
+      writable;
+    const failed = !!draft.error;
+    clearTimeout(timer);
+    if (!ready) return;
+    if (failed && (inputKey === attempted || draft.conflict)) return;
+    timer = setTimeout(() => void flush(), 500);
+    return () => clearTimeout(timer);
+  });
+  function reapply() {
+    if (draft.pending) return;
+    draft.reset();
+    attempted = '';
+    expected = issue.title;
+    version++;
+  }
+  async function start() {
+    editing = true;
+    value = issue.title;
+    expected = issue.title;
+    version++;
+    attempted = '';
+    await tick();
+    input?.focus();
   }
 </script>
 
-{#if writable && draft.value}
-  <form class="mb-3" onsubmit={submit}>
+{#if writable && editing}
+  <form
+    class="mb-3"
+    onsubmit={(event) => {
+      event.preventDefault();
+      void flush();
+    }}
+  >
     <textarea
       aria-label="Issue title"
       rows="1"
@@ -67,45 +148,42 @@
       maxlength="255"
       bind:this={input}
       bind:clientWidth={width}
-      value={draft.value.value}
+      {value}
       onkeydown={(event) => {
-        if (event.isComposing || draft.pending || !['Escape', 'Enter'].includes(event.key)) return;
+        if (event.isComposing || !['Escape', 'Enter'].includes(event.key)) return;
         event.preventDefault();
         event.stopPropagation();
-        if (event.key === 'Enter') event.currentTarget.form?.requestSubmit();
-        else void reset();
+        if (event.key === 'Enter') void flush();
+        else if (!draft.pending) void close();
       }}
-      oninput={(e) => {
-        const field = e.currentTarget;
+      oninput={(event) => {
+        const field = event.currentTarget;
         if (field.value.includes('\n')) {
           const caret = field.selectionStart;
           field.value = field.value.replaceAll('\n', ' ');
           field.setSelectionRange(caret, caret);
         }
-        draft.value = { expected: draft.value!.expected, value: field.value };
+        value = field.value;
+        version++;
       }}
-      disabled={draft.pending}
-      class="title editing inline-title"></textarea>
+      onblur={() => {
+        if (draft.pending) return;
+        if (!value.trim()) void close(false);
+        else void flush(false, true);
+      }}
+      class="title editing inline-title-framed"></textarea>
+    {#if draft.pending}<p role="status" class="sr-only">Saving…</p>{/if}
     <Conflict
       pending={draft.pending}
       {refresh}
       {changed}
       error={draft.error}
       conflict={draft.conflict}
-      reapply={() => draft.reapply({ expected: issue.title, value: draft.value!.value })}
+      retry={retry ? () => void flush(true) : undefined}
+      {reapply}
     >
       Current title: {issue.title}
     </Conflict>
-    <div class="flex gap-1 mt-2.5 justify-end">
-      <Button variant="ghost" size="sm" disabled={draft.pending} onclick={reset}>Cancel</Button>
-      <Button
-        size="sm"
-        type="submit"
-        disabled={draft.pending || changed || !draft.value.value.trim()}
-      >
-        Save title
-      </Button>
-    </div>
   </form>
 {:else}
   <svelte:element this={direct ? 'h1' : 'h2'} aria-label={issue.title} class="title mb-3.5">
@@ -115,11 +193,7 @@
         bind:this={trigger}
         class="trigger"
         aria-label="Edit title: {issue.title}"
-        onclick={async () => {
-          draft.value = { value: issue.title, expected: issue.title };
-          await tick();
-          input?.focus();
-        }}
+        onclick={() => void start()}
       >
         {issue.title}
       </button>

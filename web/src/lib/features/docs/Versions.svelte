@@ -97,16 +97,18 @@
     <History /><span class="@max-[600px]:hidden">Versions</span>
   </Dialog.Trigger>
   <Dialog.Content
-    class="max-w-[min(860px,100%_-_24px)] p-5 wrap-anywhere"
+    class="max-w-[min(860px,100%_-_24px)] wrap-anywhere"
     showCloseButton={!draft.pending}
   >
-    <Dialog.Header class="gap-1 pr-7">
+    <Dialog.Header class="gap-1 pl-[22px] pr-12 pt-5 pb-3.5">
       <Dialog.Title class="font-semibold leading-6">Version history</Dialog.Title>
       <Dialog.Description class="truncate text-[13px]">
         {doc.title} · Version {doc.version}
       </Dialog.Description>
     </Dialog.Header>
-    <div class="mt-4 grid min-h-0 gap-5 overflow-y-auto p-1 sm:grid-cols-[210px_minmax(0,1fr)]">
+    <div
+      class="grid min-h-0 gap-5 overflow-y-auto px-[22px] pt-1 pb-5 sm:grid-cols-[210px_minmax(0,1fr)]"
+    >
       <div class="space-y-1 border-b pb-3 sm:border-b-0 sm:border-r sm:pr-3 sm:pb-0">
         {#if list.isError}
           <p role="alert">
@@ -204,13 +206,23 @@
               {#if stale}<p role="alert">
                   The page changed. Review the current page and choose a version again.
                 </p>{/if}
-              <Button disabled={draft.pending || stale} onclick={restore}>
-                {draft.pending ? 'Restoring…' : 'Restore version'}
-              </Button>
             </div>
           {/if}
         {:else}<p role="status">Loading preview…</p>{/if}
       </section>
     </div>
+    <footer class="dialog-footer">
+      <Dialog.Close class={buttonVariants({ variant: 'outline' })} disabled={draft.pending}>
+        Close
+      </Dialog.Close>
+      {#if canWrite && selected && selected.sourceVersion < doc.version}
+        <Button
+          disabled={draft.pending || stale || revision.isError || !revision.data}
+          onclick={restore}
+        >
+          {draft.pending ? 'Restoring…' : 'Restore version'}
+        </Button>
+      {/if}
+    </footer>
   </Dialog.Content>
 </Dialog.Root>

@@ -1,5 +1,6 @@
 import { test, expect, loginAPI } from './fixtures';
 import { button, field, heading, link, visitor } from './account-fixtures';
+import { choose, combo, expectValue } from './board-fixtures';
 import { read, write, newProject } from './issue-fixtures';
 import { auditReport } from './reports-fixtures';
 import type { WorkspaceSettings, OperationsSnapshot, CsvPreview } from '../src/lib/api/client';
@@ -87,21 +88,26 @@ test('workspace settings apply to future sprints and reject outdated form submis
     await page.keyboard.press('Enter');
     await expect(heading(page, 'General')).toBeVisible();
     await expect(field(page, 'Workspace name')).toHaveValue(original.name);
-    await field(page, 'Workspace name').fill('This stale edit should fail');
     await set(original.version, 'Concurrent rename');
-    await button(page, 'Save changes').click();
+    await field(page, 'Workspace name').fill('This stale edit should fail');
     await expect(page.getByRole('alert')).toContainText(/Review the latest|changed elsewhere/i);
     await expect(field(page, 'Workspace name')).toHaveValue('Concurrent rename');
     await field(page, 'Workspace name').fill('Workspace Central');
     await field(page, 'Time zone').fill('America/Toronto');
-    await page.getByRole('combobox', { name: 'Week starts on' }).selectOption('sunday');
-    await button(page, 'Save changes').click();
+    await choose(combo(page, 'Week starts on'), 'sunday');
+    await expect
+      .poll(() => read<WorkspaceSettings>(page.request, '/admin/workspace'))
+      .toMatchObject({
+        name: 'Workspace Central',
+        timezone: 'America/Toronto',
+        weekStart: 'sunday'
+      });
     await expect(page.getByRole('navigation', { name: 'Settings' })).toContainText(
       'Workspace Central'
     );
     await page.reload();
     await expect(field(page, 'Time zone')).toHaveValue('America/Toronto');
-    await expect(page.getByRole('combobox', { name: 'Week starts on' })).toHaveValue('sunday');
+    await expectValue(combo(page, 'Week starts on'), 'sunday');
     await page.goto('/p/' + p.key + '/backlog');
     await button(page, 'Create sprint').first().click();
     await expect(page.getByRole('dialog').getByLabel(/time ?zone/i)).toHaveValue('America/Toronto');
@@ -130,8 +136,9 @@ test('project settings preserve the key, apply access immediately and hide the a
     const name = 'Zinc assembly ' + p.key;
     await field(page, 'Project name').fill(name);
     await field(page, 'Color').fill('#427175');
-    await button(page, 'Save changes').click();
-    await expect(page.getByRole('status')).toContainText('Project settings saved.');
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Project settings saved.' })
+    ).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Settings' })).toContainText(name);
     await link(page, 'Access').click();
     const member = page.getByRole('row').filter({ hasText: 'Maya Hartono' });
@@ -157,7 +164,7 @@ test('project settings preserve the key, apply access immediately and hide the a
     await expect(field(page, 'Color')).toHaveValue('#427175');
     await link(page, 'Admin').click();
     await link(page, 'Activity log').click();
-    await field(page, 'Filter activity').selectOption('project');
+    await choose(combo(page, 'Filter activity'), 'project');
     await expect(page.getByRole('row').filter({ hasText: p.key }).first()).toBeVisible();
     await peer.goto('/admin/operations');
     await expect(peer.getByRole('alert')).toContainText('administrators');
@@ -279,7 +286,6 @@ for (const { method, late, revoked } of [
       await link(page, 'Project settings').click();
       if (method === 'PATCH') {
         await field(page, 'Project name').fill('Zinc limited ' + p.key);
-        await button(page, 'Save changes').click();
       }
       if (late) {
         try {

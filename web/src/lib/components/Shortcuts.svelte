@@ -20,16 +20,16 @@
 </script>
 
 <Dialog.Content class="max-w-[min(420px,100%_-_32px)]">
-  <Dialog.Title class="px-[22px] pt-5 pb-4 font-semibold">Shortcuts</Dialog.Title>
+  <Dialog.Title class="px-[22px] pt-5 pb-3.5 font-semibold">Shortcuts</Dialog.Title>
   <div
     {@attach focusWhenScrollable}
     role="region"
     aria-label="Keyboard shortcuts"
     class="overflow-auto focus-visible:outline-offset-[-2px] px-[22px] pt-1 pb-5"
   >
-    <dl class="divide-y rounded-[9px] shadow-raised">
+    <dl class="ds-box">
       {#each keys as [name, ...shortcuts] (name)}
-        <div class="flex items-center px-[11px] min-h-9">
+        <div class="ds-list-row">
           <dt class="grow">{name}</dt>
           <dd class="flex gap-2">
             {#each shortcuts as key}<kbd>{key}</kbd>{/each}

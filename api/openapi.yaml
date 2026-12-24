@@ -399,6 +399,26 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Label' }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/labels/{id}:
+    delete:
+      operationId: deleteLabel
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmptyAction' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeletedLabel' }
+        default: { $ref: '#/components/responses/Error' }
   /api/v1/projects/{key}/releases:
     post:
       operationId: createRelease
@@ -1232,6 +1252,24 @@ paths:
               schema: { $ref: '#/components/schemas/IssueLink' }
         default: { $ref: '#/components/responses/Error' }
   /api/v1/issue-links/{id}:
+    patch:
+      operationId: editLink
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EditLinkInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IssueLink' }
+        default: { $ref: '#/components/responses/Error' }
     delete:
       operationId: unlinkIssue
       security: [{ session: [] }]
@@ -2140,6 +2178,12 @@ components:
         id: { type: string }
         name: { type: string }
         color: { type: string }
+    DeletedLabel:
+      type: object
+      additionalProperties: false
+      required: [id]
+      properties:
+        id: { type: string }
     Release:
       type: object
       additionalProperties: false
@@ -2756,6 +2800,15 @@ components:
       required: [targetId, kind]
       properties:
         targetId: { type: string }
+        kind: { type: string }
+    EditLinkInput:
+      type: object
+      additionalProperties: false
+      description: Both kinds read from issueId, one of the two linked issues.
+      required: [issueId, expected, kind]
+      properties:
+        issueId: { type: string }
+        expected: { type: string }
         kind: { type: string }
     DocLink:
       type: object

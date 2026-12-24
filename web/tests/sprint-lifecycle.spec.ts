@@ -1,6 +1,16 @@
 import { test, expect } from './fixtures';
 import { newProject } from './issue-fixtures';
-import { button, combo, card, options, submitDialog, type Sample } from './board-fixtures';
+import {
+  button,
+  choose,
+  combo,
+  card,
+  dateControl,
+  options,
+  pickDate,
+  submitDialog,
+  type Sample
+} from './board-fixtures';
 import { activate, createSprint, schedule } from './sprint-fixtures';
 import type { Issue, Sprint } from '../src/lib/api/client';
 import type { Page, Locator } from '@playwright/test';
@@ -15,10 +25,12 @@ const order = (region: Locator) =>
 const panel = (page: Page) => page.getByRole('dialog');
 
 async function destination(page: Page, issue: Issue, sprint?: Sprint, anchor?: Issue) {
-  await button(page, 'Move ' + issue.key).press('Enter');
+  // Rows are disabled while a save refreshes the list. A click waits for the row;
+  // a key press would go to whatever still had focus.
+  await button(page, 'Move ' + issue.key).click();
   const dialog = panel(page);
-  await combo(dialog, 'Destination').selectOption(sprint?.id ?? '');
-  if (anchor) await combo(dialog, 'Position').selectOption(anchor.id);
+  await choose(combo(dialog, 'Destination'), sprint?.id ?? '');
+  if (anchor) await choose(combo(dialog, 'Position'), anchor.id);
   return dialog;
 }
 
@@ -35,6 +47,11 @@ test('create, schedule, edit, start, finish and remove a plan through Backlog', 
   await page.goto(backlog(p));
   await button(page, 'Create sprint').click();
   const dialog = panel(page);
+  // The browser shows its own "fill out this field" tooltip over a native required field.
+  await expect(dialog.locator('input:invalid')).toHaveCount(0);
+  const goal = dialog.getByLabel('Goal', { exact: true });
+  expect(await goal.evaluate((el) => el.clientHeight >= el.scrollHeight)).toBe(true);
+  expect((await goal.boundingBox())!.height).toBeGreaterThan(50);
   await dialog.getByLabel('Name', { exact: true }).fill('Receipt');
   await dialog.getByLabel('Goal', { exact: true }).fill('Improve accuracy');
   const created = page.waitForResponse(
@@ -51,9 +68,9 @@ test('create, schedule, edit, start, finish and remove a plan through Backlog', 
   await expect(dialog.getByLabel('Goal', { exact: true })).toHaveValue('Improve accuracy');
   await dialog.getByLabel('Name', { exact: true }).fill('Receipt fixes');
   const times = schedule('Receipt fixes');
-  await dialog.getByLabel('Start date', { exact: true }).fill(times.startDate!);
-  await dialog.getByLabel('End date', { exact: true }).fill(times.endDate!);
-  await submitDialog(page, 'Save changes');
+  await pickDate(dateControl(dialog, 'Start date'), times.startDate!);
+  await pickDate(dateControl(dialog, 'End date'), times.endDate!);
+  await submitDialog(page, 'Done');
   await expect(main).toContainText(times.name);
   for (const issue of [task, done]) {
     await destination(page, issue, sprint);
@@ -70,7 +87,7 @@ test('create, schedule, edit, start, finish and remove a plan through Backlog', 
   await expect(dialog).toContainText(
     /1 (completed|done|issue completed|finished)|completed.{0,12}1/i
   );
-  await combo(dialog, 'Move unfinished issues to').selectOption(carry.id);
+  await choose(combo(dialog, 'Move unfinished issues to'), carry.id);
   await submitDialog(page, 'Complete sprint');
   await expect(main).toHaveCount(0);
   const next = section(page, carry);
@@ -112,13 +129,66 @@ test('keyboard and drag planning preserve the independent workflow and rank acro
   expect(moved.positionVersion).toBe(last.positionVersion + 1);
   await card(page, second.key).dragTo(card(page, first.key), { targetPosition: { x: 8, y: 2 } });
   await expect.poll(() => order(group)).toEqual([second.key, first.key, last.key]);
+  // The list shows the new order before the save ends. Dragging works again after it.
+  await expect(button(page, 'Move ' + first.key)).toBeEnabled();
   await card(page, first.key).dragTo(section(page));
   await expect.poll(() => order(section(page))).toEqual([first.key]);
   await expect.poll(() => order(group)).toEqual([second.key, last.key]);
+  await expect(button(page, 'Move ' + first.key)).toBeEnabled();
   await page.reload();
   await expect.poll(() => order(group)).toEqual([second.key, last.key]);
   expect((await p.get(second.number)).columnId).toBe(second.columnId);
   expect((await p.get(first.number)).sprintId).toBeNull();
+});
+
+test('a drop lands at once and nothing else on the page moves while it saves', async ({ page }) => {
+  const p = await newProject(page.request);
+  const sp = await createSprint(page.request, p, 'Steady');
+  const first = await p.create('First', { sprintId: sp.id });
+  const second = await p.create('Second');
+  await page.goto(backlog(p));
+  const group = section(page, sp);
+  await expect(card(page, second.key)).toBeVisible();
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/issues/' + second.id + '/plan', async (route) => {
+    await held;
+    await route.continue();
+  });
+  // Record every frame: where the list starts, what it holds and any alert.
+  await group.evaluate((el) => {
+    const frames = ((window as any).frames_ = [] as string[]);
+    const watch = () => {
+      const rows = [...el.querySelectorAll('[data-issue-key]')].map((row) =>
+        row.getAttribute('data-issue-key')
+      );
+      const state = [
+        Math.round(el.getBoundingClientRect().top),
+        rows.join(),
+        document.querySelectorAll('[role="alert"]').length,
+        getComputedStyle(el.querySelector('[aria-label^="Move "]')!).opacity
+      ].join(' ');
+      if (frames.at(-1) !== state) frames.push(state);
+      requestAnimationFrame(watch);
+    };
+    watch();
+  });
+  await card(page, second.key).dragTo(card(page, first.key), { targetPosition: { x: 8, y: 2 } });
+  await expect.poll(() => order(group)).toEqual([second.key, first.key]);
+  expect((await p.get(second.number)).sprintId).toBeNull();
+  release();
+  await expect(button(page, 'Move ' + second.key)).toBeEnabled();
+  await expect.poll(async () => (await p.get(second.number)).sprintId).toBe(sp.id);
+  const frames: string[] = await page.evaluate(() => (window as any).frames_);
+  // One change only: from the old list to the new one.
+  expect(frames).toHaveLength(2);
+  // A refused move puts the issue back and explains why.
+  await page.route('**/issues/' + first.id + '/plan', (route) =>
+    route.fulfill({ status: 409, json: { code: 'stale_position', message: 'This card changed.' } })
+  );
+  await card(page, first.key).dragTo(section(page));
+  await expect(panel(page)).toBeVisible();
+  await expect.poll(() => order(group)).toEqual([second.key, first.key]);
 });
 
 test('a dropped planning response reuses one idempotency key and never double moves', async ({
@@ -184,7 +254,7 @@ test('a completed sprint with a lost response can be retried without applying ca
   await page.goto(backlog(p));
   await button(section(page, first), 'Complete sprint').click();
   const dialog = panel(page);
-  await combo(dialog, 'Move unfinished issues to').selectOption(next.id);
+  await choose(combo(dialog, 'Move unfinished issues to'), next.id);
   const seen: { key: string; body: string | null }[] = [];
   await page.route('**/sprints/' + first.id + '/complete', async (route) => {
     const req = route.request();
@@ -252,7 +322,7 @@ test('touch planning adds a card to the intended sprint then moves it to Backlog
     const group = section(phone, sp);
     await button(group, 'Add issue').tap();
     const dialog = panel(phone);
-    await expect(button(dialog, 'Sprint: ' + sp.name)).toBeVisible();
+    await expect(combo(dialog, 'Sprint')).toContainText(sp.name);
     await dialog.getByLabel('Issue title').fill('Confirm totals');
     const create = phone.waitForResponse(
       (r) => r.url().endsWith('/issues') && r.request().method() === 'POST'
@@ -265,7 +335,7 @@ test('touch planning adds a card to the intended sprint then moves it to Backlog
     await button(dialog, 'Close').tap();
     await expect.poll(() => order(group)).toEqual([issue.key]);
     await button(phone, 'Move ' + issue.key).tap();
-    await combo(dialog, 'Destination').selectOption('');
+    await choose(combo(dialog, 'Destination'), '');
     await button(dialog, 'Move issue').tap();
     await expect(dialog).toHaveCount(0);
     await expect.poll(() => order(section(phone))).toEqual([issue.key]);

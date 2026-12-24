@@ -1,16 +1,14 @@
 import { test, expect, loginAPI } from './fixtures';
 import { body, newProject, read, write } from './issue-fixtures';
 import { type Page, type Locator } from '@playwright/test';
-import type { IssueOptions, Issue, IssueView, CommentPage } from '../src/lib/api/client';
+import type { IssueOptions, Issue, IssueView, CommentPage, Label } from '../src/lib/api/client';
+import { choose, combo, expectValue } from './board-fixtures';
 import AxeBuilder from '@axe-core/playwright';
 
 const button = (scope: Page | Locator, name: string) =>
   scope.getByRole('button', { name, exact: true });
 const textbox = (scope: Page | Locator, name: string) =>
   scope.getByRole('textbox', { name, exact: true });
-const combo = (scope: Page | Locator, name: string) =>
-  scope.getByRole('combobox', { name, exact: true });
-
 async function checkAccessibility(page: Page) {
   const audit = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
@@ -38,8 +36,7 @@ test('create with structured description, new taxonomy, points, dates and flag p
     ['Assignee', p.me.user.name],
     ['Priority', 'High']
   ]) {
-    await dialog.getByRole('button', { name: new RegExp('^' + field + ': ') }).click();
-    await button(page.getByRole('dialog', { name: field, exact: true }), value).click();
+    await choose(combo(dialog, field), { label: value });
   }
   await button(dialog, 'Due date').click();
   await page.locator('[data-calendar-value="2026-12-25"]').click();
@@ -88,20 +85,19 @@ test('create with structured description, new taxonomy, points, dates and flag p
     panel.locator('strong').filter({ hasText: 'Pack waterproof notebooks' })
   ).toBeVisible();
   await button(panel, 'More fields').click();
-  await expect(combo(panel, 'Type')).toHaveValue('story');
+  await expectValue(combo(panel, 'Type'), 'story');
   await expect(panel.getByLabel('Points', { exact: true })).toHaveValue('0');
   await button(panel, 'Due date: 25 Dec').click();
   await button(page.getByRole('dialog', { name: 'Due date', exact: true }), 'Clear date').click();
   await expect(button(panel, 'Due date: No date')).toBeFocused();
-  await combo(panel, 'Priority').selectOption('highest');
-  await button(panel, 'Save changes').click();
+  await choose(combo(panel, 'Priority'), 'highest');
   await expect.poll(async () => (await p.get(1)).priority).toBe('highest');
   await page.reload();
-  await expect(combo(panel, 'Priority')).toHaveValue('highest');
+  await expectValue(combo(panel, 'Priority'), 'highest');
   await expect(button(panel, 'Due date: No date')).toBeVisible();
 });
 
-test('title and description conflicts preserve drafts until an explicit reapply and save', async ({
+test('title and description conflicts preserve drafts until an explicit reapply', async ({
   page,
   playwright
 }) => {
@@ -116,7 +112,6 @@ test('title and description conflicts preserve drafts until an explicit reapply 
     const panel = page.getByRole('dialog');
     await panel.getByRole('button', { name: /^Edit title: / }).click();
     const title = textbox(panel, 'Issue title');
-    await title.fill('Title from this browser');
     const path = '/issues/' + original.id;
     await write<Issue>(other, 'PATCH', path, {
       changes: [{ field: 'title', expected: original.title, value: 'Title from another session' }]
@@ -124,13 +119,12 @@ test('title and description conflicts preserve drafts until an explicit reapply 
     const conflict = page.waitForResponse(
       (res) => res.request().method() === 'PATCH' && res.url().endsWith(path)
     );
-    await button(panel, 'Save title').click();
+    await title.fill('Title from this browser');
     expect((await conflict).status()).toBe(409);
     await expect(title).toHaveValue('Title from this browser');
     await expect(panel).toContainText('Title from another session');
-    await button(panel, 'Reapply my draft').click();
     expect((await p.get(1)).title).toBe('Title from another session');
-    await button(panel, 'Save title').click();
+    await button(panel, 'Reapply my draft').click();
     await expect(panel.getByRole('button', { name: /^Edit title: / })).toContainText(
       'Title from this browser'
     );
@@ -173,7 +167,7 @@ test('a child created from an epic, a comment and Undo survive a full reload', a
   await button(panel, 'Add child issue').click();
   const create = page.getByRole('dialog', { name: 'New issue' });
   await textbox(create, 'Issue title').fill('Design the flyer');
-  await expect(button(create, 'Type: Story')).toBeVisible();
+  await expect(combo(create, 'Type')).toContainText('Story');
   await button(create, 'Create issue').click();
   await expect(create).toHaveCount(0);
   await expect(panel).toContainText('Design the flyer');
@@ -212,4 +206,37 @@ test('a child created from an epic, a comment and Undo survive a full reload', a
   await expect(detail).toContainText('Design the flyer');
   await expect(detail).toContainText('Please use the shared artwork.');
   expect((await p.get(1)).childCount).toBe(1);
+});
+
+test('unused labels can be deleted from the issue label picker', async ({ page }) => {
+  const p = await newProject(page.request);
+  const label = (name: string) =>
+    write<Label>(page.request, 'POST', p.route + '/labels', { name }, 201);
+  const unused = await label('Unused');
+  const used = await label('Used');
+  const issue = await p.create('Label cleanup', { labelIds: [used.id] });
+  await page.goto('/issue/' + issue.key);
+  const detail = page.getByRole('article', { name: 'Issue' });
+  await detail.getByRole('button', { name: /^Edit labels/ }).click();
+  // A label assigned to the issue is still in use.
+  await detail.getByRole('button', { name: 'Delete label Used' }).click();
+  await expect(detail.getByRole('alert')).toContainText(
+    'Remove this label from the issue before deleting it.'
+  );
+  await expect(detail.getByRole('button', { name: 'Used', exact: true })).toBeVisible();
+  // An unused label is removed from the picker and project options.
+  await detail.getByRole('button', { name: 'Delete label Unused' }).click();
+  await expect(detail.getByRole('status')).toContainText('Label “Unused” deleted.');
+  await expect(detail.getByRole('button', { name: 'Unused', exact: true })).toHaveCount(0);
+  await expect
+    .poll(async () => {
+      const options = await read<IssueOptions>(
+        page.request,
+        '/projects/' + p.key + '/issue-options'
+      );
+      return options.labels.map((item) => item.id);
+    })
+    .toEqual([used.id]);
+  await write(page.request, 'DELETE', p.route + '/labels/' + used.id, {}, 409);
+  await write(page.request, 'DELETE', p.route + '/labels/' + unused.id, {}, 404);
 });

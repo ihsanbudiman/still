@@ -28,7 +28,7 @@
     bind:ref
     data-slot="dialog-content"
     class={cn(
-      'fixed z-50 left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col w-full max-w-[min(560px,100%_-_32px)] max-h-[calc(100dvh_-_32px)] overflow-hidden rounded-[14px] bg-popover text-popover-foreground shadow-popup outline-none',
+      'fixed z-50 left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col w-full max-w-[min(560px,100%_-_32px)] max-h-[calc(100dvh_-_32px)] overflow-hidden rounded-[14px] bg-popover text-popover-foreground shadow-popup outline-none animate-[ds-pop_0.17s_cubic-bezier(0.2,0.9,0.3,1)]',
       className
     )}
     {...restProps}

@@ -337,6 +337,16 @@
   .footer kbd {
     display: none;
   }
+  .compact:not(:focus-within, :has(:global([data-formatting-menu]))) :global(.editor) {
+    border-radius: 8px;
+    background: var(--card);
+    box-shadow:
+      0 0 0 1px var(--input),
+      var(--soft);
+  }
+  .compact:not(:focus-within, :has(:global([data-formatting-menu]))):hover :global(.editor) {
+    box-shadow: 0 0 0 1px var(--muted-foreground);
+  }
   .compact:not(:focus-within, :has(:global([data-formatting-menu])))
     :global([aria-label='Text formatting']),
   .compact:not(:focus-within, :has(:global([data-formatting-menu]))) .actions {
@@ -355,7 +365,7 @@
     top: 9px;
     pointer-events: none;
   }
-  .comment-actions :global(button:not([aria-pressed='true'])) {
+  .comment-actions :global(button:not([aria-pressed='true']):not(.ds-reaction)) {
     color: var(--muted-foreground);
     font-weight: 400;
   }

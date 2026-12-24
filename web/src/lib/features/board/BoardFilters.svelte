@@ -1,10 +1,8 @@
 <script lang="ts">
-  import { DropdownMenu } from 'bits-ui';
+  import { DropdownMenu as Bits } from 'bits-ui';
   import {
     Bug,
-    Check,
     ChevronDown,
-    ChevronRight,
     CircleDot,
     CircleUserRound,
     Flag,
@@ -19,7 +17,7 @@
   import type { Column, Label, Person } from '$lib/api/client';
   import Avatar from '$lib/components/Avatar.svelte';
   import Menu from '$lib/components/Menu.svelte';
-  import { buttonVariants } from '$lib/components/ui/button';
+  import { DropdownMenu, buttonVariants } from '$lib/design-system';
   import BoardFilterBar from './BoardFilterBar.svelte';
   import { hasIssueFilters, mine, type BoardGroup, type Filters } from './filters';
   import { types, priorities, label } from './options';
@@ -107,10 +105,7 @@
       (field) => labels !== undefined || (field.key !== 'label' && field.key !== 'priority')
     )
   );
-  const menuClass =
-    'z-[60] max-h-[min(400px,var(--bits-dropdown-menu-content-available-height))] min-w-[196px] max-w-[min(300px,100vw_-_16px)] wrap-anywhere overflow-y-auto rounded-[10px] bg-popover p-1 shadow-popup outline-none';
-  const itemClass =
-    'flex min-h-[30px] cursor-pointer items-center gap-[9px] rounded-md px-2 py-1 outline-none data-highlighted:bg-hover-strong data-[state=open]:bg-hover-strong';
+  const menuClass = 'max-w-[min(300px,100vw_-_16px)] wrap-anywhere';
 </script>
 
 <BoardFilterBar
@@ -162,7 +157,7 @@
     {/each}
     <Menu
       label="Filter by assignee"
-      class="more-people"
+      class={'more-people' + (filters.assignee ? ' has' : '')}
       align="end"
       items={[
         ...people.map((person) => ({
@@ -180,90 +175,61 @@
     </Menu>
   {/snippet}
 
-  <DropdownMenu.Root>
-    <DropdownMenu.Trigger class={action} aria-label="Filter" title="Filter">
-      <ListFilter /><span class="action-label">Filter</span>
-    </DropdownMenu.Trigger>
-    <DropdownMenu.Portal>
-      <DropdownMenu.Content
-        align="start"
-        loop
-        sideOffset={5}
-        collisionPadding={8}
-        class={menuClass}
-      >
-        {#each visibleFields as field (field.key)}
-          <DropdownMenu.Sub>
-            <DropdownMenu.SubTrigger class={itemClass} textValue={field.title}>
-              <field.icon class="text-muted-foreground" />{field.title}
-              <ChevronRight class="ml-auto size-3.5" />
-            </DropdownMenu.SubTrigger>
-            <DropdownMenu.Portal>
-              <DropdownMenu.SubContent class={menuClass} loop sideOffset={4} collisionPadding={8}>
-                {#each field.options as choice (choice.id)}
-                  {const selected = $derived(filters[field.key] === choice.id)}
-                  <DropdownMenu.CheckboxItem
-                    class={itemClass}
-                    checked={selected}
-                    textValue={choice.name}
-                    onSelect={() =>
-                      update({ ...filters, [field.key]: selected ? undefined : choice.id })}
-                  >
-                    {choice.name}
-                    {#if selected}<Check class="ml-auto" />{/if}
-                  </DropdownMenu.CheckboxItem>
-                {/each}
-              </DropdownMenu.SubContent>
-            </DropdownMenu.Portal>
-          </DropdownMenu.Sub>
-        {/each}
-      </DropdownMenu.Content>
-    </DropdownMenu.Portal>
-  </DropdownMenu.Root>
+  <DropdownMenu
+    label="Filter"
+    class={action}
+    contentClass={menuClass}
+    items={visibleFields.map((field) => ({
+      name: field.title,
+      icon: field.icon,
+      items: field.options.map((choice) => {
+        const selected = filters[field.key] === choice.id;
+        return {
+          name: choice.name,
+          selected,
+          run: () => update({ ...filters, [field.key]: selected ? undefined : choice.id })
+        };
+      })
+    }))}
+  >
+    <ListFilter /><span class="action-label">Filter</span>
+  </DropdownMenu>
 
   {#if setGroup}
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger class={action} aria-label="Display" title="Display">
-        <SlidersHorizontal /><span class="action-label">Display</span>
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content
-          align="end"
-          loop
-          sideOffset={5}
-          collisionPadding={8}
-          class={menuClass}
-        >
-          <DropdownMenu.Group class="p-2">
-            <DropdownMenu.GroupHeading class="text-[11.5px] font-medium text-muted-foreground mb-2">
-              Rows
-            </DropdownMenu.GroupHeading>
-            <div class="flex gap-[5px]">
-              {#each rowGroups as value}
-                <DropdownMenu.CheckboxItem
-                  class="cursor-pointer rounded-[5px] bg-muted px-2 py-1 text-xs text-secondary-foreground data-highlighted:bg-hover-strong aria-checked:bg-accent aria-checked:text-accent-foreground aria-checked:font-medium"
-                  aria-label={'Rows: ' + label(value)}
-                  checked={group === value}
-                  textValue={label(value)}
-                  onSelect={() => setGroup?.(value)}
-                >
-                  {label(value)}
-                </DropdownMenu.CheckboxItem>
-              {/each}
-            </div>
-          </DropdownMenu.Group>
-          {#if showAssignee !== undefined}
-            <DropdownMenu.CheckboxItem
-              class={itemClass}
-              textValue="Show assignee"
-              checked={showAssignee}
-              onSelect={() => (showAssignee = !showAssignee)}
-            >
-              Show assignee {#if showAssignee}<Check class="ml-auto" />{/if}
-            </DropdownMenu.CheckboxItem>
-          {/if}
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+    <DropdownMenu
+      label="Display"
+      align="end"
+      class={action}
+      contentClass={menuClass}
+      items={showAssignee === undefined
+        ? []
+        : [
+            {
+              name: 'Show assignee',
+              selected: showAssignee,
+              run: () => (showAssignee = !showAssignee)
+            }
+          ]}
+    >
+      <SlidersHorizontal /><span class="action-label">Display</span>
+      {#snippet body()}
+        <Bits.Group>
+          <Bits.GroupHeading class="ds-popover-heading">Rows</Bits.GroupHeading>
+          <div class="flex flex-wrap gap-[5px] px-2 pt-1 pb-2.5">
+            {#each rowGroups as value}
+              <Bits.CheckboxItem
+                class="ds-chip cursor-pointer data-highlighted:bg-hover"
+                aria-label={'Rows: ' + label(value)}
+                checked={group === value}
+                textValue={label(value)}
+                onSelect={() => setGroup?.(value)}
+              >
+                {label(value)}
+              </Bits.CheckboxItem>
+            {/each}
+          </div>
+        </Bits.Group>
+      {/snippet}
+    </DropdownMenu>
   {/if}
 </BoardFilterBar>

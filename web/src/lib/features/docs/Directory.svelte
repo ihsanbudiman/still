@@ -78,7 +78,7 @@
   <label class="control-group flex items-center gap-2 rounded-lg bg-card px-3">
     <Search class="text-muted-foreground" />
     <input
-      class="h-9 flex-1 outline-none"
+      class="h-9 flex-1"
       type="search"
       aria-label="Search pages"
       placeholder="Search titles and page content"
@@ -130,7 +130,12 @@
     align-items: center;
     gap: 4px;
     padding: 2px 8px 2px calc(var(--depth) * clamp(9px, 2cqi, 20px));
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .control-group input:focus,
+  .control-group input:focus-visible {
+    outline: 0;
+    box-shadow: none;
   }
   .row:hover {
     background: var(--hover);

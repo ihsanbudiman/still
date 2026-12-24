@@ -4,11 +4,14 @@ import {
   boardURL,
   button,
   card,
+  choose,
   chooseBoardAction,
   columnAction,
   combo,
+  expectValue,
   item,
   namedBoard,
+  openSelect,
   submitDialog,
   switcher,
   type Sample
@@ -48,10 +51,10 @@ test('a saved WIP limit applies immediately when both follow-up reads fail', asy
   await p.create('Two');
   await page.goto(boardURL(p) + '?q=nothing&group=epic');
   const dialog = await columnAction(page, 'To do', 'Set WIP limit');
-  await dialog.getByLabel('WIP limit').fill('1');
   await page.route('**/issue-options', busy);
   await page.route('**/boards/*/cards', busy);
-  await submitDialog(page, 'Save');
+  await dialog.getByLabel('WIP limit').fill('1');
+  await submitDialog(page, 'Done');
   await expect(page.getByRole('alert')).toContainText('refresh');
   expect((await p.board()).columns[0].wipLimit).toBe(1);
   await expect(page.locator('[data-wip-over]')).toHaveAttribute('data-wip-over', '1');
@@ -72,7 +75,6 @@ test('broadening scope requires complete cards before showing WIP totals', async
   await page.goto(boardURL(p, view.id));
   await expect(card(page, bug.key)).toBeVisible();
   const dialog = await chooseBoardAction(page, view.name, 'Board settings');
-  await combo(dialog, 'Scope').selectOption('all');
   let resume!: () => void;
   const hold = new Promise<void>((resolve) => {
     resume = resolve;
@@ -83,7 +85,8 @@ test('broadening scope requires complete cards before showing WIP totals', async
   });
   const started = page.waitForRequest((r) => r.url().endsWith('/cards'));
   const failed = page.waitForResponse((r) => r.url().endsWith('/cards') && r.status() === 503);
-  await submitDialog(page, 'Save');
+  await choose(combo(dialog, 'Scope'), 'all');
+  await submitDialog(page, 'Done');
   await started;
   try {
     await expect(
@@ -114,8 +117,6 @@ for (const field of ['status', 'parent'] as const) {
     const dialog = page.getByRole('dialog', { name: issue.title, exact: true });
     const status = combo(dialog, 'Status');
     const priority = combo(dialog, 'Priority');
-    const save = button(dialog, 'Save changes');
-    await priority.selectOption('highest');
     if (epic) {
       const parent = button(dialog, 'Parent: None');
       const picker = page.getByRole('dialog', { name: 'Parent', exact: true });
@@ -132,40 +133,40 @@ for (const field of ['status', 'parent'] as const) {
       await parent.click();
       await expect(choice).toBeVisible();
       await search.fill(epic.key);
-      await choice.click();
-      await expect(dialog).toContainText(epic.title);
-      await expect(save).toBeEnabled();
+      await expect(choice).toBeVisible();
       await write(page.request, 'DELETE', '/issues/' + epic.id, {});
+      await choice.click();
     } else {
-      await status.selectOption(col.id);
+      // The pick saves at once. The server refuses a removed column, so the
+      // panel reloads and shows the status the issue still has.
       await removeColumn(page, p, col.id);
+      const refused = page.waitForResponse((r) => r.request().method() === 'PATCH');
+      await choose(status, col.id);
+      expect((await refused).status()).toBe(404);
+      await expectValue(status, p.options.columns[0].id);
+      const list = await openSelect(status);
+      await expect(list.locator('[role="option"][data-value="' + col.id + '"]')).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(list).toBeHidden();
     }
-    expect(await refocus(page)).toEqual([200, 200]);
-    await expect(
-      dialog.getByRole('alert').filter({ hasText: new RegExp(field + ' is unavailable', 'i') })
-    ).toBeVisible();
-    await expect(save).toBeDisabled();
+    if (epic)
+      await expect(
+        dialog.getByRole('alert').filter({ hasText: new RegExp(field + ' is unavailable', 'i') })
+      ).toBeVisible();
+    await choose(priority, 'highest');
     if (epic) {
       await expect(dialog).not.toContainText(epic.title);
       await expect(dialog.getByText('No matching parents')).toHaveCount(0);
       await button(dialog, 'Remove parent').click();
-    } else {
-      await expect(status.locator('option[value="' + col.id + '"]')).toHaveCount(0);
-      await expect(status).toHaveValue('');
-      await status.selectOption(p.options.columns[0].id);
     }
-    await expect(priority).toHaveValue('highest');
-    await expect(save).toBeEnabled();
-    const updated = page.waitForResponse(
-      (r) => r.request().method() === 'PATCH' && r.url().endsWith('/issues/' + issue.id)
-    );
-    await save.click();
-    expect((await updated).status()).toBe(200);
-    expect(await p.get(issue.number)).toMatchObject({
-      priority: 'highest',
-      parent: null,
-      columnId: p.options.columns[0].id
-    });
+    await expectValue(priority, 'highest');
+    await expect
+      .poll(() => p.get(issue.number))
+      .toMatchObject({
+        priority: 'highest',
+        parent: null,
+        columnId: p.options.columns[0].id
+      });
   });
 }
 
@@ -201,9 +202,13 @@ test('a newer board workflow supplies both panel status controls after options f
   await expect(button(page, 'Options for the To do column')).toHaveCount(0);
   await card(page, issue.key).click();
   const dialog = page.getByRole('dialog');
-  await expect(combo(dialog, 'Status')).toHaveValue(destination.id);
+  await expectValue(combo(dialog, 'Status'), destination.id);
+  await button(dialog, 'More fields').click();
   for (const name of ['Status', 'Move to']) {
-    await expect(combo(dialog, name).locator('option[value="' + removed.id + '"]')).toHaveCount(0);
+    const list = await openSelect(combo(dialog, name));
+    await expect(list.locator('[role="option"][data-value="' + removed.id + '"]')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(list).toBeHidden();
   }
 });
 
@@ -230,7 +235,7 @@ for (const group of ['none', 'assignee', 'epic']) {
       );
       await expect(add).toBeFocused();
       await page.keyboard.press('Enter');
-      await expect(button(page.getByRole('dialog'), 'Status: ' + first.name)).toBeVisible();
+      await expectValue(combo(page.getByRole('dialog'), 'Status'), first.id);
     }
   );
 }
@@ -253,7 +258,7 @@ test('deleting a populated column cannot revive an older workflow when both read
   expect(await refocus(page)).toEqual([503, 200]);
   await expect(button(page, 'Options for the Review now column')).toBeVisible();
   const dialog = await columnAction(page, source.name, 'Delete column');
-  await combo(dialog, 'Move to').selectOption(destination.id);
+  await choose(combo(dialog, 'Move to'), destination.id);
   await page.route('**/boards/*/cards', busy);
   const failed = page.waitForResponse((r) => r.url().endsWith('/cards') && r.status() === 503);
   await submitDialog(page, 'Delete column');
@@ -345,9 +350,9 @@ test('changing scope by keyboard restores focus to the switcher after the comple
   await switchBoard.press('Enter');
   await item(page, 'Board settings').press('Enter');
   const dialog = page.getByRole('dialog');
-  await combo(dialog, 'Scope').selectOption('all');
   const hold = await delayCards(page);
-  await button(dialog, 'Save').press('Enter');
+  await choose(combo(dialog, 'Scope'), 'all');
+  await button(dialog, 'Done').press('Enter');
   await hold.started;
   try {
     await expect(

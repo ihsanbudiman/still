@@ -5,6 +5,7 @@
 <script lang="ts">
   import { Flag, CalendarDays } from '@lucide/svelte';
   import Avatar from '$lib/components/Avatar.svelte';
+  import { ProgressRing } from '$lib/design-system';
   import EpicBadge from './EpicBadge.svelte';
   import PriorityMark from './PriorityMark.svelte';
   import IssueType from './IssueType.svelte';
@@ -41,7 +42,7 @@
 <button
   aria-haspopup="dialog"
   aria-current={active ? 'true' : undefined}
-  class={{ flagged: issue.flagged }}
+  class={['ds-board-card', { flagged: issue.flagged }]}
   data-issue-key={issue.key}
   {draggable}
   ondragstart={(event) => {
@@ -67,9 +68,7 @@
   <span class="flex h-[18px] items-center gap-1.5 pr-7 text-xs tabular-nums text-muted-foreground">
     <IssueType type={issue.type} /><span class="sr-only">{issue.type}</span>{issue.key}
     {#if issue.flagged}
-      <Flag class="ml-auto size-3.5 text-destructive" fill="currentColor" /><span class="sr-only">
-        Flagged
-      </span>
+      <Flag class="ml-auto size-3.5 text-amber" /><span class="sr-only">Flagged</span>
     {/if}
   </span>
   <span class="text-pretty wrap-anywhere font-medium leading-[1.4]">{issue.title}</span>
@@ -84,26 +83,21 @@
       <span class="sr-only">{issue.priority} priority</span>
     </span>
     {#if issue.points != null}
-      <span class="rounded-[5px] border px-[5px] leading-[17px]">
+      <span class="ds-meta">
         {issue.points}<span class="sr-only"> points</span>
       </span>
     {/if}
     {#if issue.childCount}
-      <span class="inline-flex items-center gap-[3px]" title="Sub-task completion">
-        <span
-          class="progress-ring"
-          style:--percent={(issue.childDone / issue.childCount) * 100 + '%'}
-        ></span>{issue.childDone}/{issue.childCount}<span class="sr-only"> sub-tasks done </span>
+      <span title="Sub-task completion">
+        <ProgressRing
+          done={issue.childDone}
+          total={issue.childCount}
+          label={`${issue.childDone} of ${issue.childCount} sub-tasks done`}
+        />
       </span>
     {/if}
     {#if due && issue.dueDate}
-      <time
-        datetime={issue.dueDate}
-        class={[
-          'inline-flex items-center gap-[3px] rounded-[5px] border px-1 leading-[17px]',
-          { 'text-destructive': overdue }
-        ]}
-      >
+      <time datetime={issue.dueDate} class={['ds-meta', { 'text-destructive': overdue }]}>
         <CalendarDays class="size-3" /><span class="sr-only">
           {overdue ? 'Overdue' : 'Due'}
         </span>{formatDue.format(due)}
@@ -120,39 +114,8 @@
 </button>
 
 <style>
-  .progress-ring {
-    width: 13px;
-    height: 13px;
-    border-radius: 50%;
-    background: conic-gradient(var(--green) var(--percent), var(--input) 0);
-    mask: radial-gradient(circle, transparent 40%, black 46%);
-  }
   button {
-    display: grid;
     width: 100%;
     scroll-margin: 4px;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 7px;
-    padding: 10px 11px;
-    border-radius: 9px;
-    --surface: var(--card);
-    background: var(--surface);
-    transition: background-color 0.14s;
-  }
-  button:hover {
-    background: color-mix(in oklab, var(--surface), var(--accent) 40%);
-  }
-  button.flagged {
-    --muted-foreground: var(--secondary-foreground);
-    --surface: color-mix(in oklab, var(--card), var(--amber) 13%);
-  }
-  button[aria-current] {
-    background: color-mix(in oklab, var(--surface), var(--accent) 68%);
-  }
-  button[draggable='true'] {
-    cursor: grab;
-  }
-  button[draggable='true']:active {
-    cursor: grabbing;
   }
 </style>

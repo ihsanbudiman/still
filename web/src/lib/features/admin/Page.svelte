@@ -40,7 +40,10 @@
       ? [...session.scope, projectResource, projectId]
       : [...session.scope, 'admin', ...resource],
     queryFn: ({ signal }) => load(signal),
-    gcTime: 0
+    gcTime: 0,
+    // A form may first ask if its settings are current after the read has
+    // finished. Without this it would keep seeing "fetching" and never save.
+    notifyOnChangeProps: 'all' as const
   }));
 </script>
 
@@ -77,7 +80,16 @@
       />
     {/if}
     {#if changes.conflict}<p class="text-destructive" role="alert">{changes.conflict}</p>{/if}
-    {#if changes.notice}<p class="text-secondary-foreground" role="status">{changes.notice}</p>{/if}
+    <!-- Sits in the gap under the header. A line that pushed the form down and back up
+         could move a control away between press and release of a click. -->
+    <div class="relative -mt-5 h-0">
+      {#if changes.notice}<p
+          class="absolute top-0.5 text-xs text-secondary-foreground"
+          role="status"
+        >
+          {changes.notice}
+        </p>{/if}
+    </div>
     {#key changes.generation}
       {@render children(query.data, changes, query.isSuccess && query.fetchStatus === 'idle')}
     {/key}

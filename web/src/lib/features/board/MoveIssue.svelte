@@ -8,6 +8,8 @@
   import { epicName, personNames } from './lanes';
   import { laneId, nextIssue, placement, type Move } from './move';
   import PlacementSelect from './PlacementSelect.svelte';
+  import StatusMark from './StatusMark.svelte';
+  import { Select } from '$lib/design-system';
 
   let {
     board,
@@ -137,20 +139,24 @@
   }
 </script>
 
-<form class="mt-4 grid grid-cols-1 gap-3 rounded-[10px] border p-3" onsubmit={submit}>
+<form class="mt-4 grid grid-cols-1 gap-3 rounded-[9px] bg-card p-3 shadow-raised" onsubmit={submit}>
   <label class="field grid-cols-1">
     Move to
-    <select
-      class="min-w-0"
-      aria-label="Move to"
-      value={columnId}
+    <Select
+      label="Move to"
       disabled={pending}
-      onchange={(event) => change(event.currentTarget.value, row)}
+      options={board.columns.map((x) => ({ value: x.id, label: x.name, data: x }))}
+      bind:value={() => columnId, (id) => change(id, row)}
     >
-      {#each board.columns as column (column.id)}
-        <option value={column.id}>{column.name}</option>
-      {/each}
-    </select>
+      {#snippet triggerContent(option)}
+        {#if option?.data}<StatusMark column={option.data} />{/if}
+        <span class="truncate" title={option?.label}>{option?.label ?? ''}</span>
+      {/snippet}
+      {#snippet optionContent(option)}
+        {#if option.data}<StatusMark column={option.data} />{/if}
+        <span class="truncate" title={option.label}>{option.label}</span>
+      {/snippet}
+    </Select>
   </label>
   {#if group !== 'none'}
     <PlacementSelect
@@ -176,7 +182,7 @@
         {findingEpic ? 'Cancel epic search' : 'Find another epic'}
       </Button>
       {#if findingEpic}
-        <div bind:this={epicSearch} class="mt-1 rounded-md border p-1">
+        <div bind:this={epicSearch} class="ds-box mt-1 p-1">
           <ParentPicker
             project={board.project}
             type={issue.type}

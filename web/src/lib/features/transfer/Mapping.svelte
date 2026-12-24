@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Column, CsvImportInput, CsvPreview } from '$lib/api/client';
-  import { Button } from '$lib/components/ui/button';
+  import { Button, Select } from '$lib/design-system';
   import { mapField, mapStatus } from './csv';
 
   let {
@@ -39,9 +39,9 @@
   Match each CSV column to a Still field. Map <strong>Issue key</strong> and
   <strong>Summary</strong> once each. Only Labels can repeat.
 </p>
-<div class="mt-3 divide-y divide-border/70 rounded-[10px] border">
+<div class="ds-box mt-3 rounded-[10px]">
   <div
-    class="mapping rounded-t-lg bg-muted/55 text-xs font-medium text-muted-foreground"
+    class="mapping bg-[color-mix(in_oklab,var(--card),var(--muted)_55%)] text-xs font-medium text-muted-foreground"
     aria-hidden="true"
   >
     <span>CSV column</span><span>Still field</span><span>Example</span>
@@ -54,17 +54,17 @@
     <div class="mapping">
       <span class="font-medium">{label}</span>
       <div class="field">
-        <select
+        <Select
+          variant="compact"
           id={mappingId + '-column-' + i}
-          aria-label={'Map ' + label}
-          value={fields[i]}
-          onchange={(e) => change(mapField(file, preview.columns, i, e.currentTarget.value))}
-        >
-          <option value="">Do not import</option>
-          {#each preview.fields as option (option.field)}
-            <option value={option.field}>{option.label}</option>
-          {/each}
-        </select>
+          label={'Map ' + label}
+          searchPlaceholder="Find a field"
+          options={[
+            { value: '', label: 'Do not import' },
+            ...preview.fields.map((x) => ({ value: x.field, label: x.label }))
+          ]}
+          bind:value={() => fields[i], (field) => change(mapField(file, preview.columns, i, field))}
+        />
       </div>
       <span class="example text-muted-foreground">
         <span class="sr-only">Example: </span>{col.example || '—'}
@@ -101,17 +101,18 @@
         )}
         <label class="field status">
           {source.status}
-          <select
+          <Select
+            variant="compact"
             id={mappingId + '-status-' + i}
-            aria-label={'Status: ' + source.status}
-            value={columns.some((c) => c.id === chosen) ? chosen : ''}
-            onchange={(e) => change(mapStatus(file, source.status, e.currentTarget.value))}
-          >
-            <option value="" disabled>Choose a column</option>
-            {#each workflow as column (column.id)}
-              <option value={column.id}>{column.label}</option>
-            {/each}
-          </select>
+            label={'Status: ' + source.status}
+            placeholder="Choose a column"
+            searchPlaceholder="Find a column"
+            options={workflow.map((x) => ({ value: x.id, label: x.label }))}
+            bind:value={
+              () => (columns.some((c) => c.id === chosen) ? chosen : ''),
+              (column) => change(mapStatus(file, source.status, column))
+            }
+          />
         </label>
       {/each}
     </div>
@@ -127,12 +128,11 @@
     padding: 6px 18px;
     min-height: 48px;
   }
+  .mapping + .mapping {
+    border-top: 1px solid var(--border-subtle);
+  }
   .mapping[aria-hidden] {
     min-height: 34px;
-  }
-  .mapping select,
-  .status select {
-    height: 30px;
   }
   .status {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);

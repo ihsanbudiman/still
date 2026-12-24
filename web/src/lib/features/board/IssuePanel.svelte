@@ -19,6 +19,7 @@
   import { useSession } from '$lib/state/session';
   import { parseIssueKey } from '$lib/state/navigation';
   import { Button } from '$lib/components/ui/button';
+  import { Callout } from '$lib/design-system';
   import IssueType from './IssueType.svelte';
   import MoveIssue from './MoveIssue.svelte';
   import type { BoardGroup } from './filters';
@@ -229,7 +230,8 @@
       return;
     if (
       event.target instanceof HTMLElement &&
-      (event.target.isContentEditable || event.target.closest('input,textarea,select'))
+      (event.target.isContentEditable ||
+        event.target.closest('input,textarea,select,[role="combobox"]'))
     )
       return;
     event.preventDefault();
@@ -358,7 +360,10 @@
           bind:clientHeight={propertiesHeight}
         >
           {#if issue.flagged}
-            <div class="flag"><Flag />Flagged. This needs attention.</div>
+            <Callout tone="amber" compact class="mb-2">
+              {#snippet icon()}<Flag />{/snippet}
+              Flagged. This needs attention.
+            </Callout>
           {/if}
           <EditFields
             {issue}
@@ -459,6 +464,7 @@
     border-radius: 12px;
     overflow: hidden;
     outline: 0;
+    animation: ds-slide-in 0.2s cubic-bezier(0.2, 0.9, 0.3, 1);
   }
   @media (max-width: 860px) {
     :global(.panel[data-dialog-content]) {
@@ -497,18 +503,6 @@
   .time-row :global(svg) {
     width: 14px;
     height: 14px;
-  }
-  .flag {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 11px;
-    margin-bottom: 8px;
-    border-radius: 8px;
-    background: color-mix(in oklab, var(--amber) 13%, var(--card));
-  }
-  .flag :global(svg) {
-    color: var(--amber);
   }
   .footer {
     flex: none;

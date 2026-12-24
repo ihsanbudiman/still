@@ -1,6 +1,17 @@
 import { test, expect } from './fixtures';
 import { newProject, write } from './issue-fixtures';
-import { button, card, combo, options, submitDialog } from './board-fixtures';
+import {
+  button,
+  card,
+  choose,
+  combo,
+  dateControl,
+  expectValue,
+  openSelect,
+  options,
+  pickDate,
+  submitDialog
+} from './board-fixtures';
 import { createSprint, activate, finish, schedule } from './sprint-fixtures';
 import type { Sprint } from '../src/lib/api/client';
 import type { Page } from '@playwright/test';
@@ -24,8 +35,8 @@ test('reviewing a conflicting start retains a newer schedule and an explicit loc
   await button(group(page, sp), 'Start sprint').click();
   const panel = dialog(page);
   const goal = panel.getByLabel('Goal', { exact: true });
-  const start = panel.getByLabel('Start date', { exact: true });
-  const end = panel.getByLabel('End date', { exact: true });
+  const start = dateControl(panel, 'Start date');
+  const end = dateControl(panel, 'End date');
   await goal.fill('Preserve this intention');
   const fields = schedule(sp.name, { startDate: inDays(35), endDate: inDays(48) });
   await write(page.request, 'PUT', p.route + '/sprints/' + sp.id, {
@@ -36,8 +47,8 @@ test('reviewing a conflicting start retains a newer schedule and an explicit loc
   await button(panel, 'Start sprint').click();
   expect((await conflict).status()).toBe(409);
   await button(panel, 'Review latest').click();
-  await expect(start).toHaveValue(fields.startDate!);
-  await expect(end).toHaveValue(fields.endDate!);
+  await expectValue(start, fields.startDate!);
+  await expectValue(end, fields.endDate!);
   await expect(goal).toHaveValue('Preserve this intention');
   await submitDialog(page, 'Start sprint');
   await expect(group(page, sp)).toContainText('Scheduled');
@@ -48,7 +59,7 @@ test('reviewing a conflicting start retains a newer schedule and an explicit loc
   });
 });
 
-test('the start date locks across a scheduled transition without stranding a draft goal', async ({
+test('an open editor locks the start date when the sprint begins and still saves the goal', async ({
   page
 }) => {
   const p = await newProject(page.request);
@@ -64,24 +75,20 @@ test('the start date locks across a scheduled transition without stranding a dra
   await button(group(page, sp), 'Sprint actions').click();
   await page.getByRole('menuitem', { name: 'Edit sprint', exact: true }).click();
   const form = dialog(page);
-  const start = form.getByLabel('Start date', { exact: true });
+  const start = dateControl(form, 'Start date');
   const goal = form.getByLabel('Goal', { exact: true });
-  await start.fill(inDays(3));
+  await expect(start).toBeEnabled();
+  await page.clock.fastForward(62000);
+  await expect(start).toBeDisabled();
+  await expectValue(start, sp.startDate!);
   await goal.fill('Do not discard this');
+  // Escape right after typing keeps the edit, like Done.
   await page.keyboard.press('Escape');
   await expect(form).toHaveCount(0);
-  await page.clock.fastForward(62000);
   await expect(group(page, sp)).toContainText('Active');
-  await page.getByRole('button', { name: /Resume: Edit sprint/ }).click();
-  await expect(start).toBeDisabled();
-  await expect(start).toHaveValue(sp.startDate!);
-  await expect(goal).toHaveValue('Do not discard this');
-  await expect(button(form, 'Save changes')).toBeEnabled();
-  await submitDialog(page, 'Save changes');
-  expect((await options(page, p)).sprints[0]).toMatchObject({
-    startDate: sp.startDate,
-    goal: 'Do not discard this'
-  });
+  await expect
+    .poll(async () => (await options(page, p)).sprints[0])
+    .toMatchObject({ startDate: sp.startDate, goal: 'Do not discard this' });
 });
 
 test('Reset position clears one stale-anchor alert, keeping the chosen destination', async ({
@@ -94,8 +101,8 @@ test('Reset position clears one stale-anchor alert, keeping the chosen destinati
   await page.goto('/p/' + p.key + '/backlog');
   await button(page, 'Move ' + cardA.key).click();
   const panel = dialog(page);
-  await combo(panel, 'Destination').selectOption(sp.id);
-  await combo(panel, 'Position').selectOption(anchor.id);
+  await choose(combo(panel, 'Destination'), sp.id);
+  await choose(combo(panel, 'Position'), anchor.id);
   await write(page.request, 'POST', '/issues/' + anchor.id + '/plan', {
     expectedPositionVersion: anchor.positionVersion,
     expectedSprintId: sp.id,
@@ -107,8 +114,8 @@ test('Reset position clears one stale-anchor alert, keeping the chosen destinati
   await expect(button(panel, 'Move issue')).toBeDisabled();
   await button(panel, 'Reset position').click();
   await expect(panel.getByRole('alert')).toHaveCount(0);
-  await expect(combo(panel, 'Destination')).toHaveValue(sp.id);
-  await expect(combo(panel, 'Position')).toHaveValue('');
+  await expectValue(combo(panel, 'Destination'), sp.id);
+  await expectValue(combo(panel, 'Position'), '');
   await submitDialog(page, 'Move issue');
   expect((await p.get(cardA.number)).sprintId).toBe(sp.id);
 });
@@ -138,13 +145,18 @@ test('a backlog query survives refresh and issue navigation and distinguishes a 
   await expect(group(page, sp)).toContainText('Sprint “Backlog”');
   await button(page, 'Move ' + b.key).click();
   const pick = combo(dialog(page), 'Destination');
-  await expect(pick.locator('option[value=""]')).toHaveText('Backlog');
-  await expect(pick.locator('option[value="' + sp.id + '"]')).toHaveText('Sprint “Backlog”');
-  await expect(pick.locator('option[value="' + similar.id + '"]')).toHaveText(similar.name);
-  await expect(pick.locator('option[value="' + literal.id + '"]')).toHaveText(
+  const pickList = await openSelect(pick);
+  await expect(pickList.locator('[role="option"][data-value=""]')).toHaveText('Backlog');
+  await expect(pickList.locator('[role="option"][data-value="' + sp.id + '"]')).toHaveText(
+    'Sprint “Backlog”'
+  );
+  await expect(pickList.locator('[role="option"][data-value="' + similar.id + '"]')).toHaveText(
+    similar.name
+  );
+  await expect(pickList.locator('[role="option"][data-value="' + literal.id + '"]')).toHaveText(
     'Sprint “Sprint “Backlog””'
   );
-  await pick.selectOption(similar.id);
+  await choose(pick, similar.id);
   await submitDialog(page, 'Move issue');
   expect((await p.get(b.number)).sprintId).toBe(similar.id);
   const active = await createSprint(page.request, p, 'Active');
@@ -153,12 +165,17 @@ test('a backlog query survives refresh and issue navigation and distinguishes a 
   await page.reload();
   await button(group(page, active), 'Complete sprint').click();
   const carry = combo(dialog(page), 'Move unfinished issues to');
-  await expect(carry.locator('option[value=""]')).toHaveText('Backlog');
-  await expect(carry.locator('option[value="' + sp.id + '"]')).toHaveText('Sprint “Backlog”');
-  await expect(carry.locator('option[value="' + similar.id + '"]')).toHaveText(similar.name);
-  const labels = await carry.locator('option').allTextContents();
+  const carryList = await openSelect(carry);
+  await expect(carryList.locator('[role="option"][data-value=""]')).toHaveText('Backlog');
+  await expect(carryList.locator('[role="option"][data-value="' + sp.id + '"]')).toHaveText(
+    'Sprint “Backlog”'
+  );
+  await expect(carryList.locator('[role="option"][data-value="' + similar.id + '"]')).toHaveText(
+    similar.name
+  );
+  const labels = await carryList.getByRole('option').allTextContents();
   expect(new Set(labels).size).toBe(labels.length);
-  await carry.selectOption(sp.id);
+  await choose(carry, sp.id);
   await submitDialog(page, 'Complete sprint');
   expect((await p.get(unfinished.number)).sprintId).toBe(sp.id);
   expect((await p.get(b.number)).sprintId).toBe(similar.id);
@@ -233,18 +250,19 @@ test('the issue conflict distinguishes unplanned work from the sprint named Back
   await card(page, issue.key).click();
   const panel = dialog(page);
   const picker = combo(panel, 'Sprint');
-  await expect(picker.locator('option[value="' + next.id + '"]')).toHaveText('Sprint “Backlog”');
-  await picker.selectOption('');
+  const pickerList = await openSelect(picker);
+  await expect(pickerList.locator('[role="option"][data-value="' + next.id + '"]')).toHaveText(
+    'Sprint “Backlog”'
+  );
   await write(page.request, 'PATCH', '/issues/' + issue.id, {
     changes: [{ field: 'sprintId', expected: first.id, value: next.id }]
   });
-  await button(panel, 'Save changes').click();
+  await choose(picker, '');
   await expect(panel.getByText('Sprint: Sprint “Backlog”', { exact: true })).toBeVisible();
-  await expect(picker).toHaveValue('');
-  await expect(picker.locator('option:checked')).toHaveText('Backlog');
-  await expect(button(panel, 'Save changes')).toBeDisabled();
-  await button(panel, 'Cancel').click();
-  await expect(picker).toHaveValue(next.id);
+  await expectValue(picker, '');
+  await expect(picker).toContainText('Backlog');
+  await button(panel, 'Discard sprint change').click();
+  await expectValue(picker, next.id);
   expect((await p.get(issue.number)).sprintId).toBe(next.id);
 });
 
@@ -257,7 +275,6 @@ test('rename conflicts show the stored name beside a literal lookalike draft', a
   const panel = dialog(page);
   const input = panel.getByLabel('Name', { exact: true });
   const draft = 'Sprint “Backlog”';
-  await input.fill(draft);
   const update = schedule('Backlog', { goal: 'Keep the colleague’s goal', nonWorkingDays: [5, 6] });
   await write(page.request, 'PUT', p.route + '/sprints/' + sp.id, {
     ...update,
@@ -266,15 +283,16 @@ test('rename conflicts show the stored name beside a literal lookalike draft', a
   const conflicted = page.waitForResponse(
     (r) => r.request().method() === 'PUT' && r.url().endsWith('/sprints/' + sp.id)
   );
-  await button(panel, 'Save changes').click();
+  await input.fill(draft);
   expect((await conflicted).status()).toBe(409);
-  await expect(button(panel, 'Save changes')).toBeDisabled();
   await expect(input).toHaveValue(draft);
   await expect(panel.getByText('Current name · Backlog', { exact: true })).toBeVisible();
   await expect(panel.getByText('Non-working days · Fri, Sat', { exact: true })).toBeVisible();
   await button(panel, 'Review latest').click();
   await expect(input).toHaveValue(draft);
   await expect(panel.getByLabel('Goal', { exact: true })).toHaveValue(update.goal);
-  await button(panel, 'Cancel').click();
-  expect((await options(page, p)).sprints[0]).toMatchObject(update);
+  await expect
+    .poll(async () => (await options(page, p)).sprints[0])
+    .toMatchObject({ ...update, name: draft });
+  await submitDialog(page, 'Done');
 });

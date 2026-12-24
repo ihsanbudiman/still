@@ -1,4 +1,5 @@
 import { test, expect, loginAPI } from './fixtures';
+import { choose, combo, expectValue, openSelect } from './board-fixtures';
 import { loseFirstReceipt } from './collaboration-fixtures';
 import { randomUUID } from 'node:crypto';
 import { newProject, read, write } from './issue-fixtures';
@@ -40,7 +41,7 @@ test('lost invitation receipt, one-time redemption, role change and revoked memb
     await button(page, 'Invite').click();
     const dialog = page.getByRole('dialog');
     await field(dialog, 'Email').fill(typed);
-    await dialog.getByRole('combobox', { name: 'Role' }).selectOption('member');
+    await choose(combo(dialog, 'Role'), 'member');
     const loss = await loseFirstReceipt(page, '/admin/handoffs');
     await button(dialog, 'Create link').click();
     await loss.committed();
@@ -73,17 +74,19 @@ test('lost invitation receipt, one-time redemption, role change and revoked memb
     await page.reload();
     const row = page.locator('[data-entry=member]').filter({ hasText: user.email });
     await button(row, 'Manage').click();
-    await dialog.getByRole('combobox', { name: 'Role' }).selectOption('viewer');
-    await button(dialog, 'Save changes').click();
+    await choose(combo(dialog, 'Role'), 'viewer');
+    await expect(dialog.getByRole('status')).toContainText('Account updated.');
+    await button(dialog, 'Done').click();
     await expect(dialog).toBeHidden();
-    await expect(row.getByRole('combobox')).toHaveValue('viewer');
+    await expectValue(row.getByRole('combobox'), 'viewer');
     expect((await guest.request.get('/api/v1/me')).status()).toBe(401);
     await signIn(guest, user);
     await expect(heading(guest, 'Account security')).toBeVisible();
     expect((await read<Me>(guest.request, '/me')).role).toBe('viewer');
     await button(row, 'Manage').click();
     await field(dialog, 'Active').uncheck();
-    await button(dialog, 'Save changes').click();
+    await expect(dialog.getByRole('status')).toContainText('Account updated.');
+    await button(dialog, 'Done').click();
     await expect(row).toContainText(/inactive/i);
     expect((await guest.request.get('/api/v1/me')).status()).toBe(401);
     await authPost(guest.request, 'login', { email: user.email, password: user.password }, 401);
@@ -103,11 +106,9 @@ test('company-domain join requires approval and rotating a private link invalida
   try {
     await page.goto('/admin/security');
     await field(page, 'Require two-step sign-in').check();
-    await button(page, 'Save changes').click();
     await expect(page.getByRole('alert')).toContainText(/authenticator|recovery/i);
     await field(page, 'Require two-step sign-in').uncheck();
     await field(page, 'Company domain').fill('testing.example');
-    await button(page, 'Save changes').click();
     await expect(page.getByText('Sign-in policy saved.', { exact: true })).toBeVisible();
     await guest.goto('/login');
     await link(guest, 'Join a workspace').click();
@@ -117,14 +118,14 @@ test('company-domain join requires approval and rotating a private link invalida
     await expect(heading(guest, 'Request received')).toBeVisible();
     await authPost(guest.request, 'login', { email: user.email, password: user.password }, 401);
     await link(page.getByRole('navigation', { name: 'Settings' }), 'People').click();
-    await field(page, 'Filter people').selectOption('requests');
+    await choose(combo(page, 'Filter people'), 'requests');
     const entry = page.locator('[data-entry=joinRequest]').filter({ hasText: user.email });
     await button(entry, 'Approve').click();
     const dialog = page.getByRole('dialog');
     await button(dialog, 'Create link').click();
     const first = await getLink(page, 'invite');
     await expect(entry).toHaveCount(0);
-    await field(page, 'Filter people').selectOption('invited');
+    await choose(combo(page, 'Filter people'), 'invited');
     const linkRow = page.locator('[data-entry=invite]').filter({ hasText: user.email });
     await button(linkRow, 'Resend').click();
     await button(dialog, 'Create link').click();
@@ -397,10 +398,11 @@ test('identical display names remain distinguishable from verified email through
     const key = 'QA' + randomUUID().slice(0, 7).toUpperCase();
     await field(dialog, 'Project name').fill('Zinc ' + key);
     await field(dialog, 'Project key').fill(key);
-    const select = dialog.getByRole('combobox', { name: 'Lead', exact: true });
-    await expect(select.getByRole('option', { name: label(peerId), exact: true })).toHaveCount(1);
-    await select.selectOption({ label: label(leadId) });
-    await dialog.getByRole('combobox', { name: 'Visibility', exact: true }).selectOption('private');
+    const select = combo(dialog, 'Lead');
+    const list = await openSelect(select);
+    await expect(list.getByRole('option', { name: label(peerId), exact: true })).toHaveCount(1);
+    await choose(select, { label: label(leadId) });
+    await choose(combo(dialog, 'Visibility'), 'private');
     await button(dialog, 'Create project').click();
     await expect(dialog).toBeHidden();
     const project = '/api/v1/projects/' + key;
@@ -522,7 +524,6 @@ test('a delayed project edit denial removes the private row after Back to worksp
     await guest.goto('/admin/projects');
     const row = guest.getByRole('row').filter({ hasText: p.key });
     await link(row, 'Settings').click();
-    await field(guest, 'Project name').fill('Zinc proposed ' + p.key);
     const endpoint = '/api/v1' + p.route + '/settings';
     await guest.route('**' + endpoint, async (route) => {
       if (route.request().method() === 'PATCH') await hold;
@@ -531,7 +532,7 @@ test('a delayed project edit denial removes the private row after Back to worksp
     const pending = guest.waitForRequest(
       (r) => r.method() === 'PATCH' && r.url().endsWith(endpoint)
     );
-    await button(guest, 'Save changes').click();
+    await field(guest, 'Project name').fill('Zinc proposed ' + p.key);
     await pending;
     await guest.goBack();
     await expect(link(row, 'Settings')).toBeVisible();

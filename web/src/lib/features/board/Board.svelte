@@ -1,7 +1,8 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
-  import { ChevronDown, Plus, TriangleAlert, X } from '@lucide/svelte';
+  import { Layers, LayoutList, Plus, RefreshCw, SearchX, TriangleAlert, X } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
+  import { EmptyState } from '$lib/design-system';
   import Avatar from '$lib/components/Avatar.svelte';
   import type { BatchResult, Board, Column, Issue, IssueOptions, IssueRef } from '$lib/api/client';
   import { focusWhenScrollable } from '$lib/scrollable';
@@ -71,7 +72,7 @@
     pending: boolean;
   } = $props();
 
-  const sprint = $derived(effectiveSprint(board, options, filters));
+  const sprint = $derived(effectiveSprint(options, filters));
   const selectedSprint = $derived(options.sprints.find((item) => item.id === sprint));
   const sprintName = $derived(
     sprint === 'all'
@@ -257,27 +258,26 @@
   <div class="summary">
     <BoardSelector {board} {options} {canManage} {selectBoard} {refresh} />
     <div class="flex items-center gap-1 max-w-full">
-      <div class={['min-w-0', { picker: sprintOptions.length <= chunk }]} title={sprintName}>
-        {#if sprintOptions.length <= chunk}
-          <span
-            aria-hidden="true"
-            class="flex items-center gap-1.5 h-[30px] rounded-[7px] px-[11px] font-medium text-secondary-foreground"
-          >
-            <span class="truncate">{sprintName}</span><ChevronDown />
-          </span>
-        {/if}
-        <PlacementSelect
-          compact
-          label="Sprint"
-          value={sprint}
-          empty="All work"
-          emptyId="all"
-          options={sprintOptions}
-          disabled={false}
-          unavailable="Unavailable sprint"
-          choose={(value) => update({ ...filters, sprint: value })}
-        />
-      </div>
+      <PlacementSelect
+        variant="ghost"
+        class="max-w-[245px]"
+        label="Sprint"
+        value={sprint}
+        empty="All work"
+        emptyId="all"
+        options={sprintOptions}
+        unavailable="Unavailable sprint"
+        choose={(value) => update({ ...filters, sprint: value })}
+      >
+        {#snippet triggerContent()}
+          <span class="truncate" title={sprintName}>{sprintName}</span>
+        {/snippet}
+        {#snippet optionContent(option)}
+          {#if option.value === 'all'}<Layers />{:else if option.value === 'none'}<LayoutList
+            />{:else}<RefreshCw />{/if}
+          <span class="truncate" title={option.label}>{option.label}</span>
+        {/snippet}
+      </PlacementSelect>
       {#if filters.sprint}
         <Button
           variant="ghost"
@@ -419,13 +419,6 @@
                 </Button>
               </div>
             {/if}
-            {#if !cards.length && !grouped && !noMatches}
-              <p
-                class="rounded-lg border border-dashed border-input py-5 text-center text-muted-foreground"
-              >
-                No issues
-              </p>
-            {/if}
           </div>
         </section>
       {/each}
@@ -445,10 +438,14 @@
   </div>
   {#if noMatches}
     <div class="empty">
-      <h2 class="font-semibold">No matching issues</h2>
-      <Button variant="outline" onclick={() => update({ sprint: filters.sprint })}>
-        Clear filters
-      </Button>
+      <EmptyState title="No matching issues" description="Try another search, or remove a filter.">
+        {#snippet icon()}<SearchX />{/snippet}
+        {#snippet actions()}
+          <Button variant="outline" onclick={() => update({ sprint: filters.sprint })}>
+            Clear filters
+          </Button>
+        {/snippet}
+      </EmptyState>
     </div>
   {/if}
 </div>
@@ -456,7 +453,7 @@
 <style>
   .target,
   .reorderTarget {
-    --cell: var(--accent);
+    box-shadow: inset 0 0 0 1.5px var(--accent-foreground);
   }
   .dragging {
     opacity: 0.4;
@@ -474,29 +471,6 @@
       :global([data-issue-key] + button:not([aria-expanded='true'], [data-board-editing])) {
       opacity: 0;
     }
-  }
-  .picker {
-    position: relative;
-    max-width: 245px;
-  }
-  .picker :global(.compact) {
-    position: absolute;
-    inset: 0;
-    opacity: 0;
-  }
-  .picker :global(select) {
-    cursor: pointer;
-  }
-  @media (forced-colors: active) {
-    .picker:focus-within > span {
-      outline: 2px solid Highlight;
-    }
-  }
-  .picker:hover > span {
-    background: var(--hover-strong);
-  }
-  :global(:root[data-keyboard]) .picker:focus-within > span {
-    box-shadow: var(--keyboard-mark);
   }
   .board {
     position: relative;
@@ -534,6 +508,7 @@
     border-radius: 10px;
     padding: 6px;
     background: var(--cell);
+    transition: box-shadow 0.12s;
   }
   .grouped section {
     min-height: 92px;
@@ -544,10 +519,6 @@
   .empty {
     position: sticky;
     left: 0;
-    display: grid;
-    justify-items: center;
-    gap: 12px;
-    padding: 32px 0;
   }
   .lane {
     grid-column: 1 / -1;
@@ -586,10 +557,19 @@
   }
   .add {
     justify-content: center;
+    align-self: start;
     margin-top: 4px;
-    width: 30px;
+    width: 34px;
     height: 34px;
+    border-radius: 7px;
+    color: var(--muted-foreground);
     background: var(--cell);
+  }
+  .add :global(button) {
+    width: 34px;
+    height: 34px;
+    border-radius: 7px;
+    color: inherit;
   }
   .add:empty {
     background: none;
