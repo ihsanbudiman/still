@@ -135,6 +135,11 @@ func updateMember(ctx context.Context, tx *change.Tx, in api.UpdateMemberInput, 
 		if _, err := tx.DB().Exec(ctx, `DELETE FROM account_requests WHERE workspace_id=$1 AND email=$2`, ws, before.Email); err != nil {
 			return nil, err
 		}
+		// Reactivating someone later must not revive their old tokens.
+		if _, err := tx.DB().Exec(ctx, `UPDATE personal_tokens SET revoked_at=statement_timestamp(),revoked_by=$3
+			WHERE workspace_id=$1 AND user_id=$2 AND revoked_at IS NULL`, ws, id, tx.Actor.UserID); err != nil {
+			return nil, err
+		}
 	}
 	if _, err := tx.DB().Exec(ctx, `DELETE FROM sessions WHERE workspace_id=$1 AND user_id=$2`, ws, id); err != nil {
 		return nil, err

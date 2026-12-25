@@ -35,7 +35,7 @@ func (h handler) configure(w http.ResponseWriter, r *http.Request, m change.Muta
 
 func auditConfiguration(ctx context.Context, tx *change.Tx, action string, before, after any) error {
 	_, err := tx.DB().Exec(ctx, `INSERT INTO audit_log(workspace_id,project_id,actor_id,source,action,before_state,after_state)
-		VALUES ($1,$2,$3,'api',$4,$5,$6)`, tx.Actor.WorkspaceID, tx.ProjectID, tx.Actor.UserID, action, before, after)
+		VALUES ($1,$2,$3,$7,$4,$5,$6)`, tx.Actor.WorkspaceID, tx.ProjectID, tx.Actor.UserID, action, before, after, change.Source(ctx, "api"))
 	return err
 }
 

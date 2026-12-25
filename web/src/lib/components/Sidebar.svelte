@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    Bot,
     ChevronsUpDown,
     CircleUserRound,
     Keyboard,
@@ -22,6 +23,8 @@
   import InboxLink from '$lib/features/inbox/InboxLink.svelte';
   import SidebarPages from './SidebarPages.svelte';
   import Menu from './Menu.svelte';
+  import { useAssistant } from '$lib/features/assistant/context.svelte';
+  import { canShowEntry } from '$lib/features/assistant/availability';
 
   let {
     search,
@@ -47,9 +50,11 @@
     newProject?: () => void;
   } = $props();
   const session = useSession();
+  const assistant = useAssistant();
   const current = $derived(projects.find((p) => p.key === projectKey));
   const inProject = $derived(!isMine && !['docs', 'inbox', 'admin', 'account'].includes(view));
   const admin = $derived(session.me.permissions.includes('workspace.admin'));
+  const showAssistant = $derived(!!assistant && canShowEntry(assistant.status, admin));
   function settings(path: string) {
     navigate();
     void goto(path);
@@ -91,6 +96,19 @@
           {count}
         </span>{/if}
     </a>
+  {/if}
+  {#if assistant && showAssistant}
+    <button
+      class="entry assistant-entry"
+      aria-keyshortcuts="A"
+      aria-expanded={assistant.open}
+      onclick={() => {
+        assistant.togglePanel();
+        navigate();
+      }}
+    >
+      <Bot /><span>Assistant</span>
+    </button>
   {/if}
   <div class="destinations">
     <div class="flex items-center justify-between pt-4 pb-1 pl-2 pr-1 text-muted-foreground">
@@ -185,6 +203,7 @@
         name: session.signingOut ? 'Signing out…' : 'Sign out',
         icon: LogOut,
         run: () => {
+          assistant?.resetForSignOut();
           navigate();
           void session.signOut();
         }
@@ -236,7 +255,11 @@
     transition: background 0.1s;
   }
   aside :global(.entry > svg) {
+    display: block;
     color: var(--muted-foreground);
+  }
+  aside .assistant-entry {
+    line-height: 18px;
   }
   aside :global(.entry:hover) {
     background: var(--hover);

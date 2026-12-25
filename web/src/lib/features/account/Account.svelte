@@ -30,6 +30,7 @@
   import FactorField from './FactorField.svelte';
   import NewPassword from './NewPassword.svelte';
   import RecoveryCodes from './RecoveryCodes.svelte';
+  import AccessTokens from './AccessTokens.svelte';
 
   const titles = {
     password: 'Change password',
@@ -484,6 +485,9 @@
         {/if}
       </div>
     {/if}
+  {/if}
+  {#if !session.signingOut}
+    <AccessTokens />
   {/if}
 </div>
 

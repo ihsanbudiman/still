@@ -1936,6 +1936,252 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/OperationsSnapshot' }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/assistant:
+    get:
+      operationId: getAssistant
+      security: [{ session: [] }]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssistantStatus' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/assistant/conversations:
+    get:
+      operationId: listConversations
+      security: [{ session: [] }]
+      parameters:
+        - { name: before, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConversationPage' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/assistant/conversations/{id}:
+    get:
+      operationId: getConversation
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conversation' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteConversation
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmptyAction' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BatchResult' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/assistant/messages:
+    post:
+      operationId: sendAssistantMessage
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SendAssistantMessageInput' }
+      responses:
+        '200':
+          description: Event stream. Each event has an event name and one-line JSON data. A comment ping is sent every 15 seconds.
+          content:
+            text/event-stream:
+              schema: { type: string }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/assistant/conversations/{id}/continue:
+    post:
+      operationId: continueConversation
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '200':
+          description: Event stream. Each event has an event name and one-line JSON data. A comment ping is sent every 15 seconds.
+          content:
+            text/event-stream:
+              schema: { type: string }
+        '409':
+          description: actions_pending, nothing_to_continue or model_unavailable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/APIError' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/assistant/actions/{id}/decision:
+    post:
+      operationId: decideAssistantAction
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AssistantDecisionInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssistantAction' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/ai:
+    get:
+      operationId: getAiSettings
+      security: [{ session: [] }]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiSettings' }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      operationId: updateAiSettings
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateAiSettingsInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiSettings' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/ai/check:
+    post:
+      operationId: checkAiModel
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CheckAiModelInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiSettings' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/ai/usage:
+    get:
+      operationId: getAiUsage
+      security: [{ session: [] }]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiUsage' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/account/tokens:
+    get:
+      operationId: listMyTokens
+      security: [{ session: [] }]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Token' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createToken
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateTokenInput' }
+      responses:
+        '201':
+          description: Created. The secret is returned only in this response and is never stored in the idempotency receipt. A replay with the same Idempotency-Key returns the stored token view without secret.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreatedToken' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/account/tokens/{id}:
+    delete:
+      operationId: revokeMyToken
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmptyAction' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BatchResult' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/tokens:
+    get:
+      operationId: listAllTokens
+      security: [{ session: [] }]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Token' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/tokens/{id}:
+    delete:
+      operationId: revokeAnyToken
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmptyAction' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BatchResult' }
+        default: { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     session:
@@ -2027,7 +2273,7 @@ components:
       properties:
         user: { $ref: '#/components/schemas/Person' }
         workspace: { $ref: '#/components/schemas/Person' }
-        role: { type: string, enum: [admin, member, viewer] }
+        role: { type: string, enum: [admin, member, viewer], x-enum-varnames: [Admin, Member, Viewer] }
         permissions: { type: array, items: { type: string } }
         timezone: { type: string }
         weekStart: { type: string }
@@ -2079,6 +2325,7 @@ components:
     Priority:
       type: string
       enum: [lowest, low, medium, high, highest]
+      x-enum-varnames: [Lowest, Low, Medium, High, Highest]
     Issue:
       type: object
       required: [id, key, number, title, description, type, priority, columnId, assignee, positionVersion, doneAt, reporter, parent, labels, release, points, startDate, dueDate, flagged, bodyVersion, createdAt, updatedAt, childCount, childDone, sprintId]
@@ -2370,7 +2617,7 @@ components:
         page: { type: integer, minimum: 1 }
         pageCount: { type: integer, minimum: 0 }
     BoardKind: { type: string, enum: [flow, sprint], x-enum-varnames: [Flow, SprintBoard] }
-    ColumnCategory: { type: string, enum: [todo, active, done] }
+    ColumnCategory: { type: string, enum: [todo, active, done], x-enum-varnames: [Todo, Active, Done] }
     BoardScope:
       type: object
       additionalProperties: false
@@ -3439,3 +3686,270 @@ components:
         database: { $ref: '#/components/schemas/DatabaseStats' }
         cache: { $ref: '#/components/schemas/CacheStats' }
         cleanup: { $ref: '#/components/schemas/CleanupStats' }
+
+    AssistantStatus:
+      type: object
+      additionalProperties: false
+      required: [enabled, configured, provider, model, messagesLeftToday, reason]
+      properties:
+        enabled: { type: boolean }
+        configured: { type: boolean }
+        provider: { type: string }
+        model: { type: string }
+        messagesLeftToday: { type: integer, minimum: 0 }
+        reason:
+          type: string
+          nullable: true
+          enum: [not_configured, disabled, daily_limit, monthly_limit]
+    ContextRef:
+      type: object
+      additionalProperties: false
+      required: [kind, id]
+      properties:
+        kind: { type: string, enum: [project, issue, doc], x-enum-varnames: [ContextRefKindProject, ContextRefKindIssue, ContextRefKindDoc] }
+        id: { type: string }
+    AssistantStep:
+      type: object
+      additionalProperties: false
+      required: [tool, title, status]
+      properties:
+        tool: { type: string }
+        title: { type: string }
+        status: { type: string, enum: [running, done, failed], x-enum-varnames: [AssistantStepStatusRunning, AssistantStepStatusDone, AssistantStepStatusFailed] }
+    AssistantMessage:
+      type: object
+      additionalProperties: false
+      required: [id, role, text, steps, actionIds, createdAt]
+      properties:
+        id: { type: string }
+        role: { type: string, enum: [user, assistant], x-enum-varnames: [User, Assistant] }
+        text: { type: string }
+        steps: { type: array, items: { $ref: '#/components/schemas/AssistantStep' } }
+        actionIds: { type: array, items: { type: string } }
+        context: { $ref: '#/components/schemas/ContextRef' }
+        createdAt: { type: string, format: date-time }
+    AssistantActionChange:
+      type: object
+      additionalProperties: false
+      required: [label]
+      properties:
+        label: { type: string }
+        before: { type: string }
+        after: { type: string }
+    AssistantActionResult:
+      type: object
+      additionalProperties: false
+      required: [message, partial, completed, notRun]
+      properties:
+        message: { type: string }
+        partial: { type: boolean }
+        completed: { type: array, items: { type: string } }
+        notRun: { type: array, items: { type: string } }
+    AssistantAction:
+      type: object
+      additionalProperties: false
+      required: [id, tool, title, risk, status, summary, changes, createdAt]
+      properties:
+        id: { type: string }
+        tool: { type: string }
+        title: { type: string }
+        risk: { type: string, enum: [write, high], x-enum-varnames: [AssistantActionRiskWrite, AssistantActionRiskHigh] }
+        status: { type: string, enum: [pending, running, done, partial, failed, rejected], x-enum-varnames: [AssistantActionStatusPending, AssistantActionStatusRunning, AssistantActionStatusDone, AssistantActionStatusPartial, AssistantActionStatusFailed, AssistantActionStatusRejected] }
+        summary: { type: string }
+        changes: { type: array, items: { $ref: '#/components/schemas/AssistantActionChange' } }
+        result: { $ref: '#/components/schemas/AssistantActionResult' }
+        createdAt: { type: string, format: date-time }
+        decidedAt: { type: string, format: date-time }
+    Conversation:
+      type: object
+      additionalProperties: false
+      required: [id, title, provider, model, createdAt, updatedAt, messages, actions]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        provider: { type: string }
+        model: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        messages: { type: array, items: { $ref: '#/components/schemas/AssistantMessage' } }
+        actions: { type: array, items: { $ref: '#/components/schemas/AssistantAction' } }
+    ConversationPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Conversation' } }
+        nextBefore: { type: string }
+    SendAssistantMessageInput:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        conversationId: { type: string }
+        text: { type: string, minLength: 1, maxLength: 8000 }
+        context: { $ref: '#/components/schemas/ContextRef' }
+    AssistantDecisionInput:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision: { type: string, enum: [approve, reject], x-enum-varnames: [Approve, Reject] }
+    AssistantConversationEvent:
+      type: object
+      additionalProperties: false
+      required: [id, title]
+      properties:
+        id: { type: string }
+        title: { type: string }
+    AssistantTextEvent:
+      type: object
+      additionalProperties: false
+      required: [delta]
+      properties:
+        delta: { type: string }
+    AssistantStepEvent:
+      type: object
+      additionalProperties: false
+      required: [id, tool, title, status]
+      properties:
+        id: { type: string }
+        tool: { type: string }
+        title: { type: string }
+        status: { type: string, enum: [running, done, failed], x-enum-varnames: [AssistantStepStatusRunning, AssistantStepStatusDone, AssistantStepStatusFailed] }
+    AssistantDoneEvent:
+      type: object
+      additionalProperties: false
+      required: [messageId, stop]
+      properties:
+        messageId: { type: string }
+        stop: { type: string, enum: [end, actions, length, refused, step_limit] }
+    AssistantErrorEvent:
+      type: object
+      additionalProperties: false
+      required: [code, message, retryable]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        retryable: { type: boolean }
+    AiConfigSource:
+      type: string
+      enum: [none, env, admin]
+      x-enum-varnames: [AiConfigSourceNone, AiConfigSourceEnv, AiConfigSourceAdmin]
+    AiSettings:
+      type: object
+      additionalProperties: false
+      required: [enabled, model, dailyMessagesPerUser, monthlyTokens, tokenMaxDays, version, configured, configSource, keyConfigured, models, checked]
+      properties:
+        enabled: { type: boolean }
+        model: { type: string }
+        dailyMessagesPerUser: { type: integer, minimum: 1 }
+        monthlyTokens: { type: integer, format: int64, minimum: 1 }
+        tokenMaxDays: { type: integer, minimum: 1, maximum: 365 }
+        version: { type: integer, format: int64, minimum: 1 }
+        configured: { type: boolean }
+        configSource: { $ref: '#/components/schemas/AiConfigSource' }
+        provider: { type: string }
+        baseUrl: { type: string }
+        host: { type: string }
+        keyConfigured: { type: boolean }
+        models: { type: array, items: { type: string } }
+        checked: { type: boolean }
+        checkedAt: { type: string, format: date-time }
+    AiProviderConfigInput:
+      type: object
+      additionalProperties: false
+      required: [provider, baseUrl, models]
+      properties:
+        provider: { type: string, maxLength: 20 }
+        baseUrl: { type: string, maxLength: 500 }
+        apiKey: { type: string, maxLength: 2048 }
+        clearApiKey: { type: boolean }
+        models:
+          type: array
+          maxItems: 50
+          items: { type: string, minLength: 1, maxLength: 200 }
+    UpdateAiSettingsInput:
+      type: object
+      additionalProperties: false
+      required: [enabled, model, dailyMessagesPerUser, monthlyTokens, tokenMaxDays, expectedVersion]
+      properties:
+        enabled: { type: boolean }
+        model: { type: string, maxLength: 200 }
+        dailyMessagesPerUser: { type: integer, minimum: 1 }
+        monthlyTokens: { type: integer, format: int64, minimum: 1 }
+        tokenMaxDays: { type: integer, minimum: 1, maximum: 365 }
+        expectedVersion: { type: integer, format: int64, minimum: 1 }
+        providerConfig: { $ref: '#/components/schemas/AiProviderConfigInput' }
+    CheckAiModelInput:
+      type: object
+      additionalProperties: false
+      required: [model]
+      properties:
+        model: { type: string, minLength: 1, maxLength: 200 }
+    AiUsagePerson:
+      type: object
+      additionalProperties: false
+      required: [user, messages, inputTokens, outputTokens]
+      properties:
+        user: { $ref: '#/components/schemas/Person' }
+        messages: { type: integer, minimum: 0 }
+        inputTokens: { type: integer, format: int64, minimum: 0 }
+        outputTokens: { type: integer, format: int64, minimum: 0 }
+    AiUsage:
+      type: object
+      additionalProperties: false
+      required: [month, inputTokens, outputTokens, monthlyTokens, people]
+      properties:
+        month: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' }
+        inputTokens: { type: integer, format: int64, minimum: 0 }
+        outputTokens: { type: integer, format: int64, minimum: 0 }
+        monthlyTokens: { type: integer, format: int64, minimum: 1 }
+        people: { type: array, items: { $ref: '#/components/schemas/AiUsagePerson' } }
+    TokenScope:
+      type: string
+      enum: [read, write, admin]
+      x-enum-varnames: [TokenScopeRead, TokenScopeWrite, TokenScopeAdmin]
+    Token:
+      type: object
+      additionalProperties: false
+      required: [id, name, prefix, scopes, createdAt, expiresAt]
+      properties:
+        id: { type: string }
+        name: { type: string, maxLength: 80 }
+        prefix: { type: string }
+        scopes: { type: array, items: { $ref: '#/components/schemas/TokenScope' } }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        lastUsedAt: { type: string, format: date-time }
+        revokedAt: { type: string, format: date-time }
+        owner: { $ref: '#/components/schemas/Person' }
+    CreateTokenInput:
+      type: object
+      additionalProperties: false
+      required: [name, expiresInDays]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        scopes:
+          type: array
+          minItems: 1
+          maxItems: 3
+          uniqueItems: true
+          description: Defaults to read when omitted.
+          items: { $ref: '#/components/schemas/TokenScope' }
+        expiresInDays: { type: integer, minimum: 1, maximum: 365 }
+    CreatedToken:
+      type: object
+      additionalProperties: false
+      required: [id, name, prefix, scopes, createdAt, expiresAt]
+      properties:
+        id: { type: string }
+        name: { type: string, maxLength: 80 }
+        prefix: { type: string }
+        scopes: { type: array, items: { $ref: '#/components/schemas/TokenScope' } }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        lastUsedAt: { type: string, format: date-time }
+        revokedAt: { type: string, format: date-time }
+        secret:
+          type: string
+          description: Returned only on the first successful response. Never stored in the idempotency receipt; a replay returns the token view without secret.

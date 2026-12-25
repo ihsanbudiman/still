@@ -2,6 +2,7 @@
   import { page } from '$app/state';
   import { tick, untrack, type Snippet } from 'svelte';
   import {
+    Bot,
     ArrowUp,
     ChevronDown,
     CircleCheck,
@@ -26,6 +27,8 @@
   import Reader from './Reader.svelte';
   import { dateLabel, headings, pagePath } from './pages';
   import { usePageWrite } from './queries';
+  import { useAssistant } from '$lib/features/assistant/context.svelte';
+  import { canShowEntry } from '$lib/features/assistant/availability';
 
   let {
     options,
@@ -45,8 +48,17 @@
   let expanded = $state(false);
   const detailsId = $props.id();
   const session = useSession();
+  const assistant = useAssistant();
+  const admin = $derived(session.me.permissions.includes('workspace.admin'));
+  const showAssistant = $derived(!!assistant && canShowEntry(assistant.status, admin));
   const doc = $derived(detail.page);
   const canWrite = $derived(session.me.permissions.includes('doc.write'));
+  $effect(() => {
+    if (!assistant) return;
+    const info = { id: doc.id, title: doc.title };
+    assistant.setDoc(info);
+    return () => assistant.clearDoc(info.id);
+  });
   const target = $derived({ kind: 'doc' as const, id: doc.id });
   const source = $derived({
     options,
@@ -105,6 +117,18 @@
 
 {#snippet actions()}
   <Versions {doc} body={detail.body} {source} {refresh} />
+  {#if showAssistant}
+    <Button
+      variant="ghost"
+      class="@max-[600px]:w-[30px] @max-[600px]:px-0"
+      aria-label="Ask assistant"
+      title="Ask assistant"
+      aria-keyshortcuts="A"
+      onclick={() => assistant?.openPanel()}
+    >
+      <Bot /><span class="@max-[600px]:hidden">Ask assistant</span>
+    </Button>
+  {/if}
   {#if editing}
     {const status = $derived(editor?.status())}
     <Button

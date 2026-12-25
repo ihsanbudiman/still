@@ -138,8 +138,8 @@ func (p *csvPlan) insert(ctx context.Context, tx *change.Tx) error {
 		return err
 	}
 	_, err = tx.DB().Exec(ctx, `INSERT INTO audit_log(workspace_id,project_id,actor_id,source,category,action,subject,detail,after_state)
-		VALUES($1,$2,$3,'import','transfer','csv.import',$4,$5,$6)`, tx.Actor.WorkspaceID, tx.ProjectID, tx.Actor.UserID, p.key,
-		fmt.Sprintf("Imported %d issues from CSV", p.Counts.Issues), p.Counts)
+		VALUES($1,$2,$3,$7,'transfer','csv.import',$4,$5,$6)`, tx.Actor.WorkspaceID, tx.ProjectID, tx.Actor.UserID, p.key,
+		fmt.Sprintf("Imported %d issues from CSV", p.Counts.Issues), p.Counts, change.Source(ctx, "import"))
 	return err
 }
 

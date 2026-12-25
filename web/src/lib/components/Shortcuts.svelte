@@ -1,12 +1,21 @@
 <script lang="ts">
   import { focusWhenScrollable } from '$lib/scrollable';
+  import { useSession } from '$lib/state/session';
+  import { useAssistant } from '$lib/features/assistant/context.svelte';
+  import { canShowEntry } from '$lib/features/assistant/availability';
   import * as Dialog from './ui/dialog';
   import { Button } from './ui/button';
 
+  const session = useSession();
+  const assistant = useAssistant();
+  const canAsk = $derived(
+    canShowEntry(assistant?.status, session.me.permissions.includes('workspace.admin'))
+  );
   let { canWrite }: { canWrite: boolean } = $props();
   const keys = $derived([
     ['Search issues, docs and commands', '⌘ / Ctrl', 'K'],
     ...(canWrite ? [['Create issue', 'C']] : []),
+    ...(canAsk ? [['Ask assistant', 'A']] : []),
     ['Filter Board, Backlog or All issues', '/'],
     ['Next or previous issue', 'J', 'K'],
     ['Open focused issue', 'Enter'],

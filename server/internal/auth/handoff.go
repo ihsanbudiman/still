@@ -146,6 +146,9 @@ func (h *handlers) redeem(w http.ResponseWriter, r *http.Request, kind, name str
 			if err = revokeCredentials(ctx, tx, a); err != nil {
 				return err
 			}
+			if err = revokeTokens(ctx, tx, a); err != nil {
+				return err
+			}
 			return audit(ctx, tx, a, "password.reset")
 		}
 		err = tx.QueryRow(ctx, `INSERT INTO users(email,name,password_hash) VALUES($1,$2,$3)

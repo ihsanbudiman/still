@@ -17,10 +17,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"still/db"
+	"still/internal/assistant"
 	"still/internal/auth"
 	"still/internal/cache"
 	"still/internal/files"
 	"still/internal/httpserver"
+	"still/internal/httpx"
+	"still/internal/llm"
 )
 
 // Override for release builds with -ldflags="-X main.version=...".
@@ -75,6 +78,9 @@ func run(ctx context.Context, args []string) error {
 		if err := auth.VerifyDeploymentKey(ctx, pool); err != nil {
 			return err
 		}
+		if err := assistant.VerifyDeploymentKey(ctx, pool); err != nil {
+			return err
+		}
 		log.Print("database schema is up to date")
 		return nil
 	}
@@ -90,11 +96,25 @@ func run(ctx context.Context, args []string) error {
 	// Refuse to issue or replace factors until every existing seed is readable.
 	preflight, cancel := context.WithTimeout(ctx, 30*time.Second)
 	err = auth.VerifyDeploymentKey(preflight, pool)
+	if err == nil {
+		err = assistant.VerifyDeploymentKey(preflight, pool)
+	}
 	cancel()
 	if err != nil {
 		return err
 	}
 
+	aiConfig, err := llm.FromEnv()
+	if err != nil {
+		return fmt.Errorf("invalid AI configuration: %w", err)
+	}
+	var aiProvider llm.Provider
+	if aiConfig != nil {
+		aiProvider, err = llm.New(*aiConfig)
+		if err != nil {
+			return fmt.Errorf("invalid AI configuration: %w", err)
+		}
+	}
 	web, err := os.OpenRoot(cmp.Or(os.Getenv("WEB_DIR"), "/app/web"))
 	if err != nil {
 		return fmt.Errorf("open WEB_DIR: %w", err)
@@ -109,7 +129,8 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return errors.New("invalid file storage configuration")
 	}
-	handler, err := httpserver.NewApplication(web, version, schema.Ready, pool, os.Getenv("APP_ORIGIN"), shared, storage)
+	handler, err := httpserver.NewApplication(web, version, schema.Ready, pool, os.Getenv("APP_ORIGIN"), shared, storage,
+		httpserver.ApplicationOptions{AI: aiConfig, Provider: aiProvider})
 	if err != nil {
 		return fmt.Errorf("initialize server: %w", err)
 	}
@@ -130,6 +151,10 @@ func listen(ctx context.Context, addr string, handler http.Handler) error {
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       90 * time.Second,
+		// Only streams watch for a stop. Other requests get time to finish.
+		BaseContext: func(net.Listener) context.Context {
+			return httpx.WithShutdown(context.Background(), ctx)
+		},
 	}
 	done := make(chan error, 1)
 	go func() {

@@ -98,3 +98,39 @@ func TestLoopbackSession(t *testing.T) {
 		t.Fatal("invalid logout cookie")
 	}
 }
+
+func TestMCPOriginRules(t *testing.T) {
+	h := testHandler(t, nil)
+	for _, origins := range [][]string{nil, {"https://still.test"}} {
+		r := httptest.NewRequest("POST", "/mcp", strings.NewReader(`{}`))
+		r.Header["Origin"] = origins
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 401 {
+			t.Fatalf("origins %v: got %d %s", origins, w.Code, w.Body.String())
+		}
+	}
+	for _, method := range []string{"GET", "POST", "DELETE"} {
+		for _, origins := range [][]string{{"null"}, {"https://still.test.evil"}, {"http://still.test"},
+			{"https://still.test/"}, {"https://still.test", "https://still.test"}} {
+			r := httptest.NewRequest(method, "/mcp", nil)
+			r.Header["Origin"] = origins
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			checkError(t, w, 403, "invalid_origin")
+		}
+	}
+	// /mcp never authenticates from a browser cookie, and other paths keep
+	// requiring a matching Origin on writes.
+	r := httptest.NewRequest("POST", "/mcp", strings.NewReader(`{}`))
+	r.AddCookie(&http.Cookie{Name: auth.CookieName, Value: "ignored"})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 401 {
+		t.Fatalf("cookie changed /mcp: %d %s", w.Code, w.Body.String())
+	}
+	other := httptest.NewRequest("POST", "/api/v1/projects", nil)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, other)
+	checkError(t, w, 403, "invalid_origin")
+}

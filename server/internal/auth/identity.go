@@ -160,6 +160,14 @@ func revokeCredentials(ctx context.Context, tx pgx.Tx, a access.Actor) error {
 	return nil
 }
 
+// A new password means the old one may have leaked, and with it any personal
+// token made with it. Changing two-step verification leaves tokens alone.
+func revokeTokens(ctx context.Context, tx pgx.Tx, a access.Actor) error {
+	_, err := tx.Exec(ctx, `UPDATE personal_tokens SET revoked_at=statement_timestamp(),revoked_by=$2
+		WHERE workspace_id=$1 AND user_id=$2 AND revoked_at IS NULL`, a.WorkspaceID, a.UserID)
+	return err
+}
+
 // Only fixed action labels and a server-side account identifier go to audit.
 func audit(ctx context.Context, tx pgx.Tx, a access.Actor, action string) error {
 	category := "security"

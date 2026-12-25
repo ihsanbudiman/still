@@ -16,6 +16,7 @@ import (
 
 	"still/internal/admin"
 	"still/internal/api"
+	"still/internal/assistant"
 	"still/internal/auth"
 	"still/internal/cache"
 	"still/internal/docs"
@@ -23,8 +24,12 @@ import (
 	"still/internal/httpx"
 	"still/internal/inbox"
 	"still/internal/issues"
+	"still/internal/llm"
+	"still/internal/mcpserver"
 	"still/internal/metrics"
 	"still/internal/projects"
+	"still/internal/tokens"
+	"still/internal/tools"
 )
 
 func New(web *os.Root, version string, ready func(context.Context) error, pool *pgxpool.Pool, origin string) (http.Handler, error) {
@@ -32,10 +37,34 @@ func New(web *os.Root, version string, ready func(context.Context) error, pool *
 }
 
 func NewWithCache(web *os.Root, version string, ready func(context.Context) error, pool *pgxpool.Pool, origin string, c cache.Store) (http.Handler, error) {
-	return NewApplication(web, version, ready, pool, origin, c, nil)
+	app, err := NewApplication(web, version, ready, pool, origin, c, nil)
+	if err != nil {
+		return nil, err
+	}
+	return app, nil
 }
 
-func NewApplication(web *os.Root, version string, ready func(context.Context) error, pool *pgxpool.Pool, origin string, c cache.Store, storage files.Store) (http.Handler, error) {
+// Application is the browser-facing handler.
+type Application struct {
+	http.Handler
+	// API serves the same routes for in-process callers, inside the browser
+	// guards: it skips the Origin and path checks and the page headers. Every
+	// route still authenticates and authorizes. Pass it to tools.New and call
+	// it with auth.WithPrincipal. Never expose it to the network.
+	API http.Handler
+}
+
+// ApplicationOptions adds optional services to the browser-facing handler.
+type ApplicationOptions struct {
+	AI       *llm.Config
+	Provider llm.Provider
+}
+
+func NewApplication(web *os.Root, version string, ready func(context.Context) error, pool *pgxpool.Pool, origin string, c cache.Store, storage files.Store, options ...ApplicationOptions) (*Application, error) {
+	var opt ApplicationOptions
+	if len(options) > 0 {
+		opt = options[0]
+	}
 	configured, err := parseOrigin(origin)
 	if err != nil {
 		return nil, err
@@ -49,6 +78,8 @@ func NewApplication(web *os.Root, version string, ready func(context.Context) er
 
 	mux := http.NewServeMux()
 	monitor := metrics.New()
+	apiHandler := monitor.Wrap(mux)
+	exec := tools.New(apiHandler)
 	registerOperations(mux, pool, monitor, c, storage != nil)
 	auth.Register(mux, pool, secure)
 	admin.Register(mux, pool, origin)
@@ -58,6 +89,9 @@ func NewApplication(web *os.Root, version string, ready func(context.Context) er
 	docs.Register(mux, pool)
 	files.Register(mux, pool, storage)
 	inbox.Register(mux, pool)
+	assistant.Register(mux, assistant.Deps{Pool: pool, Exec: exec, Config: opt.AI, Provider: opt.Provider})
+	tokens.Register(mux, pool)
+	mux.Handle("/mcp", mcpserver.New(pool, exec, version))
 	mux.HandleFunc("/healthz", get(func(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, http.StatusOK, api.Health{Status: "ok"})
 	}))
@@ -77,17 +111,33 @@ func NewApplication(web *os.Root, version string, ready func(context.Context) er
 	mux.HandleFunc("/api/", notFound)
 	mux.HandleFunc("/", get(static(web, shell)))
 
-	return monitor.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	browser := browserGuard(mux, origin, configured, secure, policy)
+	return &Application{Handler: monitor.Wrap(browser), API: apiHandler}, nil
+}
+
+func browserGuard(mux http.Handler, origin string, configured *url.URL, secure bool, policy string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", policy)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
-		switch r.Method {
-		case http.MethodGet, http.MethodHead, http.MethodOptions:
-		default:
-			values := r.Header.Values("Origin")
-			if len(values) != 1 || values[0] != origin || (!secure && r.Host != configured.Host) {
-				httpx.Error(w, http.StatusForbidden, "invalid_origin", "Origin not allowed.")
-				return
+		if r.URL.Path == "/mcp" {
+			// MCP clients are not browsers. They may omit Origin; a present
+			// Origin must still be this application's exact origin.
+			if values := r.Header.Values("Origin"); len(values) > 0 {
+				if len(values) != 1 || values[0] != origin || (!secure && r.Host != configured.Host) {
+					httpx.Error(w, http.StatusForbidden, "invalid_origin", "Origin not allowed.")
+					return
+				}
+			}
+		} else {
+			switch r.Method {
+			case http.MethodGet, http.MethodHead, http.MethodOptions:
+			default:
+				values := r.Header.Values("Origin")
+				if len(values) != 1 || values[0] != origin || (!secure && r.Host != configured.Host) {
+					httpx.Error(w, http.StatusForbidden, "invalid_origin", "Origin not allowed.")
+					return
+				}
 			}
 		}
 		// Reject ambiguous paths before ServeMux redirects or matches escaped segments.
@@ -97,7 +147,7 @@ func NewApplication(web *os.Root, version string, ready func(context.Context) er
 			return
 		}
 		mux.ServeHTTP(w, r)
-	})), nil
+	})
 }
 
 func get(handler http.HandlerFunc) http.HandlerFunc {

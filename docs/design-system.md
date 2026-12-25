@@ -279,6 +279,7 @@ All primitives live in `web/src/lib/design-system/primitives.css` under
 | `.ds-option`                  | `30px` popover option with strong hover/focus highlight.                                                   |
 | `.ds-board-card`              | Raised board card with hover, open (`[aria-current='true']`), and flagged states.                          |
 | `.ds-cell`                    | Inline `26px` cell button with hover/expanded `--hover-strong`.                                            |
+| `.ds-text-button`             | `12px` text button inside or below text, such as "Show all". `.quiet` makes it muted.                      |
 | `.ds-dropzone`                | `52px` dashed drop target; hover/drag switches to accent.                                                  |
 | `.project-mark`               | `17px` project mark: `55%` project color in ink, `26%` in fill.                                            |
 
@@ -547,3 +548,135 @@ opacity `45%`, `120ms` transition, and `<kbd>` treatment inside buttons.
 Feature views compose these components and keep only layout and data in their own
 files. Thin wrappers such as `PlacementSelect`, `PropertyChoice`, `DateChoice`
 and `PropertyPopover` add domain rules, not markup or styles.
+
+## Assistant chat
+
+The assistant panel takes the place of the issue panel, so it uses the same
+frame, header, label column and type. Its components live in
+`web/src/lib/features/assistant/`. They use only the tokens above.
+
+Three rules decide most questions:
+
+1. **Only an open decision gets a box.** Questions have a quiet fill. Answers,
+   tool activity, errors and finished actions are plain text on the panel.
+2. **Type and space carry the hierarchy.** `13px/20px` text, weight `600` for
+   titles, `500` for names, `--muted-foreground` for labels and old values, and
+   one `--border-subtle` line inside a card.
+3. **Colour means a state.** `--destructive` for danger and failure, `--green`
+   for saved and added, `--amber` for partly done. Never as decoration.
+
+### Spacing
+
+| Where                                      | Value                          |
+| ------------------------------------------ | ------------------------------ |
+| Left and right inset of everything         | `16px` (`--assistant-inset`)   |
+| Between turns / inside one answer          | `16px` / `8px`                 |
+| Card padding                               | `12px 14px`, radius `9px`      |
+| Label column in a card                     | `min(112px, 34%)`, as an issue |
+| Text after a `14px` status icon            | `22px` from the icon's edge    |
+| Hover fill of a row, outside the text edge | `8px`, radius `7px`            |
+
+A row's hover fill extends past the inset so that its text stays on it. Icon and
+text centres in one row differ by at most `0.5px`: set the icon to
+`display: block` and the text to a whole-pixel line height.
+
+### `PanelHeader`
+
+- One `48px` `.header-row`: way back, title, then New conversation, History and
+  Close, in the same places as in the issue panel.
+- When the panel covers an issue, the title becomes a breadcrumb,
+  `← WAR-12 / Assistant`. Below `860px` the Back button provides the arrow.
+- Do not add bars under it. Context belongs to the message, so it is in the
+  composer.
+
+### `ChatMessage`
+
+- A question is right-aligned on `--muted`, at most `86%` wide, radius `9px`.
+  An answer is full width without a surface, avatar or name.
+- While nothing has arrived, it shows "Thinking…" in muted text.
+- `Markdown` keeps headings between `13px` and `15px`, draws tables with
+  row lines only, and scrolls wide code and tables inside themselves.
+
+### `StepLine`
+
+- `24px` muted line. One step shows its own title. Several collapse to
+  "3 steps", which opens a list.
+- Running: a spinner and the current step's title. Done: a muted check. Failed:
+  a red icon and the word "Failed", also counted on the closed line.
+
+### `ActionCard`
+
+1. Title (`600`) and one small label on the right: "Needs approval" (muted) or
+   "Needs confirmation" (red). The target is on the next line.
+2. A line, then the `ChangeList`.
+3. Footer: "Show IDs and versions" on the left, Reject and Approve on the right.
+
+| State             | Look                                                                                          |
+| ----------------- | --------------------------------------------------------------------------------------------- |
+| Pending write     | Primary Approve.                                                                              |
+| Pending high risk | Red label and red Approve. Approve waits, with a reason, until all shortened text was shown.  |
+| Confirm           | The footer becomes a question that names the target, with Cancel (focused first) and Confirm. |
+| Running           | No label or buttons. A spinner and "Running…" in the footer.                                  |
+| Request failed    | A red sentence with Retry above the footer. The buttons stay.                                 |
+| Decided           | The card is replaced by `ActionOutcome`.                                                      |
+
+### `ChangeList`
+
+- Short value: label, then `old → new` on one line, old in muted text.
+- Addition: only the new value. Deletion: "Will be removed" once, then the
+  values. Never repeat "Removed" for each row.
+- Text of `72` characters or more, or with line breaks, uses the full width
+  below its label. Similar texts become one word diff: removed words struck
+  through, added words on a `16%` green fill. Texts that share less than half
+  become "Before" and "After".
+- More than `240` characters are shortened between words with "Show all" on the
+  text edge. "Show less" takes its place.
+- Lists of short names flow on one line. Longer items get a line each.
+- `Name (id)` shows the name. IDs and `expected`, `version` and `revision`
+  arguments are in the "IDs and versions" list, in `11px` mono. Every argument
+  must stay reachable. Text that a person typed is never reinterpreted.
+
+### `ActionOutcome`
+
+- One `28px` line: status icon, title, target, state in words, chevron. It opens
+  to the message and the changes. Consecutive outcomes read as one list. A
+  created item is named by its title.
+- Done and rejected stay closed. Partly done and failed show their message
+  without a click.
+- Partly done lists "Saved" (muted) and "Not saved" (full ink) in the label
+  column, with "None" when a side is empty.
+
+### `Composer` and `ContextChip`
+
+- One `.control-group` box on `--card`: context, a text field that grows from
+  `44px` to `160px`, and a tool row.
+- Context is a `12px` line with a remove button, not a pill or a bar.
+- The left of the tool row says why sending waits, or shows the counter from
+  7,000 characters. The right is Send, or Stop while answering.
+- `Enter` sends. It never approves an action.
+- The provider notice stays below in `11.5px` muted text.
+
+### `ChatNotice`
+
+- An error has a red `14px` icon, a sentence and small outline buttons, with
+  `role="alert"`. No fill or frame.
+- A limit has a title and a sentence, and takes the composer's place. "Not
+  configured" uses the same notice at the top of the panel.
+
+### `ChatEmpty` and `HistoryRow`
+
+- The empty state sits just above the composer: a `14px` title, one sentence, a
+  line, and `34px` text rows for suggestions. No icon.
+- A history row is `34px`: title, time, delete. Delete asks in the same row and
+  focuses Cancel first.
+
+### Do and don't
+
+| Do                                              | Don't                                                        |
+| ----------------------------------------------- | ------------------------------------------------------------ |
+| Let the verb, one label and the button say risk | Tint the card, or add a coloured side stripe                 |
+| Put a value next to its label                   | Put each value in its own box, or add Before/After columns   |
+| Collapse a decision to one line                 | Keep a finished card at full height                          |
+| Say in words what was saved                     | Rely on colour or an icon alone                              |
+| Offer a decision for each action                | Offer "approve all"                                          |
+| Use the `Bot` icon only at entry points         | Use sparkles, gradients, decorative icon tiles or many pills |

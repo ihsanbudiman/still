@@ -17,6 +17,10 @@ services:
       DATABASE_URL: postgres://still:${STILL_DB_PASSWORD:?run make up}@db:5432/still?sslmode=disable
       VALKEY_ADDR: valkey:6379
       STILL_TOTP_KEY: ${STILL_TOTP_KEY:?run make up}
+      STILL_AI_PROVIDER: ${STILL_AI_PROVIDER:-}
+      STILL_AI_BASE_URL: ${STILL_AI_BASE_URL:-}
+      STILL_AI_API_KEY: ${STILL_AI_API_KEY:-}
+      STILL_AI_MODELS: ${STILL_AI_MODELS:-}
       STILL_S3_ENDPOINT: http://rustfs:9000
       STILL_S3_BUCKET: still-files
       STILL_S3_ACCESS_KEY: ${STILL_FILES_ACCESS_KEY:?run make up}

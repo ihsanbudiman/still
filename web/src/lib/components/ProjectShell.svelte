@@ -57,6 +57,7 @@
     views,
     type View
   } from '$lib/state/navigation';
+  import { useAssistant } from '$lib/features/assistant/context.svelte';
 
   let {
     view,
@@ -84,6 +85,19 @@
     refresh: () => Promise<void>;
   } = $props();
   const session = useSession();
+  const assistant = useAssistant();
+  const assistantRefresh = untrack(() => refresh);
+  if (assistant) untrack(() => assistant.setRefresh(assistantRefresh));
+  $effect(() => {
+    if (!assistant) return;
+    const info = {
+      id: board.project.id,
+      key: board.project.key,
+      name: board.project.name
+    };
+    assistant.setProject(info);
+    return () => assistant.clearProject(info.id);
+  });
   const userId = $derived(session.me.user.id);
   const projectKey = $derived(board.project.key);
   const canWrite = $derived(session.me.permissions.includes('issue.write'));
@@ -131,6 +145,7 @@
   let active = true;
   onDestroy(() => {
     active = false;
+    assistant?.clearRefresh(assistantRefresh);
   });
   const filters = $derived(parseFilters(page.url.searchParams));
   const sprint = $derived(view === 'board' ? effectiveSprint(options, filters) : 'all');
@@ -152,6 +167,12 @@
   );
   const issueKey = $derived(
     directIssue ?? page.state.issuePanelKey ?? page.url.searchParams.get('issue')
+  );
+  const assistantSuspendsIssue = $derived(
+    !directIssue &&
+      !!issueKey &&
+      !!assistant?.open &&
+      assistant.replacedIssueKey === issueKey.toUpperCase()
   );
 
   // Workspace keys this subtree by project and selected board. Capture the same state even
@@ -469,6 +490,7 @@
         createIssue={canWrite ? createRelated : undefined}
         board={display}
         direct={!!directIssue}
+        suspended={assistantSuspendsIssue}
         close={() => openIssue()}
         move={canWrite && boardReady ? move : undefined}
         pending={!!moves.pending}

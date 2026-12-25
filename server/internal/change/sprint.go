@@ -14,14 +14,14 @@ import (
 func (t *Tx) CaptureSprintBaseline(ctx context.Context, sprintID string, startedAt time.Time) error {
 	tag, err := t.db.Exec(ctx, `INSERT INTO sprint_baseline
 		(workspace_id,project_id,sprint_id,issue_id,actor_id,source,action,occurred_at,state)
-		SELECT s.workspace_id,s.project_id,s.id,i.id,$3,'api','start',$4,
+		SELECT s.workspace_id,s.project_id,s.id,i.id,$3,$5,'start',$4,
 			jsonb_build_object('id',i.id,'key',p.key||'-'||i.number,'title',i.title,'type',i.type,
 				'columnId',c.id,'columnName',c.name,'points',i.points,'done',c.category='done')
 		FROM sprints s JOIN projects p ON p.id=s.project_id
 		JOIN issues i ON i.project_id=s.project_id AND i.sprint_id=s.id
 		JOIN columns c ON c.project_id=i.project_id AND c.id=i.column_id
 		WHERE s.project_id=$1 AND s.id=$2 AND s.state='active' AND s.tracking='tracked'
-		AND i.deleted_at IS NULL AND i.type IN ('story','task','bug')`, t.ProjectID, sprintID, t.Actor.UserID, startedAt)
+		AND i.deleted_at IS NULL AND i.type IN ('story','task','bug')`, t.ProjectID, sprintID, t.Actor.UserID, startedAt, Source(ctx, "api"))
 	if err == nil && tag.RowsAffected() == 0 {
 		return Conflict("empty_sprint", "Add at least one card before starting the sprint.")
 	}

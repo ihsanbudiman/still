@@ -19,7 +19,7 @@ func record(ctx context.Context, tx *change.Tx, category, action, subject, detai
 		project = &tx.ProjectID
 	}
 	_, err := tx.DB().Exec(ctx, `INSERT INTO audit_log(workspace_id,project_id,actor_id,source,category,action,subject,detail,after_state)
-		VALUES ($1,$2,$3,'api',$4,$5,$6,$7,jsonb_build_object('detail',$7::text))`, tx.Actor.WorkspaceID, project, tx.Actor.UserID, category, action, subject, detail)
+		VALUES ($1,$2,$3,$8,$4,$5,$6,$7,jsonb_build_object('detail',$7::text))`, tx.Actor.WorkspaceID, project, tx.Actor.UserID, category, action, subject, detail, change.Source(ctx, "api"))
 	return err
 }
 

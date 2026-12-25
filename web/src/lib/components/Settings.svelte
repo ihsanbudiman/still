@@ -5,6 +5,7 @@
   import {
     Activity,
     ArrowLeftRight,
+    Bot,
     Building2,
     ChevronRight,
     FolderKanban,
@@ -32,6 +33,8 @@
     type AdminProjects,
     type Project
   } from '$lib/api/client';
+  import { provideAssistant } from '$lib/features/assistant/context.svelte';
+  import AssistantPanel from '$lib/features/assistant/AssistantPanel.svelte';
   import CreateProject from '$lib/features/projects/CreateProject.svelte';
   import Sidebar from './Sidebar.svelte';
   import CommandPalette from './CommandPalette.svelte';
@@ -42,6 +45,7 @@
 
   let { project, children }: { project?: Project; children: Snippet } = $props();
   const session = useSession();
+  provideAssistant();
   const client = useQueryClient();
   const scope = [...session.scope];
   const rechecking = useProjectRechecks();
@@ -109,6 +113,8 @@
           label: 'Security',
           links: [
             { href: '/admin/security', name: 'Sign-in', icon: LockKeyhole },
+            { href: '/admin/ai', name: 'AI assistant', icon: Bot },
+            { href: '/admin/tokens', name: 'Access tokens', icon: KeyRound },
             { href: '/admin/audit', name: 'Activity log', icon: History },
             { href: '/admin/operations', name: 'Operations', icon: Activity }
           ]
@@ -365,6 +371,7 @@
     />
   {/if}
 </Dialog.Root>
+<AssistantPanel />
 
 <style>
   .surface {

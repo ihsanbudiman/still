@@ -45,16 +45,18 @@ func (t *Tx) Record(ctx context.Context, source, action string, changes ...Trans
 			return err
 		}
 	}
+	// Notifications still depend on the kind of change, not on its client.
+	stored := Source(ctx, source)
 	// Bound label sets and metadata per statement while retaining the
 	// transaction, issue order and project lock across the whole edit.
 	for group := range slices.Chunk(changes, 16) {
-		if err := t.recordHistory(ctx, source, action, group); err != nil {
+		if err := t.recordHistory(ctx, stored, action, group); err != nil {
 			return err
 		}
 	}
 	// Each transition can emit up to two small events.
 	for group := range slices.Chunk(changes, 64) {
-		if err := t.recordSprintEvents(ctx, source+"."+action, group); err != nil {
+		if err := t.recordSprintEvents(ctx, stored+"."+action, group); err != nil {
 			return err
 		}
 	}

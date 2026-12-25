@@ -13,7 +13,7 @@
   }));
 </script>
 
-<div class="flex shrink-0 items-center gap-1 mb-0.5">
+<div class="flex shrink-0 items-center gap-1">
   <a
     class="entry flex-1"
     href="/inbox"

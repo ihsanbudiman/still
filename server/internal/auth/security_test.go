@@ -276,7 +276,10 @@ func TestPasswordChangeRevokesOldAuthority(t *testing.T) {
 	proof := body + `,"code":"` + codes[0] + `"}`
 	s.post("me/password", strings.Replace(proof, testPassword, "wrong", 1), c, 400)
 	s.check(`SELECT count(*)=10 FROM recovery_codes`)
+	s.exec(`INSERT INTO personal_tokens(workspace_id,user_id,name,prefix,hash,expires_at)
+		SELECT workspace_id,user_id,'Before','still_pat_before',sha256('before'),now()+interval '1 day' FROM memberships`)
 	w := s.post("me/password", proof, c, 204)
+	s.check(`SELECT bool_and(revoked_at IS NOT NULL) FROM personal_tokens`)
 	call(t, s.mux, "GET", "me", "", c, 401)
 	call(t, s.mux, "GET", "me", "", sessionCookie(t, w), 200)
 	s.post("auth/challenge", answer(pending, codes[1]), nil, 400)

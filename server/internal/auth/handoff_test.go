@@ -120,12 +120,16 @@ func TestConcurrentResetRetainsFactorAndRevokesPreviousAuthority(t *testing.T) {
 	const path = "auth/password/reset"
 	// Failure writing the append-only audit must not spend the handoff or
 	// partially apply the credential change.
+	s.exec(`INSERT INTO personal_tokens(workspace_id,user_id,name,prefix,hash,expires_at)
+		SELECT workspace_id,user_id,'Before','still_pat_before',sha256('before'),now()+interval '1 day' FROM memberships`)
 	s.exec(`ALTER TABLE audit_log ADD CONSTRAINT refuse_reset CHECK (action<>'password.reset')`)
 	s.post(path, body, nil, 500)
 	s.check(`SELECT used_at IS NULL AND EXISTS(SELECT FROM sessions) AND EXISTS(SELECT FROM login_challenges) FROM account_handoffs`)
 	s.exec(`ALTER TABLE audit_log DROP CONSTRAINT refuse_reset`)
+	s.check(`SELECT bool_and(revoked_at IS NULL) FROM personal_tokens`)
 	s.once(path, body, body, 204)
 	s.post(path, body, nil, 400)
+	s.check(`SELECT bool_and(revoked_at IS NOT NULL) FROM personal_tokens`)
 	s.check(`SELECT NOT EXISTS(SELECT FROM sessions) AND NOT EXISTS(SELECT FROM login_challenges)
 		AND EXISTS(SELECT FROM totp_factors) AND (SELECT count(*)=10 FROM recovery_codes)`)
 	call(t, s.mux, "GET", "me", "", cookie, 401)

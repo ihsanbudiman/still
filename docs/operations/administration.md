@@ -46,6 +46,10 @@ In **Projects**, open **Settings** for an accessible project. **Details** change
 - Role changes end sessions and revoke pending links issued by or for the affected user. Deactivation also removes project grants. Reactivation requires regranting private access. The person’s historical contributions remain.
 - **Activity log** filters by category and only includes project activity the administrator can currently access. Concurrent changes require reviewing the latest settings before submitting again.
 
+## AI assistant and access tokens
+
+Configure the assistant in **Workspace settings → AI assistant** and review everyone’s tokens in **Workspace settings → Access tokens**. People create their own tokens under **Account security → Access tokens (MCP)**. The [AI assistant and MCP guide](ai-and-mcp.md) covers provider environment variables, checking and enabling a model, limits and usage, approvals, personal tokens and MCP clients.
+
 ## Local operations
 
 **Operations** shows process counters since startup, including requests, database connection waits, Valkey failures and write-lock acquisition. The 95th percentile and slowest duration are measured over the latest 512 samples per category. Lock measurements include database round trips. The file cleanup summary covers visible projects. A persistently growing delay warrants checking RustFS access and worker logs. The metrics reset on restart.

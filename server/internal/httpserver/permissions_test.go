@@ -64,6 +64,7 @@ func TestPermissionMatrix(t *testing.T) {
 			board := m.project()
 			m.workflow(board)
 			m.issues(board)
+			m.assistant()
 			m.account()
 			for id := range permissionRoutes {
 				if !m.seen[id] {
@@ -219,7 +220,7 @@ func (m *permissionMatrix) send(actor, id, target string, in any, want int, out 
 	if w.Code != want || want >= 400 {
 		var problem api.APIError
 		_ = json.Unmarshal(w.Body.Bytes(), &problem)
-		code := map[int]string{401: "unauthorized", 403: "forbidden", 404: "not_found"}[want]
+		code := map[int]string{401: "unauthorized", 403: "forbidden", 404: "not_found", 409: "not_configured"}[want]
 		if want == 400 {
 			code = "invalid_link"
 			if id == "completeChallenge" {
@@ -248,5 +249,52 @@ func (m *permissionMatrix) send(actor, id, target string, in any, want int, out 
 				m.session = c.Value
 			}
 		}
+	}
+}
+
+// No AI provider is configured here, so an allowed assistant call stops at a
+// state check after its access rules passed.
+func (m *permissionMatrix) assistant() {
+	const id = "11111111-1111-4111-8111-111111111111"
+	self := []struct {
+		id, target string
+		in         any
+		want       int
+	}{
+		{"getAssistant", "", nil, 200},
+		{"listConversations", "", nil, 200},
+		{"getConversation", id, nil, 404},
+		{"deleteConversation", id, struct{}{}, 404},
+		{"sendAssistantMessage", "", api.SendAssistantMessageInput{Text: "hello"}, 409},
+		{"continueConversation", id, nil, 404},
+		{"decideAssistantAction", id, api.AssistantDecisionInput{Decision: api.Approve}, 404},
+		{"listMyTokens", "", nil, 200},
+		{"createToken", "", api.CreateTokenInput{Name: "Synthetic", ExpiresInDays: 30}, 201},
+		{"revokeMyToken", id, struct{}{}, 404},
+	}
+	for _, r := range self {
+		m.seen[r.id] = true
+		m.send("", r.id, r.target, r.in, 401, nil)
+		m.send(m.role, r.id, r.target, r.in, r.want, nil)
+	}
+	admin := []struct {
+		id, target string
+		in         any
+		want       int
+	}{
+		{"getAiSettings", "", nil, 200},
+		{"updateAiSettings", "", api.UpdateAiSettingsInput{Enabled: false, DailyMessagesPerUser: 100, MonthlyTokens: 5000000, TokenMaxDays: 90, ExpectedVersion: 1}, 200},
+		{"checkAiModel", "", api.CheckAiModelInput{Model: "test-model"}, 409},
+		{"getAiUsage", "", nil, 200},
+		{"listAllTokens", "", nil, 200},
+		{"revokeAnyToken", id, struct{}{}, 404},
+	}
+	for _, r := range admin {
+		m.seen[r.id] = true
+		m.send("", r.id, r.target, r.in, 401, nil)
+		if m.role != "admin" {
+			m.send(m.role, r.id, r.target, r.in, 403, nil)
+		}
+		m.send("admin", r.id, r.target, r.in, r.want, nil)
 	}
 }

@@ -451,8 +451,9 @@
     display: block;
   }
 
-  .ds-radio-card > span:nth-child(2) {
+  .ds-radio-card > span:not(.ds-icon-tile):not(.ds-radio-indicator) {
     flex: 1;
+    min-width: 0;
   }
 
   .ds-radio-indicator {
@@ -711,6 +712,24 @@
   .ds-cell:hover,
   .ds-cell[aria-expanded='true'] {
     background: var(--hover-strong);
+  }
+
+  /* Text button inside or below text, such as "Show all" */
+  .ds-text-button {
+    border-radius: 4px;
+    color: var(--accent-foreground);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 20px;
+  }
+
+  .ds-text-button.quiet {
+    color: var(--muted-foreground);
+  }
+
+  .ds-text-button:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
 
   /* Dropzone (mockup .drp) */

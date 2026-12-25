@@ -10,6 +10,156 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AiConfigSource.
+const (
+	AiConfigSourceAdmin AiConfigSource = "admin"
+	AiConfigSourceEnv   AiConfigSource = "env"
+	AiConfigSourceNone  AiConfigSource = "none"
+)
+
+// Valid indicates whether the value is a known member of the AiConfigSource enum.
+func (e AiConfigSource) Valid() bool {
+	switch e {
+	case AiConfigSourceAdmin:
+		return true
+	case AiConfigSourceEnv:
+		return true
+	case AiConfigSourceNone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AssistantActionRisk.
+const (
+	AssistantActionRiskHigh  AssistantActionRisk = "high"
+	AssistantActionRiskWrite AssistantActionRisk = "write"
+)
+
+// Valid indicates whether the value is a known member of the AssistantActionRisk enum.
+func (e AssistantActionRisk) Valid() bool {
+	switch e {
+	case AssistantActionRiskHigh:
+		return true
+	case AssistantActionRiskWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AssistantActionStatus.
+const (
+	AssistantActionStatusDone     AssistantActionStatus = "done"
+	AssistantActionStatusFailed   AssistantActionStatus = "failed"
+	AssistantActionStatusPartial  AssistantActionStatus = "partial"
+	AssistantActionStatusPending  AssistantActionStatus = "pending"
+	AssistantActionStatusRejected AssistantActionStatus = "rejected"
+	AssistantActionStatusRunning  AssistantActionStatus = "running"
+)
+
+// Valid indicates whether the value is a known member of the AssistantActionStatus enum.
+func (e AssistantActionStatus) Valid() bool {
+	switch e {
+	case AssistantActionStatusDone:
+		return true
+	case AssistantActionStatusFailed:
+		return true
+	case AssistantActionStatusPartial:
+		return true
+	case AssistantActionStatusPending:
+		return true
+	case AssistantActionStatusRejected:
+		return true
+	case AssistantActionStatusRunning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AssistantDecisionInputDecision.
+const (
+	Approve AssistantDecisionInputDecision = "approve"
+	Reject  AssistantDecisionInputDecision = "reject"
+)
+
+// Valid indicates whether the value is a known member of the AssistantDecisionInputDecision enum.
+func (e AssistantDecisionInputDecision) Valid() bool {
+	switch e {
+	case Approve:
+		return true
+	case Reject:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AssistantMessageRole.
+const (
+	Assistant AssistantMessageRole = "assistant"
+	User      AssistantMessageRole = "user"
+)
+
+// Valid indicates whether the value is a known member of the AssistantMessageRole enum.
+func (e AssistantMessageRole) Valid() bool {
+	switch e {
+	case Assistant:
+		return true
+	case User:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AssistantStatusReason.
+const (
+	DailyLimit    AssistantStatusReason = "daily_limit"
+	Disabled      AssistantStatusReason = "disabled"
+	MonthlyLimit  AssistantStatusReason = "monthly_limit"
+	NotConfigured AssistantStatusReason = "not_configured"
+)
+
+// Valid indicates whether the value is a known member of the AssistantStatusReason enum.
+func (e AssistantStatusReason) Valid() bool {
+	switch e {
+	case DailyLimit:
+		return true
+	case Disabled:
+		return true
+	case MonthlyLimit:
+		return true
+	case NotConfigured:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AssistantStepStatus.
+const (
+	AssistantStepStatusDone    AssistantStepStatus = "done"
+	AssistantStepStatusFailed  AssistantStepStatus = "failed"
+	AssistantStepStatusRunning AssistantStepStatus = "running"
+)
+
+// Valid indicates whether the value is a known member of the AssistantStepStatus enum.
+func (e AssistantStepStatus) Valid() bool {
+	switch e {
+	case AssistantStepStatusDone:
+		return true
+	case AssistantStepStatusFailed:
+		return true
+	case AssistantStepStatusRunning:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BoardKind.
 const (
 	Flow        BoardKind = "flow"
@@ -181,6 +331,27 @@ func (e ColumnCategory) Valid() bool {
 	case Done:
 		return true
 	case Todo:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ContextRefKind.
+const (
+	ContextRefKindDoc     ContextRefKind = "doc"
+	ContextRefKindIssue   ContextRefKind = "issue"
+	ContextRefKindProject ContextRefKind = "project"
+)
+
+// Valid indicates whether the value is a known member of the ContextRefKind enum.
+func (e ContextRefKind) Valid() bool {
+	switch e {
+	case ContextRefKindDoc:
+		return true
+	case ContextRefKindIssue:
+		return true
+	case ContextRefKindProject:
 		return true
 	default:
 		return false
@@ -370,6 +541,27 @@ func (e SprintTracking) Valid() bool {
 	}
 }
 
+// Defines values for TokenScope.
+const (
+	TokenScopeAdmin TokenScope = "admin"
+	TokenScopeRead  TokenScope = "read"
+	TokenScopeWrite TokenScope = "write"
+)
+
+// Valid indicates whether the value is a known member of the TokenScope enum.
+func (e TokenScope) Valid() bool {
+	switch e {
+	case TokenScopeAdmin:
+		return true
+	case TokenScopeRead:
+		return true
+	case TokenScopeWrite:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for Visibility.
 const (
 	Private   Visibility = "private"
@@ -550,6 +742,134 @@ type AdminProject struct {
 type AdminProjects struct {
 	Items []AdminProject `json:"items"`
 }
+
+// AiConfigSource defines model for AiConfigSource.
+type AiConfigSource string
+
+// AiProviderConfigInput defines model for AiProviderConfigInput.
+type AiProviderConfigInput struct {
+	ApiKey      *string  `json:"apiKey,omitempty"`
+	BaseUrl     string   `json:"baseUrl"`
+	ClearApiKey *bool    `json:"clearApiKey,omitempty"`
+	Models      []string `json:"models"`
+	Provider    string   `json:"provider"`
+}
+
+// AiSettings defines model for AiSettings.
+type AiSettings struct {
+	BaseUrl              *string        `json:"baseUrl,omitempty"`
+	Checked              bool           `json:"checked"`
+	CheckedAt            *time.Time     `json:"checkedAt,omitempty"`
+	ConfigSource         AiConfigSource `json:"configSource"`
+	Configured           bool           `json:"configured"`
+	DailyMessagesPerUser int            `json:"dailyMessagesPerUser"`
+	Enabled              bool           `json:"enabled"`
+	Host                 *string        `json:"host,omitempty"`
+	KeyConfigured        bool           `json:"keyConfigured"`
+	Model                string         `json:"model"`
+	Models               []string       `json:"models"`
+	MonthlyTokens        int64          `json:"monthlyTokens"`
+	Provider             *string        `json:"provider,omitempty"`
+	TokenMaxDays         int            `json:"tokenMaxDays"`
+	Version              int64          `json:"version"`
+}
+
+// AiUsage defines model for AiUsage.
+type AiUsage struct {
+	InputTokens   int64           `json:"inputTokens"`
+	Month         string          `json:"month"`
+	MonthlyTokens int64           `json:"monthlyTokens"`
+	OutputTokens  int64           `json:"outputTokens"`
+	People        []AiUsagePerson `json:"people"`
+}
+
+// AiUsagePerson defines model for AiUsagePerson.
+type AiUsagePerson struct {
+	InputTokens  int64  `json:"inputTokens"`
+	Messages     int    `json:"messages"`
+	OutputTokens int64  `json:"outputTokens"`
+	User         Person `json:"user"`
+}
+
+// AssistantAction defines model for AssistantAction.
+type AssistantAction struct {
+	Changes   []AssistantActionChange `json:"changes"`
+	CreatedAt time.Time               `json:"createdAt"`
+	DecidedAt *time.Time              `json:"decidedAt,omitempty"`
+	Id        string                  `json:"id"`
+	Result    *AssistantActionResult  `json:"result,omitempty"`
+	Risk      AssistantActionRisk     `json:"risk"`
+	Status    AssistantActionStatus   `json:"status"`
+	Summary   string                  `json:"summary"`
+	Title     string                  `json:"title"`
+	Tool      string                  `json:"tool"`
+}
+
+// AssistantActionRisk defines model for AssistantAction.Risk.
+type AssistantActionRisk string
+
+// AssistantActionStatus defines model for AssistantAction.Status.
+type AssistantActionStatus string
+
+// AssistantActionChange defines model for AssistantActionChange.
+type AssistantActionChange struct {
+	After  *string `json:"after,omitempty"`
+	Before *string `json:"before,omitempty"`
+	Label  string  `json:"label"`
+}
+
+// AssistantActionResult defines model for AssistantActionResult.
+type AssistantActionResult struct {
+	Completed []string `json:"completed"`
+	Message   string   `json:"message"`
+	NotRun    []string `json:"notRun"`
+	Partial   bool     `json:"partial"`
+}
+
+// AssistantDecisionInput defines model for AssistantDecisionInput.
+type AssistantDecisionInput struct {
+	Decision AssistantDecisionInputDecision `json:"decision"`
+}
+
+// AssistantDecisionInputDecision defines model for AssistantDecisionInput.Decision.
+type AssistantDecisionInputDecision string
+
+// AssistantMessage defines model for AssistantMessage.
+type AssistantMessage struct {
+	ActionIds []string             `json:"actionIds"`
+	Context   *ContextRef          `json:"context,omitempty"`
+	CreatedAt time.Time            `json:"createdAt"`
+	Id        string               `json:"id"`
+	Role      AssistantMessageRole `json:"role"`
+	Steps     []AssistantStep      `json:"steps"`
+	Text      string               `json:"text"`
+}
+
+// AssistantMessageRole defines model for AssistantMessage.Role.
+type AssistantMessageRole string
+
+// AssistantStatus defines model for AssistantStatus.
+type AssistantStatus struct {
+	Configured        bool                   `json:"configured"`
+	Enabled           bool                   `json:"enabled"`
+	MessagesLeftToday int                    `json:"messagesLeftToday"`
+	Model             string                 `json:"model"`
+	Provider          string                 `json:"provider"`
+	Reason            *AssistantStatusReason `json:"reason"`
+}
+
+// AssistantStatusReason defines model for AssistantStatus.Reason.
+type AssistantStatusReason string
+
+// AssistantStep defines model for AssistantStep.
+type AssistantStep struct {
+	Status AssistantStepStatus `json:"status"`
+	Title  string              `json:"title"`
+	Tool   string              `json:"tool"`
+}
+
+// AssistantStepStatus defines model for AssistantStep.Status.
+type AssistantStepStatus string
 
 // Attachment defines model for Attachment.
 type Attachment struct {
@@ -753,6 +1073,11 @@ type ChangePasswordInput struct {
 	Password        *string `json:"password,omitempty"`
 }
 
+// CheckAiModelInput defines model for CheckAiModelInput.
+type CheckAiModelInput struct {
+	Model string `json:"model"`
+}
+
 // CleanupStats defines model for CleanupStats.
 type CleanupStats struct {
 	Configured       bool  `json:"configured"`
@@ -811,6 +1136,33 @@ type CommentPage struct {
 type CompleteChallengeInput struct {
 	Challenge *string `json:"challenge,omitempty"`
 	Code      *string `json:"code,omitempty"`
+}
+
+// ContextRef defines model for ContextRef.
+type ContextRef struct {
+	Id   string         `json:"id"`
+	Kind ContextRefKind `json:"kind"`
+}
+
+// ContextRefKind defines model for ContextRef.Kind.
+type ContextRefKind string
+
+// Conversation defines model for Conversation.
+type Conversation struct {
+	Actions   []AssistantAction  `json:"actions"`
+	CreatedAt time.Time          `json:"createdAt"`
+	Id        string             `json:"id"`
+	Messages  []AssistantMessage `json:"messages"`
+	Model     string             `json:"model"`
+	Provider  string             `json:"provider"`
+	Title     string             `json:"title"`
+	UpdatedAt time.Time          `json:"updatedAt"`
+}
+
+// ConversationPage defines model for ConversationPage.
+type ConversationPage struct {
+	Items      []Conversation `json:"items"`
+	NextBefore *string        `json:"nextBefore,omitempty"`
 }
 
 // CreateBoardInput defines model for CreateBoardInput.
@@ -885,11 +1237,35 @@ type CreateReleaseInput struct {
 	Name string `json:"name"`
 }
 
+// CreateTokenInput defines model for CreateTokenInput.
+type CreateTokenInput struct {
+	ExpiresInDays int    `json:"expiresInDays"`
+	Name          string `json:"name"`
+
+	// Scopes Defaults to read when omitted.
+	Scopes *[]TokenScope `json:"scopes,omitempty"`
+}
+
 // CreateWorklogInput defines model for CreateWorklogInput.
 type CreateWorklogInput struct {
 	Minutes  int    `json:"minutes"`
 	Note     string `json:"note"`
 	WorkedOn string `json:"workedOn"`
+}
+
+// CreatedToken defines model for CreatedToken.
+type CreatedToken struct {
+	CreatedAt  time.Time    `json:"createdAt"`
+	ExpiresAt  time.Time    `json:"expiresAt"`
+	Id         string       `json:"id"`
+	LastUsedAt *time.Time   `json:"lastUsedAt,omitempty"`
+	Name       string       `json:"name"`
+	Prefix     string       `json:"prefix"`
+	RevokedAt  *time.Time   `json:"revokedAt,omitempty"`
+	Scopes     []TokenScope `json:"scopes"`
+
+	// Secret Returned only on the first successful response. Never stored in the idempotency receipt; a replay returns the token view without secret.
+	Secret *string `json:"secret,omitempty"`
 }
 
 // CsvApplied defines model for CsvApplied.
@@ -1648,6 +2024,13 @@ type SaveDocInput struct {
 // ScalarValue defines model for ScalarValue.
 type ScalarValue = json.RawMessage
 
+// SendAssistantMessageInput defines model for SendAssistantMessageInput.
+type SendAssistantMessageInput struct {
+	Context        *ContextRef `json:"context,omitempty"`
+	ConversationId *string     `json:"conversationId,omitempty"`
+	Text           string      `json:"text"`
+}
+
 // SignInPolicyInput defines model for SignInPolicyInput.
 type SignInPolicyInput struct {
 	ExpectedVersion int64  `json:"expectedVersion"`
@@ -1771,12 +2154,39 @@ type TimingSummary struct {
 	ServerErrors int64   `json:"serverErrors"`
 }
 
+// Token defines model for Token.
+type Token struct {
+	CreatedAt  time.Time    `json:"createdAt"`
+	ExpiresAt  time.Time    `json:"expiresAt"`
+	Id         string       `json:"id"`
+	LastUsedAt *time.Time   `json:"lastUsedAt,omitempty"`
+	Name       string       `json:"name"`
+	Owner      *Person      `json:"owner,omitempty"`
+	Prefix     string       `json:"prefix"`
+	RevokedAt  *time.Time   `json:"revokedAt,omitempty"`
+	Scopes     []TokenScope `json:"scopes"`
+}
+
+// TokenScope defines model for TokenScope.
+type TokenScope string
+
 // TotpSetup defines model for TotpSetup.
 type TotpSetup struct {
 	ExpiresAt  time.Time `json:"expiresAt"`
 	Secret     string    `json:"secret"`
 	SessionTag *string   `json:"sessionTag,omitempty"`
 	Uri        string    `json:"uri"`
+}
+
+// UpdateAiSettingsInput defines model for UpdateAiSettingsInput.
+type UpdateAiSettingsInput struct {
+	DailyMessagesPerUser int                    `json:"dailyMessagesPerUser"`
+	Enabled              bool                   `json:"enabled"`
+	ExpectedVersion      int64                  `json:"expectedVersion"`
+	Model                string                 `json:"model"`
+	MonthlyTokens        int64                  `json:"monthlyTokens"`
+	ProviderConfig       *AiProviderConfigInput `json:"providerConfig,omitempty"`
+	TokenMaxDays         int                    `json:"tokenMaxDays"`
 }
 
 // UpdateBoardInput defines model for UpdateBoardInput.
@@ -1885,6 +2295,30 @@ type Error = APIError
 // Healthy defines model for Healthy.
 type Healthy = Health
 
+// CreateTokenParams defines parameters for CreateToken.
+type CreateTokenParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// RevokeMyTokenParams defines parameters for RevokeMyToken.
+type RevokeMyTokenParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// UpdateAiSettingsParams defines parameters for UpdateAiSettings.
+type UpdateAiSettingsParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// CheckAiModelParams defines parameters for CheckAiModel.
+type CheckAiModelParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
 // GetAuditLogParams defines parameters for GetAuditLog.
 type GetAuditLogParams struct {
 	Before   *string `form:"before,omitempty" json:"before,omitempty"`
@@ -1930,8 +2364,26 @@ type SetSignInPolicyParams struct {
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
 
+// RevokeAnyTokenParams defines parameters for RevokeAnyToken.
+type RevokeAnyTokenParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
 // UpdateWorkspaceSettingsParams defines parameters for UpdateWorkspaceSettings.
 type UpdateWorkspaceSettingsParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// ListConversationsParams defines parameters for ListConversations.
+type ListConversationsParams struct {
+	Before *string `form:"before,omitempty" json:"before,omitempty"`
+	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// DeleteConversationParams defines parameters for DeleteConversation.
+type DeleteConversationParams struct {
 	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
@@ -2413,6 +2865,18 @@ type EditWorklogParams struct {
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
 
+// CreateTokenJSONRequestBody defines body for CreateToken for application/json ContentType.
+type CreateTokenJSONRequestBody = CreateTokenInput
+
+// RevokeMyTokenJSONRequestBody defines body for RevokeMyToken for application/json ContentType.
+type RevokeMyTokenJSONRequestBody = EmptyAction
+
+// UpdateAiSettingsJSONRequestBody defines body for UpdateAiSettings for application/json ContentType.
+type UpdateAiSettingsJSONRequestBody = UpdateAiSettingsInput
+
+// CheckAiModelJSONRequestBody defines body for CheckAiModel for application/json ContentType.
+type CheckAiModelJSONRequestBody = CheckAiModelInput
+
 // IssueHandoffJSONRequestBody defines body for IssueHandoff for application/json ContentType.
 type IssueHandoffJSONRequestBody = HandoffInput
 
@@ -2428,8 +2892,20 @@ type DismissAccessRequestJSONRequestBody = EmptyAction
 // SetSignInPolicyJSONRequestBody defines body for SetSignInPolicy for application/json ContentType.
 type SetSignInPolicyJSONRequestBody = SignInPolicyInput
 
+// RevokeAnyTokenJSONRequestBody defines body for RevokeAnyToken for application/json ContentType.
+type RevokeAnyTokenJSONRequestBody = EmptyAction
+
 // UpdateWorkspaceSettingsJSONRequestBody defines body for UpdateWorkspaceSettings for application/json ContentType.
 type UpdateWorkspaceSettingsJSONRequestBody = UpdateWorkspaceInput
+
+// DecideAssistantActionJSONRequestBody defines body for DecideAssistantAction for application/json ContentType.
+type DecideAssistantActionJSONRequestBody = AssistantDecisionInput
+
+// DeleteConversationJSONRequestBody defines body for DeleteConversation for application/json ContentType.
+type DeleteConversationJSONRequestBody = EmptyAction
+
+// SendAssistantMessageJSONRequestBody defines body for SendAssistantMessage for application/json ContentType.
+type SendAssistantMessageJSONRequestBody = SendAssistantMessageInput
 
 // RemoveAttachmentJSONRequestBody defines body for RemoveAttachment for application/json ContentType.
 type RemoveAttachmentJSONRequestBody = EmptyAction

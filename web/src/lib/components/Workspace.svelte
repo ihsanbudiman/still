@@ -9,6 +9,8 @@
   import { failure, retryable } from '$lib/state/requests';
   import RefreshWarning from './RefreshWarning.svelte';
   import { lastProject, useSession } from '$lib/state/session';
+  import { provideAssistant } from '$lib/features/assistant/context.svelte';
+  import AssistantPanel from '$lib/features/assistant/AssistantPanel.svelte';
   import * as Dialog from './ui/dialog';
   import { Button } from './ui/button';
   import Notice from './Notice.svelte';
@@ -24,6 +26,7 @@
   const session = useSession();
   const client = useQueryClient();
   const rechecking = useProjectRechecks();
+  const assistant = provideAssistant();
   const projectsKey = [...session.scope, 'projects'];
   const list = createQuery(() => ({
     queryKey: projectsKey,
@@ -41,6 +44,10 @@
   onDestroy(() => {
     active = false;
   });
+  function signOut() {
+    assistant.resetForSignOut();
+    return session.signOut();
+  }
 
   async function created(project: Project) {
     await client.cancelQueries({ queryKey: projectsKey });
@@ -53,7 +60,7 @@
 </script>
 
 {#if list.isError && (!list.data || !retryable(list.error))}
-  <Notice message={failure(list.error)} retry={() => list.refetch()} signOut={session.signOut} />
+  <Notice message={failure(list.error)} retry={() => list.refetch()} {signOut} />
 {:else if list.isPending}
   <Notice message="Loading projects…" />
 {:else if project && rechecking.has(project.id)}
@@ -98,9 +105,7 @@
         <Button variant="outline" href="/admin/general">Workspace settings</Button>
       {/if}
       <Button variant="outline" href="/account">Account security</Button>
-      <Button variant="ghost" onclick={session.signOut} disabled={session.signingOut}>
-        Sign out
-      </Button>
+      <Button variant="ghost" onclick={signOut} disabled={session.signingOut}>Sign out</Button>
     </div>
   </main>
 {/if}
@@ -113,3 +118,4 @@
     {#if creating}<CreateProject {created} />{/if}
   </Dialog.Root>
 {/if}
+<AssistantPanel />

@@ -172,6 +172,8 @@ func requiredFields(body []byte, dst any) bool {
 		return in.Selection.Scope != "" && in.PreviewId != "" && has("expectedRevision")
 	case *api.UpdateMemberInput:
 		return has("expectedVersion", "active", "role")
+	case *api.UpdateAiSettingsInput:
+		return has("enabled", "model", "dailyMessagesPerUser", "monthlyTokens", "tokenMaxDays", "expectedVersion")
 	case *api.SignInPolicyInput:
 		return has("expectedVersion", "requireTotp", "joinDomain", "passwordEnabled")
 	case *api.ProjectAccessInput:

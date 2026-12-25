@@ -142,6 +142,22 @@ var permissionRoutes = map[string]permissionRoute{
 	"previewCsvExport":        {"POST", "/api/v1/projects/{key}/csv/export-preview", projectEditor, 200},
 	"exportCsv":               {"POST", "/api/v1/projects/{key}/csv/export", projectEditor, 200},
 	"getOperations":           {"GET", "/api/v1/admin/operations", workspaceAdmin, 200},
+	"getAssistant":            {"GET", "/api/v1/assistant", self, 200},
+	"listConversations":       {"GET", "/api/v1/assistant/conversations", self, 200},
+	"getConversation":         {"GET", "/api/v1/assistant/conversations/{id}", self, 200},
+	"deleteConversation":      {"DELETE", "/api/v1/assistant/conversations/{id}", self, 200},
+	"sendAssistantMessage":    {"POST", "/api/v1/assistant/messages", self, 200},
+	"continueConversation":    {"POST", "/api/v1/assistant/conversations/{id}/continue", self, 200},
+	"decideAssistantAction":   {"POST", "/api/v1/assistant/actions/{id}/decision", self, 200},
+	"getAiSettings":           {"GET", "/api/v1/admin/ai", workspaceAdmin, 200},
+	"updateAiSettings":        {"PATCH", "/api/v1/admin/ai", workspaceAdmin, 200},
+	"checkAiModel":            {"POST", "/api/v1/admin/ai/check", workspaceAdmin, 200},
+	"getAiUsage":              {"GET", "/api/v1/admin/ai/usage", workspaceAdmin, 200},
+	"listMyTokens":            {"GET", "/api/v1/account/tokens", self, 200},
+	"createToken":             {"POST", "/api/v1/account/tokens", self, 201},
+	"revokeMyToken":           {"DELETE", "/api/v1/account/tokens/{id}", self, 200},
+	"listAllTokens":           {"GET", "/api/v1/admin/tokens", workspaceAdmin, 200},
+	"revokeAnyToken":          {"DELETE", "/api/v1/admin/tokens/{id}", workspaceAdmin, 200},
 }
 
 // Deliberately only parse the paths / method / operationId outline used by

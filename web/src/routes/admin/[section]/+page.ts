@@ -9,7 +9,9 @@ const sections = [
   'fields',
   'security',
   'audit',
-  'operations'
+  'operations',
+  'ai',
+  'tokens'
 ] as const;
 
 export const load: PageLoad = ({ params }) => {

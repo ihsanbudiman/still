@@ -6,6 +6,7 @@
   import { failure } from '$lib/state/requests';
   import { goto } from '$app/navigation';
   import {
+    Bot,
     CircleUserRound,
     FileText,
     Files,
@@ -23,6 +24,8 @@
   import { useDirectory } from '$lib/features/docs/queries';
   import { pagePath } from '$lib/features/docs/pages';
   import IssueType from '$lib/features/board/IssueType.svelte';
+  import { useAssistant } from '$lib/features/assistant/context.svelte';
+  import { canShowEntry } from '$lib/features/assistant/availability';
 
   let {
     issues,
@@ -43,8 +46,20 @@
   } = $props();
 
   const projectKey = $derived(project.key);
+  const session = useSession();
+  const assistant = useAssistant();
+  const admin = $derived(session.me.permissions.includes('workspace.admin'));
   const commands = $derived([
     ...(canWrite ? [{ name: 'Create issue', icon: Plus, run: () => create() }] : []),
+    ...(assistant && canShowEntry(assistant.status, admin)
+      ? [
+          {
+            name: 'Ask assistant',
+            icon: Bot,
+            run: () => assistant.openPanel()
+          }
+        ]
+      : []),
     ...views.map((view) => ({
       name: 'Go to ' + view.name.toLowerCase(),
       icon: view.icon,
@@ -63,7 +78,6 @@
   let input: HTMLInputElement | null = $state(null);
   let searchWidth = $state(580);
   let query = $state('');
-  const session = useSession();
   const term = $derived(query.trim());
   let submitted = $state('');
   $effect(() => {

@@ -157,6 +157,11 @@ Save the page or issue before attaching files. Each upload accepts **one file up
 - **Visibility and operations:** Review workspace audit/activity and **Operations** metrics for request timings, connection waits, cache errors, and attachment cleanup.
 - **Offline CSV import and export:** Administrators can import an offline Jira CSV after reviewing field mappings and validation messages. Members and administrators can export matching issues from **All issues**. See the [CSV guide and example](docs/operations/csv.md).
 
+### AI assistant and MCP
+
+- **AI assistant:** Off by default. An administrator tests and enables an allowed model, then sets limits for messages per person per day, tokens per month and token lifetime. Answers stream in a side panel, and every change waits for **Approve** or **Reject**. Conversations are private. See the [AI assistant and MCP guide](docs/operations/ai-and-mcp.md).
+- **MCP server:** Connect Claude Code or another MCP client to `/mcp` with a personal access token. Clients use the same tools and API permissions as the person. New tokens are read-only by default, expire and can be revoked. See the [AI assistant and MCP guide](docs/operations/ai-and-mcp.md).
+
 ## Architecture
 
 ```mermaid

@@ -167,6 +167,9 @@ func (h *handlers) modify(w http.ResponseWriter, r *http.Request, action string,
 				codes, err = replaceCodes(ctx, tx, a)
 			case "password.change":
 				_, err = tx.Exec(ctx, `UPDATE users SET password_hash=$2 WHERE id=$1`, a.UserID, replacement)
+				if err == nil {
+					err = revokeTokens(ctx, tx, a)
+				}
 			default:
 				return errPolicy
 			}

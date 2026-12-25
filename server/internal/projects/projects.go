@@ -141,9 +141,9 @@ func create(ctx context.Context, tx *change.Tx, input api.CreateProjectInput) (a
 		return api.Project{}, err
 	}
 	_, err = tx.DB().Exec(ctx, `INSERT INTO audit_log(workspace_id,project_id,actor_id,source,action,subject,detail,after_state)
-		SELECT workspace_id,id,$2,'api','project.create',key,name,
+		SELECT workspace_id,id,$2,$3,'project.create',key,name,
 			jsonb_build_object('key',key,'leadId',lead_id,'visibility',visibility)
-		FROM projects WHERE id=$1`, id, tx.Actor.UserID)
+		FROM projects WHERE id=$1`, id, tx.Actor.UserID, change.Source(ctx, "api"))
 	if err != nil {
 		return api.Project{}, err
 	}

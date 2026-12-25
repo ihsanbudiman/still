@@ -37,7 +37,9 @@ export function returnPath(value: string | null) {
     path === '/' ||
     path === '/inbox' ||
     path === '/account' ||
-    /^\/admin\/(general|people|roles|projects|fields|security|audit|operations)$/.test(path) ||
+    /^\/admin\/(general|people|roles|projects|fields|security|ai|tokens|audit|operations)$/.test(
+      path
+    ) ||
     /^\/p\/[a-z][a-z0-9]{1,9}\/settings\/(general|board|access|data)$/i.test(path) ||
     (path.startsWith('/docs/') && validBoardId(path.slice(6))) ||
     /^\/p\/[a-z][a-z0-9]{1,9}(?:\/(?:board|backlog|issues|timeline|burndown|docs))?$/i.test(path) ||

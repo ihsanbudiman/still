@@ -32,6 +32,8 @@ describe('login return paths', () => {
   it.each([
     '/admin/security',
     '/admin/people',
+    '/admin/ai',
+    '/admin/tokens',
     '/account',
     '/p/AB/settings/access',
     '/p/AB/settings/board',

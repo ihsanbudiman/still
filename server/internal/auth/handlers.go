@@ -30,14 +30,14 @@ func Register(mux *http.ServeMux, pool *pgxpool.Pool, secure bool) {
 	mux.HandleFunc("POST /api/v1/auth/requests", h.requestAccess)
 	mux.HandleFunc("POST /api/v1/auth/invitations/accept", h.accept)
 	mux.HandleFunc("POST /api/v1/auth/password/reset", h.reset)
-	mux.HandleFunc("GET /api/v1/me/security", Require(pool, h.security))
-	mux.HandleFunc("POST /api/v1/me/security/setup", Require(pool, h.setup))
-	mux.HandleFunc("POST /api/v1/me/security/confirm", Require(pool, h.factorAction("totp.enable")))
-	mux.HandleFunc("POST /api/v1/me/security/recovery-codes", Require(pool, h.factorAction("recovery.rotate")))
-	mux.HandleFunc("POST /api/v1/me/security/disable", Require(pool, h.factorAction("totp.disable")))
-	mux.HandleFunc("POST /api/v1/me/password", Require(pool, h.changePassword))
+	mux.HandleFunc("GET /api/v1/me/security", requireCookie(pool, h.security))
+	mux.HandleFunc("POST /api/v1/me/security/setup", requireCookie(pool, h.setup))
+	mux.HandleFunc("POST /api/v1/me/security/confirm", requireCookie(pool, h.factorAction("totp.enable")))
+	mux.HandleFunc("POST /api/v1/me/security/recovery-codes", requireCookie(pool, h.factorAction("recovery.rotate")))
+	mux.HandleFunc("POST /api/v1/me/security/disable", requireCookie(pool, h.factorAction("totp.disable")))
+	mux.HandleFunc("POST /api/v1/me/password", requireCookie(pool, h.changePassword))
 	mux.HandleFunc("POST /api/v1/auth/login", h.login)
-	mux.HandleFunc("POST /api/v1/auth/logout", Require(pool, h.logout))
+	mux.HandleFunc("POST /api/v1/auth/logout", requireCookie(pool, h.logout))
 	mux.HandleFunc("GET /api/v1/me", Require(pool, h.me))
 	mux.HandleFunc("GET /api/v1/members", Require(pool, h.members))
 }
@@ -150,7 +150,10 @@ const profile = ` SELECT u.id, u.name, w.id, w.name, m.role,w.timezone,w.week_st
 	FROM memberships m JOIN users u ON u.id = m.user_id JOIN workspaces w ON w.id = m.workspace_id`
 
 func readProfile(row pgx.Row, tag string) (api.Me, error) {
-	me := api.Me{SessionTag: &tag}
+	var me api.Me
+	if tag != "" {
+		me.SessionTag = &tag
+	}
 	err := row.Scan(&me.User.Id, &me.User.Name, &me.Workspace.Id, &me.Workspace.Name, &me.Role, &me.Timezone, &me.WeekStart, &me.Permissions)
 	return me, err
 }
@@ -158,10 +161,12 @@ func readProfile(row pgx.Row, tag string) (api.Me, error) {
 func (h *handlers) me(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	a := Actor(ctx)
+	// A trusted credential has no browser session to mark.
+	session, _ := ctx.Value(sessionKey{}).(sessionSnapshot)
 	var me api.Me
 	err := h.sessionRead(ctx, func(tx pgx.Tx) error {
 		var err error
-		me, err = readProfile(tx.QueryRow(ctx, profile+profileWhere, a.WorkspaceID, a.UserID), capturedSession(ctx).tag)
+		me, err = readProfile(tx.QueryRow(ctx, profile+profileWhere, a.WorkspaceID, a.UserID), session.tag)
 		return err
 	})
 	if err != nil {

@@ -27,6 +27,7 @@ type sessionSnapshot struct {
 	second  bool
 }
 
+// Only handlers behind requireCookie may assume that a session exists.
 func capturedSession(ctx context.Context) sessionSnapshot {
 	return ctx.Value(sessionKey{}).(sessionSnapshot)
 }
@@ -42,10 +43,14 @@ const validSession = `
 	AND s.second_factor = EXISTS (
 		SELECT FROM totp_factors f WHERE f.workspace_id=s.workspace_id AND f.user_id=s.user_id)`
 
-// Current rechecks the cookie and the authority captured by Require. Call it
-// in a fresh statement after acquiring any locks that might have blocked.
+// Current rechecks the cookie or trusted credential and the authority captured
+// by Require. Call it in a fresh statement after acquiring any locks that might
+// have blocked.
 func Current(ctx context.Context, db pgx.Tx) (bool, error) {
 	a, ok := ctx.Value(actorKey{}).(access.Actor)
+	if c, trusted := ctx.Value(credentialKey{}).(credentialSnapshot); ok && trusted {
+		return c.current(ctx, db, a)
+	}
 	session, captured := ctx.Value(sessionKey{}).(sessionSnapshot)
 	if !ok || !captured {
 		return false, nil
@@ -67,19 +72,22 @@ func tokenHash(token string) []byte {
 	return sum[:]
 }
 
+// Require accepts the session cookie, or a principal that Go code attached to
+// the context with WithPrincipal. A principal always wins over a cookie.
 func Require(pool *pgxpool.Pool, handler http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		cookie, err := r.Cookie(CookieName)
-		if err != nil || cookie.Value == "" {
-			unauthorized(w)
-			return
+		var ctx context.Context
+		var err error
+		if p, trusted := r.Context().Value(principalKey{}).(Principal); trusted {
+			ctx, err = p.authenticate(r.Context(), pool)
+		} else {
+			cookie, missing := r.Cookie(CookieName)
+			if missing != nil || cookie.Value == "" {
+				unauthorized(w)
+				return
+			}
+			ctx, err = authenticateSession(r.Context(), pool, tokenHash(cookie.Value))
 		}
-		var actor access.Actor
-		session := sessionSnapshot{hash: tokenHash(cookie.Value)}
-		var due bool
-		err = pool.QueryRow(r.Context(), `SELECT s.workspace_id, s.user_id, m.role, s.auth_version, s.second_factor, s.session_tag,
-			m.last_active_at IS NULL OR m.last_active_at < statement_timestamp()-interval '5 minutes'`+validSession, session.hash).
-			Scan(&actor.WorkspaceID, &actor.UserID, &actor.Role, &session.version, &session.second, &session.tag, &due)
 		if errors.Is(err, pgx.ErrNoRows) {
 			unauthorized(w)
 			return
@@ -88,20 +96,65 @@ func Require(pool *pgxpool.Pool, handler http.HandlerFunc) http.HandlerFunc {
 			failed(w)
 			return
 		}
-		ctx := context.WithValue(r.Context(), actorKey{}, actor)
-		ctx = context.WithValue(ctx, sessionKey{}, session)
-		if due {
-			// Best-effort telemetry only. Never queue a read behind an
-			// administrator or update the membership's policy version.
-			_, _ = pool.Exec(ctx, `WITH available AS (
-				SELECT id FROM workspaces WHERE id=$1 FOR SHARE SKIP LOCKED)
-				UPDATE memberships SET last_active_at=statement_timestamp()
-				FROM available WHERE workspace_id=available.id AND user_id=$2 AND active
-				AND (last_active_at IS NULL OR last_active_at<statement_timestamp()-interval '5 minutes')`,
-				actor.WorkspaceID, actor.UserID)
-		}
 		handler(w, r.WithContext(ctx))
 	}
+}
+
+// RejectPrincipal writes 403 when Go code attached a trusted principal to the
+// request context. Browser-only routes call it so in-process callers cannot
+// reach them, whatever principal they carry.
+func RejectPrincipal(w http.ResponseWriter, r *http.Request) bool {
+	if r.Context().Value(principalKey{}) != nil {
+		httpx.Error(w, http.StatusForbidden, "forbidden", "Use Still in a browser for this request.")
+		return true
+	}
+	return false
+}
+
+// RequireBrowser authenticates a browser session and refuses in-process
+// principals. Sign-in, account, assistant and token routes use it.
+func RequireBrowser(pool *pgxpool.Pool, handler http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if RejectPrincipal(w, r) {
+			return
+		}
+		Require(pool, handler)(w, r)
+	}
+}
+
+// Sign-in and account security act on the browser's own session. In-process
+// callers can never reach them, whatever principal they carry.
+func requireCookie(pool *pgxpool.Pool, handler http.HandlerFunc) http.HandlerFunc {
+	return RequireBrowser(pool, handler)
+}
+
+func authenticateSession(ctx context.Context, pool *pgxpool.Pool, hash []byte) (context.Context, error) {
+	var actor access.Actor
+	session := sessionSnapshot{hash: hash}
+	var due bool
+	err := pool.QueryRow(ctx, `SELECT s.workspace_id, s.user_id, m.role, s.auth_version, s.second_factor, s.session_tag,
+		`+activityDue+validSession, session.hash).
+		Scan(&actor.WorkspaceID, &actor.UserID, &actor.Role, &session.version, &session.second, &session.tag, &due)
+	if err != nil {
+		return nil, err
+	}
+	if due {
+		touch(ctx, pool, actor)
+	}
+	return context.WithValue(context.WithValue(ctx, actorKey{}, actor), sessionKey{}, session), nil
+}
+
+const activityDue = `m.last_active_at IS NULL OR m.last_active_at < statement_timestamp()-interval '5 minutes'`
+
+// Best-effort telemetry only. Never queue a read behind an administrator or
+// update the membership's policy version.
+func touch(ctx context.Context, pool *pgxpool.Pool, actor access.Actor) {
+	_, _ = pool.Exec(ctx, `WITH available AS (
+		SELECT id FROM workspaces WHERE id=$1 FOR SHARE SKIP LOCKED)
+		UPDATE memberships SET last_active_at=statement_timestamp()
+		FROM available WHERE workspace_id=available.id AND user_id=$2 AND active
+		AND (last_active_at IS NULL OR last_active_at<statement_timestamp()-interval '5 minutes')`,
+		actor.WorkspaceID, actor.UserID)
 }
 
 func (h *handlers) sessionCookie(token string, maxAge int) *http.Cookie {

@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { untrack, type Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import { focusWhenScrollable } from '$lib/scrollable';
   import { page } from '$app/state';
-  import { ChevronDown, ChevronUp, Flag, Maximize2, Timer, X } from '@lucide/svelte';
+  import { Bot, ChevronDown, ChevronUp, Flag, Maximize2, Timer, X } from '@lucide/svelte';
   import { Dialog } from 'bits-ui';
   import { createQuery } from '@tanstack/svelte-query';
   import {
@@ -35,6 +35,8 @@
   import IssueActions from '../issues/IssueActions.svelte';
   import RichDraft from '../issues/RichDraft.svelte';
   import Children from '../issues/Children.svelte';
+  import { useAssistant } from '$lib/features/assistant/context.svelte';
+  import { canShowEntry } from '$lib/features/assistant/availability';
 
   let {
     issueKey,
@@ -42,6 +44,7 @@
     group,
     board,
     direct,
+    suspended = false,
     close,
     move,
     pending,
@@ -59,6 +62,7 @@
     group: BoardGroup;
     board: Board;
     direct: boolean;
+    suspended?: boolean;
     close: () => void;
     move?: (request: Move) => void;
     pending: boolean;
@@ -73,6 +77,9 @@
   } = $props();
 
   const session = useSession();
+  const assistant = useAssistant();
+  const admin = $derived(session.me.permissions.includes('workspace.admin'));
+  const showAssistant = $derived(!!assistant && canShowEntry(assistant.status, admin));
   let expanded = $state(untrack(() => direct));
   let viewportHeight = $state(0);
   let propertiesHeight = $state(0);
@@ -162,6 +169,36 @@
             }
           : detail
   );
+
+  $effect(() => {
+    if (!assistant) return;
+    const current = issue;
+    if (!current) return;
+    const info = {
+      id: current.id,
+      key: current.key,
+      title: current.title,
+      inPanel: !direct
+    };
+    assistant.setIssue(info);
+    return () => assistant.clearIssue(info.id);
+  });
+
+  let wasSuspended = false;
+  $effect(() => {
+    const now = suspended;
+    if (wasSuspended && !now) {
+      void tick().then(() => {
+        if (document.activeElement !== document.body) return;
+        const root = document.querySelector<HTMLElement>('[data-issue-panel]');
+        const first = root?.querySelector<HTMLElement>(
+          'button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]'
+        );
+        first?.focus({ preventScroll: true });
+      });
+    }
+    wasSuspended = now;
+  });
 
   async function saved(result: Issue, preserveRank = false) {
     if (result.key !== parsed?.key || result.number !== parsed?.number) return;
@@ -277,6 +314,18 @@
       <span class="truncate font-medium">{parsed?.key ?? 'Issue'}</span>
     {/if}
     <span class="grow"></span>
+    {#if showAssistant && issue}
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label="Ask assistant"
+        title="Ask assistant"
+        aria-keyshortcuts="A"
+        onclick={() => assistant?.openPanel()}
+      >
+        <Bot />
+      </Button>
+    {/if}
     {#if issue && !fallback}
       <Watchers {projectId} issueId={issue.id} {refresh} />
     {/if}
@@ -424,7 +473,14 @@
   <div class="footer" bind:this={footer}></div>
 {/snippet}
 {#if direct}
-  <article aria-label="Issue" class="flex flex-col flex-1 min-h-0">
+  <article
+    aria-label="Issue"
+    class="flex flex-col flex-1 min-h-0"
+    data-issue-panel
+    hidden={suspended}
+    inert={suspended}
+    aria-hidden={suspended || undefined}
+  >
     {@render content()}
   </article>
 {:else}
@@ -440,8 +496,15 @@
         onCloseAutoFocus={restoreCard}
         onkeydown={listShortcut}
         class="panel"
+        data-issue-panel
+        hidden={suspended}
+        inert={suspended}
+        aria-hidden={suspended || undefined}
         onEscapeKeydown={(e) => {
-          if (e.isComposing) e.preventDefault();
+          if (e.isComposing || suspended) e.preventDefault();
+        }}
+        onInteractOutside={(e) => {
+          if (suspended) e.preventDefault();
         }}
       >
         <Dialog.Title class="sr-only">{issue?.title ?? parsed?.key ?? 'Issue'}</Dialog.Title>

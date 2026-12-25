@@ -1,8 +1,8 @@
 # Still — implementation plan and tracker
 
-**Status** · Release 1 passed local review and QA on 23 December 2026. See the [verification results and performance limits](docs/quality/README.md#release-1-verification).
+**Status** · Release 1 passed local review and QA on 23 December 2026. See the [verification results and performance limits](docs/quality/README.md#release-1-verification). The AI assistant and MCP work (M10–M13) is implemented against the fake provider; no real model has been tried. Claude Code has connected to the MCP server, but no AI has used the tools through it. See [M10–M13 notes](docs/quality/m10-m13.md).
 
-**Release scope** · M0–M7, offline CSV included. External integrations are deferred.
+**Release scope** · M0–M7, offline CSV included. M10–M13 add the AI assistant and MCP and are in review. M14 (OAuth) is not planned. External integrations (M8–M9) are deferred.
 
 **Product reference** · [Interactive Still mockup](mockups/list-view.html). Warung POS is a fictional project inside Still, not the application to build.
 
@@ -30,6 +30,11 @@ Use the milestone table for status and the checkboxes for work. Assign an owner 
 | UI | Match the interactive mockup across pages, dialogs and keyboard states | M0–M7 | In review | [Page checks and evidence](docs/quality/ui-parity.md) |
 | M8 | GitHub integration | M7 | Deferred | D7 |
 | M9 | Jira Cloud and Confluence transfers | M7; independent of M8 | Deferred | D7 |
+| M10 | Tool registry | M7 | Done | [M10–M13 notes](docs/quality/m10-m13.md#m10) |
+| M11 | MCP server and personal tokens | M10 | In review | [M11 notes](docs/quality/m10-m13.md#m11) |
+| M12 | Read-only assistant | M10; independent of M11 | In review | [M12 notes](docs/quality/m10-m13.md#m12) |
+| M13 | Assistant actions | M12 | In review | [M13 notes](docs/quality/m10-m13.md#m13) |
+| M14 | OAuth for hosted clients | M11 | Not planned | Only if a client cannot use a personal token |
 
 ## Design gates
 
@@ -143,6 +148,39 @@ Workspace administration is workspace-scoped. Project moderation and configurati
 
 - [ ] Implement background import/export jobs with mapping, preview, progress, resumable checkpoints and a skipped-item report.
 - [ ] **Accept:** Restarting an interrupted transfer cannot duplicate entities. Verify links, permissions and unsupported-content reporting with isolated fixtures before any authorized live integration test.
+
+### M10 — Tool registry
+
+- [x] Define 56 tools in 8 areas with schemas, scopes, risk levels and descriptions in `server/internal/tools`. Map 99 of the 132 OpenAPI operations to tools and list the other 33 with a reason.
+- [x] Run every tool through the existing API handlers with the caller's principal, so permissions, private-project checks, validation, locking, history and retries stay in one place. Record `mcp` or `assistant` as the change source.
+- [x] Convert Markdown to and from Still rich text without silently losing mentions, issue chips, files or live story blocks.
+- [x] **Accept:** Every API operation is mapped or explicitly excluded. Role and private-project checks run through tools. Covered by the registry, coverage, principal and full-tool integration tests in [M10–M13 notes](docs/quality/m10-m13.md#m10).
+
+### M11 — MCP server and personal tokens
+
+- [x] Serve Streamable HTTP at `/mcp` with the official Go SDK. Accept only personal tokens in an `Authorization: Bearer` header, never cookies or query parameters. Allow a missing `Origin` and reject a wrong one.
+- [x] Add personal access tokens: hashed, shown once, expiring and revocable, read-only by default. Add admin list and revocation and the workspace maximum lifetime. Record token creation and revocation in the audit log.
+- [x] **Accept:** A client can plan a sprint and edit a page, and revoking a token or deactivating its owner blocks the next call. The Go MCP client integration test and token tests cover this against the fake application; Claude Code has also connected, as a connection check only.
+- [ ] Use the tools from a real MCP client such as Claude Code.
+
+### M12 — Read-only assistant
+
+- [x] Add the side panel, private conversations, streaming answers with same-origin links, a stop button and context from the current project, issue or page.
+- [x] Support Anthropic-compatible and OpenAI-compatible providers, with a connection check that proves streaming and tool use before a model can be enabled.
+- [x] Add the company switch, model choice, daily and monthly limits, token lifetime limit, usage view and audit entries. Keep the assistant off when no provider is configured and keep Still working during a provider outage.
+- [x] **Accept:** Answers cite issues and pages with same-origin links and conversations stay private. Fake-provider tests cover both formats, read tool rounds, limits, usage and link rendering rules. A real model and browser test are still open.
+- [ ] Try a real model provider and key. Run `server/internal/tools/testdata/choices.json` against it; this may cost money.
+- [ ] Browser tests for the assistant panel and admin pages.
+
+### M13 — Assistant actions
+
+- [x] Show a server-built card with **Approve** and **Reject** before every write. Keep pending approvals after a refresh and recheck permissions and versions on approval. Confirm high-impact actions one at a time.
+- [x] Never run a write tool during generation. Run an approved action once with its stored arguments and action ID as the idempotency key, so retries do not apply a change twice.
+- [x] **Accept:** Nothing is written without approval, retries never apply a change twice, and hostile text in an issue or page cannot bypass approval. Covered by the assistant integration, preview and action-card tests. Browser tests for the panel and cards are still open.
+
+### M14 — OAuth for hosted clients
+
+Not planned. It is optional and needs a public HTTPS address. Build it only if a client cannot use a personal token. It would allow OAuth discovery through the path guard, which currently returns 404 for `/.well-known/`.
 
 ## Implementation decisions
 

@@ -5,10 +5,23 @@
   import Projects from './Projects.svelte';
   import Fields from './Fields.svelte';
   import Audit from './Audit.svelte';
+  import Ai from './Ai.svelte';
+  import Tokens from './Tokens.svelte';
   let {
     section
-  }: { section: 'general' | 'people' | 'roles' | 'projects' | 'fields' | 'security' | 'audit' } =
-    $props();
+  }: {
+    section:
+      | 'general'
+      | 'people'
+      | 'roles'
+      | 'projects'
+      | 'fields'
+      | 'security'
+      | 'audit'
+      | 'operations'
+      | 'ai'
+      | 'tokens';
+  } = $props();
 </script>
 
 {#if section === 'general' || section === 'security'}
@@ -21,6 +34,10 @@
   <Projects />
 {:else if section === 'fields'}
   <Fields />
+{:else if section === 'ai'}
+  <Ai />
+{:else if section === 'tokens'}
+  <Tokens />
 {:else}
   <Audit />
 {/if}

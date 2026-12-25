@@ -28,12 +28,13 @@ const (
 	attachments
 	identity
 	probes
+	mcp
 	workspace
 	project
 	groups
 )
 
-var names = [groups]string{"API reads", "API writes", "Burndown", "CSV", "Attachments", "Sign-in and account", "Health probes", "Workspace", "Project"}
+var names = [groups]string{"API reads", "API writes", "Burndown", "CSV", "Attachments", "Sign-in and account", "Health probes", "MCP", "Workspace", "Project"}
 
 type series struct {
 	count, clientErrors, serverErrors, cancelled int64
@@ -137,6 +138,8 @@ func classify(r *http.Request) group {
 	switch {
 	case r.URL.Path == "/readyz" || r.URL.Path == "/healthz":
 		return probes
+	case r.URL.Path == "/mcp":
+		return mcp
 	case strings.Contains(r.Pattern, "/auth/") || strings.Contains(r.Pattern, "/me/"):
 		return identity
 	case strings.HasSuffix(r.Pattern, "/burndown"):
@@ -154,7 +157,7 @@ func classify(r *http.Request) group {
 
 func (m *Monitor) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/readyz" && r.URL.Path != "/healthz" {
+		if !strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/readyz" && r.URL.Path != "/healthz" && r.URL.Path != "/mcp" {
 			next.ServeHTTP(w, r)
 			return
 		}
