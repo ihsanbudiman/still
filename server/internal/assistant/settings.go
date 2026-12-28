@@ -432,7 +432,7 @@ func settingsUsage(ctx context.Context, tx *change.Tx, d Deps) (any, error) {
 	}
 	rows, err := tx.DB().Query(ctx, `SELECT u.id, u.name,
 		COALESCE(SUM(x.messages),0)::int, COALESCE(SUM(x.input_tokens),0), COALESCE(SUM(x.output_tokens),0)
-		FROM memberships m JOIN users u ON u.id=m.user_id
+		FROM memberships m JOIN users u ON u.id=m.user_id AND u.kind='person'
 		LEFT JOIN ai_usage x ON x.workspace_id=m.workspace_id AND x.user_id=m.user_id
 			AND x.created_at >= $2 AND x.created_at < $3
 		WHERE m.workspace_id=$1

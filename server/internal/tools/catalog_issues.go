@@ -164,6 +164,20 @@ var issueTools = []Tool{
 		},
 	},
 	{
+		Name: "get_issue_development", Title: "Get issue development", Area: Issues, Scope: ScopeRead, Risk: RiskRead, Role: "viewer",
+		Description: "Returns the development activity linked to one issue: whether GitHub is connected, a suggested branch name, the repositories where a branch can be created, linked branches, and linked pull requests with their checks. " +
+			"Open pull requests come first, then the newest. For the issue itself use get_issue. Read-only; creating a branch on GitHub is not offered to a model. Any role with access to the project.",
+		Input:      object(props{"issue!": issueArg}),
+		Operations: []string{"getIssueDevelopment", "getIssue"},
+		run: func(c *call) (any, error) {
+			id, err := c.issue("issue")
+			if err != nil {
+				return nil, err
+			}
+			return c.get("getIssueDevelopment", nil, id)
+		},
+	},
+	{
 		Name: "create_issue", Title: "Create or copy an issue", Area: Issues, Scope: ScopeWrite, Risk: RiskWrite, Role: "member",
 		Description: "Creates one issue, or copies an existing one with duplicateOf. Read get_project first for column and other IDs, and use search to check that the issue does not exist already. " +
 			"New issues default to type task, priority medium, and you as reporter. Only a story, task or bug can be in a sprint. Its parent, if any, must be an epic. A subtask always needs a story, task or bug as parent. " +

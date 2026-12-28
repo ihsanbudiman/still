@@ -32,7 +32,7 @@ WHERE project_id = $1 AND id = $2 AND deleted_at IS NULL
 RETURNING id, workspace_id, project_id, number, title, ''::text AS description, type, priority,
           column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at,
           created_at, updated_at, parent_id, NULL::jsonb AS body, body_version, start_date,
-          due_date, points, release_id, flagged, deletion_batch_id, sprint_id
+          due_date, points, release_id, flagged, deletion_batch_id, sprint_id, delegate_id
 `
 
 type UpdateIssueBatchResults struct {
@@ -91,6 +91,7 @@ type UpdateIssueRow struct {
 	Flagged         bool               `json:"flagged"`
 	DeletionBatchID *string            `json:"deletion_batch_id"`
 	SprintID        *string            `json:"sprint_id"`
+	DelegateID      *string            `json:"delegate_id"`
 }
 
 // Scalar changes only need the document version. Preserve the schema
@@ -164,6 +165,7 @@ func (b *UpdateIssueBatchResults) QueryRow(f func(int, UpdateIssueRow, error)) {
 			&i.Flagged,
 			&i.DeletionBatchID,
 			&i.SprintID,
+			&i.DelegateID,
 		)
 		if f != nil {
 			f(t, i, err)

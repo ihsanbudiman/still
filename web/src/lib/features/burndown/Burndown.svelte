@@ -2,7 +2,7 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { createQuery } from '@tanstack/svelte-query';
-  import { Calendar, ChevronLeft, ChevronRight, RefreshCw } from '@lucide/svelte';
+  import { Calendar, ChevronLeft, ChevronRight } from '@lucide/svelte';
   import ProjectToolbar from '$lib/components/ProjectToolbar.svelte';
   import { tick } from 'svelte';
   import { getBurndown, type IssueOptions } from '$lib/api/client';
@@ -15,8 +15,8 @@
   import { failure, retryable } from '$lib/state/requests';
   import { useSession } from '$lib/state/session';
   import { today } from '../sprints/lifecycle';
-  import { dayLabel, rangeLabel, ordinal } from '../timeline/calendar';
-  import { metrics, reportUrl, selection } from './report';
+  import { dayLabel, rangeLabel } from '../timeline/calendar';
+  import { metrics, reportUrl, selection, workingDaysLeft } from './report';
   import Changes from './Changes.svelte';
   import Plot from './Plot.svelte';
 
@@ -75,7 +75,17 @@
   const end = $derived(sprint?.endDate);
   const overdue = $derived(sprintState === 'active' && end && report && report.asOf > end);
   const early = $derived(sprintState === 'completed' && end && report && report.asOf < end);
-  const daysLeft = $derived(report && end ? ordinal(end) - ordinal(report.asOf) : 0);
+  const daysLeft = $derived(
+    report && end && sprint ? workingDaysLeft(report.asOf, end, sprint.nonWorkingDays) : 0
+  );
+  const daysLeftLabel = $derived(
+    daysLeft === 0
+      ? 'Ends today'
+      : daysLeft +
+          (sprint?.nonWorkingDays.length ? ' working ' : ' ') +
+          (daysLeft === 1 ? 'day' : 'days') +
+          ' left'
+  );
   let viewport: HTMLDivElement;
   let destination = $state<'changes' | 'chart'>();
 
@@ -169,7 +179,6 @@
           }
         >
           {#snippet triggerContent(option)}
-            <RefreshCw class="size-[13px] text-muted-foreground" aria-hidden="true" />
             <span class="truncate">{option?.label ?? 'Unavailable sprint'}</span>
           {/snippet}
         </Select>
@@ -216,13 +225,7 @@
                   : ''}
               {:else}
                 <span title={'As of ' + dayLabel(report.asOf)} class={{ overdue }}>
-                  · {overdue
-                    ? 'Overdue'
-                    : daysLeft === 0
-                      ? 'Ends today'
-                      : daysLeft === 1
-                        ? '1 day left'
-                        : daysLeft + ' days left'}
+                  · {overdue ? 'Overdue' : daysLeftLabel}
                   <span class="sr-only">As of {dayLabel(report.asOf)}</span>
                 </span>
               {/if}
@@ -398,7 +401,7 @@
     max-width: 200px;
   }
   .controls :global(.sprint) {
-    min-width: min(113px, 100%);
+    min-width: 113px;
   }
   .calendar {
     margin-left: auto;

@@ -63,6 +63,7 @@
     view,
     board,
     boardReady,
+    loading,
     planningStale,
     options,
     projects,
@@ -75,6 +76,8 @@
     view: View;
     board: BoardData;
     boardReady: boolean;
+    /** The board or backlog is waiting for its first cards. */
+    loading: boolean;
     planningStale: boolean;
     options: IssueOptions;
     projects: Project[];
@@ -404,7 +407,7 @@
   }
   // The tab can outlive the project shell or be visible while the UI is suspended.
   $effect(() => {
-    if (!session.verified) return;
+    if (session.concealed) return;
     const name = directIssue ?? (view === 'board' ? board.name : current.name);
     document.title = name + ' · ' + board.project.name + ' · Still';
     // The browser folds repeated spaces when reading a title back.
@@ -535,7 +538,9 @@
   {/if}
 
   <main class={{ collapsed, docked: view === 'issues' && !!issueKey && !directIssue }}>
-    {#if directIssue}
+    {#if directIssue && loading}
+      <p role="status" class="p-5 text-muted-foreground">Loading issue…</p>
+    {:else if directIssue}
       {@render details()}
     {:else}
       {#if view !== 'docs'}
@@ -566,9 +571,15 @@
         aria-labelledby={projectTab ? 'tab-' + view : undefined}
         aria-label={projectTab ? undefined : current.name}
         id="project-view"
+        aria-busy={loading || undefined}
         class="flex flex-1 min-h-0 flex-col overflow-hidden"
       >
-        {#if view === 'board'}
+        {#if loading}
+          {#if view === 'backlog'}<ProjectToolbar {view} {projectKey} />{/if}
+          <p role="status" class="p-5 text-muted-foreground">
+            Loading {current.name.toLowerCase()}…
+          </p>
+        {:else if view === 'board'}
           {#if !issueKey}
             {#if moves.failures.length}
               <div class="max-h-36 shrink-0 overflow-y-auto px-3 py-2 border-b">
@@ -619,6 +630,8 @@
             open={openIssue}
             {refresh}
             create={canWrite ? (id) => create(undefined, undefined, id) : undefined}
+            createIssue={canWrite ? createRelated : undefined}
+            {deleted}
           />
         {:else if view === 'issues'}
           <IssueList
@@ -682,7 +695,7 @@
     <Shortcuts {canWrite} />
   {/if}
 </Dialog.Root>
-{#if !directIssue}{@render details()}{/if}
+{#if !directIssue && !loading}{@render details()}{/if}
 {#if newPageOpen && session.me.permissions.includes('doc.write')}
   {#key newPageParent?.id}
     <NewPage {options} {refresh} parent={newPageParent} launcher bind:open={newPageOpen} />

@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { ArrowLeftRight, ChevronRight, PanelLeft, Plus, Settings } from '@lucide/svelte';
+  import { ChevronRight, PanelLeft, Plus, Settings } from '@lucide/svelte';
   import { Button } from './ui/button';
-  import { viewPath } from '$lib/state/navigation';
+  import { settingsPath, viewPath } from '$lib/state/navigation';
   import type { Project } from '$lib/api/client';
   import { useSession } from '$lib/state/session';
   const session = useSession();
@@ -20,7 +20,8 @@
     context?: 'project' | 'inbox' | 'docs';
     actions?: Snippet;
     expanded: boolean;
-    toggle: () => void;
+    /** Omitted while the project is still loading. */
+    toggle?: () => void;
     create?: () => void;
   } = $props();
 </script>
@@ -32,10 +33,11 @@
     class="aria-expanded:bg-transparent"
     aria-label="Toggle sidebar"
     aria-expanded={expanded}
+    disabled={!toggle}
     onclick={(event) => {
       // WebKit does not focus a clicked button before the drawer takes focus.
       event.currentTarget.focus({ preventScroll: true });
-      toggle();
+      toggle?.();
     }}
   >
     <PanelLeft />
@@ -71,25 +73,15 @@
   </nav>
   <div class="grow"></div>
   {@render actions?.()}
-  {#if context === 'project' && session.me.permissions.includes('project.manage')}
+  {#if context === 'project' && session.me.permissions.includes('project.read')}
     <Button
       variant="ghost"
       class="settings"
       aria-label="Project settings"
       title="Project settings"
-      href={'/p/' + project.key + '/settings/general'}
+      href={settingsPath(project.key, session.me.permissions)}
     >
       <Settings /><span>Settings</span>
-    </Button>
-  {:else if context === 'project' && session.me.permissions.includes('csv.export')}
-    <Button
-      variant="ghost"
-      size="icon"
-      aria-label="Export CSV"
-      title="Export CSV"
-      href={'/p/' + project.key + '/settings/data'}
-    >
-      <ArrowLeftRight />
     </Button>
   {/if}
   {#if create}

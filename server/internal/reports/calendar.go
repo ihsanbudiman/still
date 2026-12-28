@@ -120,6 +120,12 @@ func (c calendar) chart(r *api.BurndownReport, deltas []int64) {
 
 	eligible := c.working(c.end)
 	remaining := r.Totals.InitialRemaining
+	// An empty starting scope has no baseline to burn down. Use the scope
+	// added during the sprint so the guideline is not a flat line at zero.
+	guidelineBase := float64(r.Totals.InitialRemaining)
+	if guidelineBase == 0 && r.Totals.ScopeChange > 0 {
+		guidelineBase = float64(r.Totals.ScopeChange)
+	}
 	r.Days = make([]api.BurndownDay, len(deltas))
 	for i, delta := range deltas {
 		d := c.from + day(i)
@@ -131,13 +137,13 @@ func (c calendar) chart(r *api.BurndownReport, deltas []int64) {
 		}
 		switch {
 		case d == c.start: // Also a one-day plan.
-			row.Guideline = float64(r.Totals.InitialRemaining)
+			row.Guideline = guidelineBase
 		case d >= c.end:
 			row.Guideline = 0
 		case eligible == 0:
-			row.Guideline = float64(r.Totals.InitialRemaining) * float64(c.end-d) / float64(c.end-c.start)
+			row.Guideline = guidelineBase * float64(c.end-d) / float64(c.end-c.start)
 		default:
-			row.Guideline = float64(r.Totals.InitialRemaining) * float64(eligible-c.working(d)) / float64(eligible)
+			row.Guideline = guidelineBase * float64(eligible-c.working(d)) / float64(eligible)
 		}
 	}
 }

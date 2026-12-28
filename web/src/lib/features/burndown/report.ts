@@ -1,5 +1,5 @@
 import type { BurndownEvent, BurndownReport, BurndownUnit, Sprint } from '$lib/api/client';
-import { dayLabel, validDate } from '../timeline/calendar';
+import { dayLabel, ordinal, validDate } from '../timeline/calendar';
 import { today } from '../sprints/lifecycle';
 
 export function defaultSprint(sprints: Sprint[]) {
@@ -56,8 +56,23 @@ export function metrics({ totals, unit }: BurndownReport) {
         (scope ? ' · ' + Math.round((100 * completed) / scope) + '%' : ''),
       tone: 'done'
     },
-    { label: 'Remaining', value: String(remaining), suffix: suffix(unit, remaining), tone: 'left' }
+    {
+      label: 'Remaining',
+      value: String(remaining),
+      suffix: suffix(unit, remaining),
+      tone: remaining === 0 ? 'done' : 'left'
+    }
   ];
+}
+
+export function workingDaysLeft(asOf: string, end: string, nonWorkingDays: number[]) {
+  const off = new Set(nonWorkingDays);
+  let days = 0;
+  for (let n = ordinal(asOf) + 1; n <= ordinal(end); n++) {
+    const weekday = ((new Date(n * 86_400_000).getUTCDay() + 6) % 7) + 1;
+    if (!off.has(weekday)) days++;
+  }
+  return days;
 }
 
 function suffix(unit: BurndownUnit, n: number) {

@@ -139,6 +139,17 @@ export function extensions(
           ];
         }
         if (name === 'mention') {
+          const agent = source?.options.agents?.find((a) => a.id === id);
+          if (agent)
+            return [
+              'span',
+              {
+                class: 'mention mention-agent',
+                style: '--agent-color: ' + agent.avatarColor,
+                contenteditable: 'false'
+              },
+              '@' + agent.name
+            ];
           const person = source?.options.people.find((p) => p.id === id);
           return [
             'span',

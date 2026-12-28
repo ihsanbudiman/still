@@ -2101,6 +2101,526 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AiUsage' }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/github:
+    get:
+      operationId: getGithubConnection
+      security: [{ session: [] }]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GithubConnection' }
+        default: { $ref: '#/components/responses/Error' }
+    put:
+      operationId: saveGithubConnection
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SaveGithubConnectionInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GithubConnection' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: disconnectGithub
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GithubVersionInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GithubConnection' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/github/sync:
+    post:
+      operationId: syncGithubConnection
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GithubVersionInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GithubConnection' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/github/repositories/{id}:
+    put:
+      operationId: linkGithubRepository
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LinkGithubRepositoryInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GithubConnection' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/github:
+    get:
+      operationId: getProjectGithub
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectGithub' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/github/rules:
+    put:
+      operationId: saveGithubRules
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SaveGithubRulesInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectGithub' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/agents:
+    get:
+      operationId: getProjectAgents
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectAgentSettings' }
+        default: { $ref: '#/components/responses/Error' }
+    put:
+      operationId: updateProjectAgents
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateProjectAgentsInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectAgentSettings' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/issues/{id}/development:
+    get:
+      operationId: getIssueDevelopment
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IssueDevelopment' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/issues/{id}/branches:
+    post:
+      operationId: createIssueBranch
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateIssueBranchInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IssueDevelopment' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/github/webhook:
+    post:
+      operationId: receiveGithubWebhook
+      description: Called by GitHub, never by a browser. The X-Hub-Signature-256 header authenticates the raw body, and X-GitHub-Delivery identifies repeated deliveries. A valid delivery only schedules a sync.
+      security: []
+      responses:
+        '202': { description: Accepted. The body is empty. }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/agents:
+    get:
+      operationId: listAgents
+      security: [{ session: [] }]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentDirectory' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createAgent
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentProfile' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/agents/{id}:
+    put:
+      operationId: updateAgent
+      description: Affects new sessions only. Projects the administrator cannot see stay allowed.
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateAgentInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentProfile' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteAgent
+      description: Stops unfinished sessions and removes the agent from the workspace. Its history stays.
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ExpectedVersion' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BatchResult' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/agents/{id}/paused:
+    put:
+      operationId: pauseAgent
+      description: A paused agent accepts no new work. Running sessions continue.
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PauseAgentInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentProfile' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/agents/{id}/test:
+    post:
+      operationId: testAgent
+      description: Checks that the agent could start. Opens no session.
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ExpectedVersion' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentTestResult' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/agent-providers:
+    post:
+      operationId: createAgentProvider
+      description: Adds a service that serves AI models to agents. listAgents returns all of them.
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentProviderInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentProvider' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/agent-providers/{id}:
+    put:
+      operationId: updateAgentProvider
+      description: Affects new sessions only. Refused when an agent could no longer run.
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateAgentProviderInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentProvider' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteAgentProvider
+      description: Refused while an agent uses the provider.
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ExpectedVersion' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BatchResult' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/agent-connection:
+    get:
+      operationId: getAgentConnection
+      security: [{ session: [] }]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentConnection' }
+        default: { $ref: '#/components/responses/Error' }
+    put:
+      operationId: saveAgentConnection
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SaveAgentConnectionInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentConnection' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteAgentConnection
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ExpectedVersion' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentConnection' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/agent-connection/test:
+    post:
+      operationId: testAgentConnection
+      description: Asks the sandbox service whether it accepts this server. Saves nothing and starts no machine.
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TestAgentConnectionInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentTestResult' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/issues/{id}/delegation:
+    get:
+      operationId: getIssueDelegation
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IssueDelegation' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      operationId: delegateIssue
+      description: Opens a session with a copy of the agent settings. The assignee does not change.
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DelegateIssueInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IssueDelegation' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/agent-sessions/{id}:
+    get:
+      operationId: getAgentSession
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - in: query
+          name: after
+          required: false
+          description: Return only entries with a higher seq, for polling and paging.
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentSessionDetail' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/agent-sessions/{id}/reply:
+    post:
+      operationId: replyToAgent
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReplyAgentInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentSession' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/agent-sessions/{id}/stop:
+    post:
+      operationId: stopAgentSession
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmptyAction' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentSession' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/agent-sessions/{id}/advance:
+    post:
+      operationId: advanceAgentSession
+      description: Moves a session of the fake test runner by one step. Not found unless the server runs with STILL_AGENT_RUNNER=fake.
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdvanceAgentInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentSession' }
+        default: { $ref: '#/components/responses/Error' }
   /api/v1/account/tokens:
     get:
       operationId: listMyTokens
@@ -2361,6 +2881,7 @@ components:
         childCount: { type: integer, minimum: 0 }
         childDone: { type: integer, minimum: 0 }
         sprintId: { type: string, nullable: true }
+        delegate: { $ref: '#/components/schemas/Agent' }
     Board:
       type: object
       required: [id, name, kind, project, columns, cards, people, isDefault, version, scope, scopeAvailable, workflowVersion]
@@ -2476,6 +2997,16 @@ components:
         boards: { type: array, items: { $ref: '#/components/schemas/BoardSummary' } }
         workflowVersion: { type: integer, format: int64, minimum: 1 }
         sprints: { type: array, items: { $ref: '#/components/schemas/Sprint' } }
+        agents: { type: array, items: { $ref: '#/components/schemas/ProjectAgent' }, description: Agents allowed in this project. They can be delegated to but never assigned. }
+    ProjectAgent:
+      type: object
+      additionalProperties: false
+      required: [id, name, avatarColor, paused]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        avatarColor: { type: string }
+        paused: { type: boolean }
     IssueRow:
       type: object
       additionalProperties: false
@@ -2559,6 +3090,21 @@ components:
         deleted: { type: boolean }
         reactions: { type: array, items: { $ref: '#/components/schemas/Reaction' } }
         anchor: { $ref: '#/components/schemas/CommentAnchor' }
+        agentTrigger: { $ref: '#/components/schemas/AgentTriggerResult' }
+    AgentTriggerStatus:
+      type: string
+      enum: [started, replied, skipped]
+      x-enum-varnames: [AgentTriggerStarted, AgentTriggerReplied, AgentTriggerSkipped]
+    AgentTriggerResult:
+      type: object
+      additionalProperties: false
+      required: [status, agent, message]
+      description: What a new comment that mentions an agent did. Only the response to creating the comment has it.
+      properties:
+        status: { $ref: '#/components/schemas/AgentTriggerStatus' }
+        agent: { $ref: '#/components/schemas/Agent' }
+        sessionId: { type: string }
+        message: { type: string }
     CommentPage:
       type: object
       additionalProperties: false
@@ -3835,6 +4381,501 @@ components:
       type: string
       enum: [none, env, admin]
       x-enum-varnames: [AiConfigSourceNone, AiConfigSourceEnv, AiConfigSourceAdmin]
+    GithubProjectRef:
+      type: object
+      additionalProperties: false
+      required: [id, key, name]
+      properties:
+        id: { type: string }
+        key: { type: string }
+        name: { type: string }
+    GithubRepositoryLink:
+      type: object
+      additionalProperties: false
+      required: [project, baseBranch]
+      properties:
+        project: { $ref: '#/components/schemas/GithubProjectRef' }
+        baseBranch: { type: string }
+    GithubRepositoryLinkInput:
+      type: object
+      additionalProperties: false
+      required: [projectId]
+      properties:
+        projectId: { type: string }
+        baseBranch: { type: string, minLength: 1, maxLength: 255, description: Defaults to the repository's default branch. }
+    GithubRepository:
+      type: object
+      additionalProperties: false
+      required: [id, fullName, url, defaultBranch, available, links, restrictedProjects, version]
+      properties:
+        id: { type: string }
+        fullName: { type: string }
+        url: { type: string }
+        defaultBranch: { type: string }
+        available: { type: boolean, description: False when the GitHub App can no longer read this repository. }
+        links: { type: array, items: { $ref: '#/components/schemas/GithubRepositoryLink' }, description: 'The linked projects this administrator can open, each with its own base branch.' }
+        restrictedProjects: { type: integer, minimum: 0, description: Linked private projects that this administrator cannot open. }
+        syncedAt: { type: string, format: date-time }
+        error: { type: string, description: A fixed message about the last failed sync. }
+        version: { type: integer, format: int64, minimum: 1 }
+    GithubConnection:
+      type: object
+      additionalProperties: false
+      required: [connected, webhookUrl, webhookSecretConfigured, repositories, version]
+      properties:
+        connected: { type: boolean }
+        appId: { type: integer, format: int64, minimum: 1 }
+        appName: { type: string }
+        appUrl: { type: string }
+        connectedBy: { $ref: '#/components/schemas/Person' }
+        connectedAt: { type: string, format: date-time }
+        webhookUrl: { type: string }
+        webhookSecretConfigured: { type: boolean }
+        lastDeliveryAt: { type: string, format: date-time }
+        syncedAt: { type: string, format: date-time }
+        error: { type: string, description: A fixed message about the last failed sync. }
+        repositories: { type: array, items: { $ref: '#/components/schemas/GithubRepository' } }
+        version: { type: integer, format: int64, minimum: 1 }
+    SaveGithubConnectionInput:
+      type: object
+      additionalProperties: false
+      required: [appId, expectedVersion]
+      properties:
+        appId: { type: integer, format: int64, minimum: 1 }
+        privateKey: { type: string, maxLength: 10000, description: The PEM file from GitHub. Omit it to keep the saved key for the same app. }
+        webhookSecret: { type: string, maxLength: 500 }
+        clearWebhookSecret: { type: boolean }
+        expectedVersion: { type: integer, format: int64, minimum: 1 }
+    GithubVersionInput:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion]
+      properties:
+        expectedVersion: { type: integer, format: int64, minimum: 1 }
+    LinkGithubRepositoryInput:
+      type: object
+      additionalProperties: false
+      required: [links, expectedVersion]
+      properties:
+        links: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/GithubRepositoryLinkInput' }, description: 'All projects to link that the caller can open. Links to other private projects stay as they are.' }
+        expectedVersion: { type: integer, format: int64, minimum: 1, description: The repository version. }
+    GithubRuleEvent:
+      type: string
+      enum: [branch_created, pull_opened, pull_merged, pull_closed]
+      x-enum-varnames: [GithubBranchCreated, GithubPullOpened, GithubPullMerged, GithubPullClosed]
+    GithubRule:
+      type: object
+      additionalProperties: false
+      required: [event, columnId, enabled]
+      properties:
+        event: { $ref: '#/components/schemas/GithubRuleEvent' }
+        columnId: { type: string, nullable: true }
+        enabled: { type: boolean }
+    ProjectGithubRepository:
+      type: object
+      additionalProperties: false
+      required: [id, fullName, url, baseBranch, available]
+      properties:
+        id: { type: string }
+        fullName: { type: string }
+        url: { type: string }
+        baseBranch: { type: string }
+        available: { type: boolean }
+        syncedAt: { type: string, format: date-time }
+        error: { type: string }
+    ProjectGithub:
+      type: object
+      additionalProperties: false
+      required: [connected, repositories, rules, columns, version]
+      properties:
+        connected: { type: boolean }
+        repositories: { type: array, items: { $ref: '#/components/schemas/ProjectGithubRepository' } }
+        rules: { type: array, items: { $ref: '#/components/schemas/GithubRule' }, description: All four events in a fixed order. }
+        columns: { type: array, items: { $ref: '#/components/schemas/Column' } }
+        version: { type: integer, format: int64, minimum: 1 }
+    SaveGithubRulesInput:
+      type: object
+      additionalProperties: false
+      required: [rules, expectedVersion]
+      properties:
+        rules: { type: array, minItems: 4, maxItems: 4, items: { $ref: '#/components/schemas/GithubRule' } }
+        expectedVersion: { type: integer, format: int64, minimum: 1 }
+    GithubPullState:
+      type: string
+      enum: [open, draft, merged, closed]
+      x-enum-varnames: [GithubPullOpen, GithubPullDraft, GithubPullStateMerged, GithubPullStateClosed]
+    GithubChecks:
+      type: string
+      enum: [none, running, passed, failed]
+      x-enum-varnames: [GithubChecksNone, GithubChecksRunning, GithubChecksPassed, GithubChecksFailed]
+    IssueBranch:
+      type: object
+      additionalProperties: false
+      required: [name, url, repository]
+      properties:
+        name: { type: string }
+        url: { type: string }
+        repository: { type: string }
+    IssuePull:
+      type: object
+      additionalProperties: false
+      required: [number, title, url, repository, branch, state, checks, updatedAt]
+      properties:
+        number: { type: integer, format: int64 }
+        title: { type: string }
+        url: { type: string }
+        repository: { type: string }
+        branch: { type: string }
+        state: { $ref: '#/components/schemas/GithubPullState' }
+        checks: { $ref: '#/components/schemas/GithubChecks' }
+        updatedAt: { type: string, format: date-time }
+    IssueDevelopment:
+      type: object
+      additionalProperties: false
+      required: [connected, suggestedBranch, repositories, branches, pulls]
+      properties:
+        connected: { type: boolean }
+        suggestedBranch: { type: string }
+        repositories: { type: array, items: { $ref: '#/components/schemas/ProjectGithubRepository' }, description: Available repositories where a branch can be created. }
+        branches: { type: array, items: { $ref: '#/components/schemas/IssueBranch' } }
+        pulls: { type: array, items: { $ref: '#/components/schemas/IssuePull' } }
+    CreateIssueBranchInput:
+      type: object
+      additionalProperties: false
+      required: [repositoryId, name]
+      properties:
+        repositoryId: { type: string }
+        name: { type: string, minLength: 1, maxLength: 200 }
+    AgentTool:
+      type: string
+      enum: [claude-code, pi, opencode]
+      x-enum-varnames: [AgentToolClaudeCode, AgentToolPi, AgentToolOpenCode]
+    Agent:
+      type: object
+      additionalProperties: false
+      required: [id, name, avatarColor]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        avatarColor: { type: string }
+    AgentProject:
+      type: object
+      additionalProperties: false
+      required: [id, key, name]
+      properties:
+        id: { type: string }
+        key: { type: string }
+        name: { type: string }
+    AgentProfile:
+      type: object
+      additionalProperties: false
+      required: [id, name, avatarColor, tool, provider, model, keyName, instructions, maxMinutes, maxCostCents, projects, restrictedProjects, paused, unfinishedSessions, version, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        avatarColor: { type: string }
+        tool: { $ref: '#/components/schemas/AgentTool' }
+        provider: { type: string }
+        model: { type: string }
+        keyName: { type: string }
+        instructions: { type: string }
+        maxMinutes: { type: integer, minimum: 1 }
+        maxCostCents: { type: integer, minimum: 1 }
+        projects: { type: array, items: { $ref: '#/components/schemas/AgentProject' } }
+        restrictedProjects: { type: integer, minimum: 0, description: Allowed private projects the administrator has no access to. }
+        paused: { type: boolean }
+        unfinishedSessions: { type: integer, minimum: 0 }
+        version: { type: integer, format: int64, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    AgentDirectory:
+      type: object
+      additionalProperties: false
+      required: [items, providers, available]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AgentProfile' } }
+        providers: { type: array, items: { $ref: '#/components/schemas/AgentProvider' } }
+        available: { type: boolean, description: False when this server has nothing that can run agents. }
+    AgentProtocol:
+      type: string
+      enum: [openai-completions, anthropic-messages]
+      x-enum-varnames: [AgentProtocolOpenAI, AgentProtocolAnthropic]
+    AgentModel:
+      type: object
+      description: One model of a provider. Prices are in US dollars for a million tokens.
+      additionalProperties: false
+      required: [id, inputPrice, outputPrice, thinking, images]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 200, description: The exact name that the provider expects. }
+        inputPrice: { type: number, format: double, minimum: 0, exclusiveMinimum: true, maximum: 10000 }
+        outputPrice: { type: number, format: double, minimum: 0, exclusiveMinimum: true, maximum: 10000 }
+        cacheReadPrice: { type: number, format: double, minimum: 0, maximum: 10000, description: The input price when absent. }
+        cacheWritePrice: { type: number, format: double, minimum: 0, maximum: 10000, description: The input price when absent. }
+        contextWindow: { type: integer, minimum: 1, maximum: 100000000 }
+        maxTokens: { type: integer, minimum: 1, maximum: 100000000, description: The longest answer. }
+        thinking: { type: boolean, description: The model accepts a thinking level. }
+        images: { type: boolean, description: The model reads images. }
+    AgentProvider:
+      type: object
+      additionalProperties: false
+      required: [id, name, protocol, baseUrl, bearerAuth, hasApiKey, models, version, updatedAt]
+      properties:
+        id: { type: string, description: What an agent stores as its provider. Never changes. }
+        name: { type: string }
+        protocol: { $ref: '#/components/schemas/AgentProtocol' }
+        baseUrl: { type: string }
+        bearerAuth: { type: boolean }
+        hasApiKey: { type: boolean, description: True when a key is saved. The key is never returned. }
+        models: { type: array, items: { $ref: '#/components/schemas/AgentModel' } }
+        version: { type: integer, format: int64, minimum: 1 }
+        updatedAt: { type: string, format: date-time }
+    AgentProviderInput:
+      type: object
+      additionalProperties: false
+      required: [name, protocol, baseUrl, bearerAuth, models]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        protocol: { $ref: '#/components/schemas/AgentProtocol' }
+        baseUrl: { type: string, maxLength: 500, pattern: '^https://', description: Agents may reach only this host and the package sites. }
+        bearerAuth: { type: boolean, description: Also send the key as a bearer token. The OpenAI protocol always does. }
+        models: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/AgentModel' } }
+        apiKey: { type: string, maxLength: 2048, writeOnly: true, x-go-type-skip-optional-pointer: true, description: 'For sandboxes that get the key from Still. Left out, a saved key stays, unless the base URL names another host.' }
+        clearApiKey: { type: boolean, x-go-type-skip-optional-pointer: true, description: Remove the saved key. }
+    UpdateAgentProviderInput:
+      type: object
+      additionalProperties: false
+      required: [provider, expectedVersion]
+      properties:
+        provider: { $ref: '#/components/schemas/AgentProviderInput' }
+        expectedVersion: { type: integer, format: int64, minimum: 1 }
+    AgentInput:
+      type: object
+      additionalProperties: false
+      required: [name, avatarColor, tool, provider, model, instructions, maxMinutes, maxCostCents, projectIds]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        avatarColor: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }
+        tool: { $ref: '#/components/schemas/AgentTool' }
+        provider: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,39}$', description: The ID of a provider in this workspace. Claude Code requires one at api.anthropic.com. }
+        model: { type: string, minLength: 1, maxLength: 200, description: One of the provider's models. Claude Code accepts any name. }
+        keyName: { type: string, pattern: '^([A-Za-z_][A-Za-z0-9_]{0,99})?$', x-go-type-skip-optional-pointer: true, description: 'The name of a key saved in InstaBox. Never the key itself. Required while InstaBox is connected.' }
+        instructions: { type: string, maxLength: 10000 }
+        maxMinutes: { type: integer, minimum: 1, maximum: 1440 }
+        maxCostCents: { type: integer, minimum: 1, maximum: 100000 }
+        projectIds: { type: array, maxItems: 500, items: { type: string } }
+    UpdateAgentInput:
+      type: object
+      additionalProperties: false
+      required: [agent, expectedVersion]
+      properties:
+        agent: { $ref: '#/components/schemas/AgentInput' }
+        expectedVersion: { type: integer, format: int64, minimum: 1 }
+    PauseAgentInput:
+      type: object
+      additionalProperties: false
+      required: [paused, expectedVersion]
+      properties:
+        paused: { type: boolean }
+        expectedVersion: { type: integer, format: int64, minimum: 1 }
+    AgentTestResult:
+      type: object
+      additionalProperties: false
+      required: [ok, message]
+      properties:
+        ok: { type: boolean }
+        message: { type: string }
+    AgentSandboxProvider:
+      type: string
+      description: The service that runs the machines of agents.
+      enum: [instabox, opensandbox]
+      x-enum-varnames: [SandboxInstaBox, SandboxOpenSandbox]
+    AgentConnectionConfig:
+      type: object
+      description: The settings of a sandbox service that are not secret. InstaBox has none.
+      additionalProperties: false
+      properties:
+        serverUrl: { type: string, maxLength: 500, x-go-type-skip-optional-pointer: true, description: The address of the OpenSandbox server. Required for OpenSandbox. }
+        image: { type: string, maxLength: 300, x-go-type-skip-optional-pointer: true, description: The container image of each machine. }
+        vcpus: { type: integer, minimum: 1, maximum: 64, x-go-type-skip-optional-pointer: true }
+        memoryMiB: { type: integer, minimum: 1024, maximum: 262144, x-go-type-skip-optional-pointer: true }
+    AgentConnection:
+      type: object
+      additionalProperties: false
+      required: [connected, hasCredentials, config, version]
+      properties:
+        connected: { type: boolean, description: True when a sandbox service is saved. }
+        provider: { $ref: '#/components/schemas/AgentSandboxProvider' }
+        hasCredentials: { type: boolean, description: True when an API key is saved. The key is never returned. }
+        config: { $ref: '#/components/schemas/AgentConnectionConfig' }
+        connectedBy: { $ref: '#/components/schemas/Person' }
+        connectedAt: { type: string, format: date-time }
+        version: { type: integer, format: int64, minimum: 1 }
+    SaveAgentConnectionInput:
+      type: object
+      additionalProperties: false
+      required: [provider, expectedVersion]
+      properties:
+        provider: { $ref: '#/components/schemas/AgentSandboxProvider' }
+        apiKey: { type: string, maxLength: 2048, writeOnly: true, x-go-type-skip-optional-pointer: true, description: 'Left out, the key saved for the same service and server stays.' }
+        clearApiKey: { type: boolean, x-go-type-skip-optional-pointer: true, description: Remove the saved key. Only a service that works without one accepts this. }
+        config: { $ref: '#/components/schemas/AgentConnectionConfig' }
+        expectedVersion: { type: integer, format: int64, minimum: 1 }
+    TestAgentConnectionInput:
+      type: object
+      description: Without a provider, the saved connection is tested. With one, what the form has now.
+      additionalProperties: false
+      properties:
+        provider: { $ref: '#/components/schemas/AgentSandboxProvider' }
+        apiKey: { type: string, maxLength: 2048, writeOnly: true, x-go-type-skip-optional-pointer: true, description: 'Left out, the key saved for the same service and server is used.' }
+        clearApiKey: { type: boolean, x-go-type-skip-optional-pointer: true, description: Test without the saved key. }
+        config: { $ref: '#/components/schemas/AgentConnectionConfig' }
+    AgentOption:
+      type: object
+      additionalProperties: false
+      required: [id, name, avatarColor, tool, provider, model, paused]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        avatarColor: { type: string }
+        tool: { $ref: '#/components/schemas/AgentTool' }
+        provider: { type: string }
+        model: { type: string }
+        paused: { type: boolean }
+    AgentSessionState:
+      type: string
+      enum: [queued, working, needs_reply, done, stopped, failed]
+      x-enum-varnames: [AgentSessionQueued, AgentSessionWorking, AgentSessionNeedsReply, AgentSessionDone, AgentSessionStopped, AgentSessionFailed]
+    AgentUsage:
+      type: object
+      additionalProperties: false
+      required: [inputTokens, outputTokens, costCents, activeSeconds]
+      properties:
+        inputTokens: { type: integer, format: int64, minimum: 0 }
+        outputTokens: { type: integer, format: int64, minimum: 0 }
+        costCents: { type: integer, minimum: 0 }
+        activeSeconds: { type: integer, minimum: 0 }
+    ProjectAgentRepository:
+      type: object
+      additionalProperties: false
+      required: [id, fullName, baseBranch, dirName, notes, available]
+      properties:
+        id: { type: string }
+        fullName: { type: string }
+        baseBranch: { type: string }
+        dirName: { type: string, description: 'Its folder in an agent''s workspace. A dot means the workspace itself. Empty while the repository is not available, because agents do not get it then.' }
+        notes: { type: string, description: What agents are told this repository is for. }
+        available: { type: boolean }
+    ProjectAgentSettings:
+      type: object
+      additionalProperties: false
+      required: [instructions, version, githubConnected, repositories]
+      properties:
+        instructions: { type: string, description: What every agent is told when it starts on an issue in this project. }
+        version: { type: integer, format: int64, minimum: 1 }
+        githubConnected: { type: boolean }
+        repositories: { type: array, items: { $ref: '#/components/schemas/ProjectAgentRepository' }, description: Every linked repository in the order agents see them. }
+    ProjectAgentNotesInput:
+      type: object
+      additionalProperties: false
+      required: [id, notes]
+      properties:
+        id: { type: string }
+        notes: { type: string, maxLength: 500, description: One line. Line breaks become spaces. }
+    UpdateProjectAgentsInput:
+      type: object
+      additionalProperties: false
+      required: [instructions, repositories, expectedVersion]
+      properties:
+        instructions: { type: string, maxLength: 10000 }
+        repositories: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/ProjectAgentNotesInput' }, description: A linked repository that is left out keeps its notes. }
+        expectedVersion: { type: integer, format: int64, minimum: 1 }
+    AgentPull:
+      type: object
+      additionalProperties: false
+      required: [repository, url]
+      properties:
+        repository: { type: string, description: The full name of the repository. }
+        url: { type: string }
+    AgentSession:
+      type: object
+      additionalProperties: false
+      required: [id, issueId, issueKey, agent, delegatedBy, state, tool, provider, model, maxMinutes, maxCostCents, usage, pulls, version, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        issueId: { type: string }
+        issueKey: { type: string }
+        agent: { $ref: '#/components/schemas/Agent' }
+        delegatedBy: { $ref: '#/components/schemas/Person' }
+        state: { $ref: '#/components/schemas/AgentSessionState' }
+        tool: { $ref: '#/components/schemas/AgentTool' }
+        provider: { type: string }
+        model: { type: string }
+        maxMinutes: { type: integer }
+        maxCostCents: { type: integer }
+        prompt: { type: string, description: The extra instructions given when this session was delegated. }
+        usage: { $ref: '#/components/schemas/AgentUsage' }
+        pullUrl: { type: string, description: The first of the pull requests. }
+        pulls: { type: array, items: { $ref: '#/components/schemas/AgentPull' }, description: One draft pull request for each repository that the agent changed. }
+        version: { type: integer, format: int64, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+        startedAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time }
+    AgentActivityKind:
+      type: string
+      enum: [note, action, question, reply, result, error]
+      x-enum-varnames: [AgentActivityNote, AgentActivityAction, AgentActivityQuestion, AgentActivityReply, AgentActivityResult, AgentActivityError]
+    AgentActivity:
+      type: object
+      additionalProperties: false
+      required: [id, seq, kind, text, author, createdAt]
+      properties:
+        id: { type: string }
+        seq: { type: integer, minimum: 1 }
+        kind: { $ref: '#/components/schemas/AgentActivityKind' }
+        text: { type: string, description: Plain text. Text from an agent is untrusted. }
+        author: { $ref: '#/components/schemas/Person' }
+        createdAt: { type: string, format: date-time }
+    AgentSessionDetail:
+      type: object
+      additionalProperties: false
+      required: [session, activities]
+      properties:
+        session: { $ref: '#/components/schemas/AgentSession' }
+        activities: { type: array, items: { $ref: '#/components/schemas/AgentActivity' }, description: At most 200 entries in order. }
+        nextAfter: { type: integer, description: Present when more entries follow. }
+    IssueDelegation:
+      type: object
+      additionalProperties: false
+      required: [available, agents]
+      properties:
+        available: { type: boolean, description: False when this server has nothing that can run agents. }
+        delegate: { $ref: '#/components/schemas/Agent' }
+        agents: { type: array, items: { $ref: '#/components/schemas/AgentOption' }, description: Agents allowed in this project. }
+        session: { $ref: '#/components/schemas/AgentSession' }
+    DelegateIssueInput:
+      type: object
+      additionalProperties: false
+      required: [agentId]
+      properties:
+        agentId: { type: string }
+        prompt: { type: string, maxLength: 5000, description: Optional extra instructions for this session only. }
+    ReplyAgentInput:
+      type: object
+      additionalProperties: false
+      required: [text, expectedVersion]
+      properties:
+        text: { type: string, minLength: 1, maxLength: 5000 }
+        expectedVersion: { type: integer, format: int64, minimum: 1 }
+    AgentStep:
+      type: string
+      enum: [start, note, action, question, result, error]
+      x-enum-varnames: [AgentStepStart, AgentStepNote, AgentStepAction, AgentStepQuestion, AgentStepResult, AgentStepError]
+    AdvanceAgentInput:
+      type: object
+      additionalProperties: false
+      properties:
+        step: { $ref: '#/components/schemas/AgentStep' }
     AiSettings:
       type: object
       additionalProperties: false

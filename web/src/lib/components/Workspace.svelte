@@ -14,6 +14,7 @@
   import * as Dialog from './ui/dialog';
   import { Button } from './ui/button';
   import Notice from './Notice.svelte';
+  import ShellLoading from './ShellLoading.svelte';
   import ProjectBoard from './ProjectBoard.svelte';
   import CreateProject from '$lib/features/projects/CreateProject.svelte';
 
@@ -21,8 +22,16 @@
     view,
     projectKey,
     boardId,
-    directIssue
-  }: { view: View; projectKey?: string; boardId?: string; directIssue?: string } = $props();
+    directIssue,
+    locating = false
+  }: {
+    view: View;
+    projectKey?: string;
+    boardId?: string;
+    directIssue?: string;
+    /** The route is still finding out which project it belongs to. */
+    locating?: boolean;
+  } = $props();
   const session = useSession();
   const client = useQueryClient();
   const rechecking = useProjectRechecks();
@@ -65,6 +74,18 @@
   <Notice message="Loading projects…" />
 {:else if project && rechecking.has(project.id)}
   <Notice message="Checking project access…" />
+{:else if locating}
+  {#if project}
+    <ShellLoading
+      {view}
+      {project}
+      {projects}
+      newProject={admin ? () => (creating = true) : undefined}
+      message="Loading page…"
+    />
+  {:else}
+    <Notice message="Loading page…" />
+  {/if}
 {:else if project && boardId !== undefined && !validBoardId(boardId)}
   <Notice
     message="This board is unavailable in this project."

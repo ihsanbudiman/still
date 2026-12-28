@@ -12,7 +12,12 @@ const descriptions: Record<string, string> = {
   worklog: 'updated time on',
   estimate: 'updated the estimate on',
   doc: 'updated',
-  updated: 'updated'
+  updated: 'updated',
+  delegated: 'delegated',
+  agent_question: 'needs a reply on',
+  agent_done: 'finished',
+  agent_failed: 'failed on',
+  agent_stopped: 'stopped work on'
 };
 
 export function description(kind: string) {

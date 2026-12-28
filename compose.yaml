@@ -6,13 +6,15 @@ services:
     ports:
       - "127.0.0.1:8787:8080"
     networks: [default, backend]
+    # An OpenSandbox server on this computer has this name, on Linux too.
+    extra_hosts: ["host.docker.internal:host-gateway"]
     read_only: true
     tmpfs: ["/tmp:mode=1777,size=64m,noexec,nosuid,nodev"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     environment:
       HTTP_ADDR: ":8080"
-      APP_ORIGIN: http://127.0.0.1:8787
+      APP_ORIGIN: ${APP_ORIGIN:-http://127.0.0.1:8787}
       WEB_DIR: /app/web
       DATABASE_URL: postgres://still:${STILL_DB_PASSWORD:?run make up}@db:5432/still?sslmode=disable
       VALKEY_ADDR: valkey:6379
@@ -21,6 +23,8 @@ services:
       STILL_AI_BASE_URL: ${STILL_AI_BASE_URL:-}
       STILL_AI_API_KEY: ${STILL_AI_API_KEY:-}
       STILL_AI_MODELS: ${STILL_AI_MODELS:-}
+      STILL_GITHUB_API_URL: ${STILL_GITHUB_API_URL:-}
+      STILL_AGENT_RUNNER: ${STILL_AGENT_RUNNER:-}
       STILL_S3_ENDPOINT: http://rustfs:9000
       STILL_S3_BUCKET: still-files
       STILL_S3_ACCESS_KEY: ${STILL_FILES_ACCESS_KEY:?run make up}

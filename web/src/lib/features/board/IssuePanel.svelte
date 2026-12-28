@@ -35,6 +35,8 @@
   import IssueActions from '../issues/IssueActions.svelte';
   import RichDraft from '../issues/RichDraft.svelte';
   import Children from '../issues/Children.svelte';
+  import Development from '../issues/Development.svelte';
+  import Delegation from '../agents/Delegation.svelte';
   import { useAssistant } from '$lib/features/assistant/context.svelte';
   import { canShowEntry } from '$lib/features/assistant/availability';
 
@@ -450,6 +452,10 @@
             {const target = $derived({ kind: 'issue' as const, id: issue.id })}
             <RichDraft options={directory} {target} description={issue} {refresh} {saved} />
             <Attachments options={directory} {target} {refresh} />
+            {#if issue.type !== 'epic'}
+              <Development {projectId} issueId={issue.id} {refresh} {suspended} />
+            {/if}
+            <Delegation {projectId} issueId={issue.id} {refresh} {suspended} />
             <Children
               {issue}
               options={directory}

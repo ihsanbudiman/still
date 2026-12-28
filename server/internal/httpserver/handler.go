@@ -15,12 +15,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"still/internal/admin"
+	"still/internal/agents"
 	"still/internal/api"
 	"still/internal/assistant"
 	"still/internal/auth"
 	"still/internal/cache"
 	"still/internal/docs"
 	"still/internal/files"
+	"still/internal/github"
 	"still/internal/httpx"
 	"still/internal/inbox"
 	"still/internal/issues"
@@ -52,12 +54,16 @@ type Application struct {
 	// route still authenticates and authorizes. Pass it to tools.New and call
 	// it with auth.WithPrincipal. Never expose it to the network.
 	API http.Handler
+	// GitHub is the shared integration service and background worker.
+	GitHub *github.Service
 }
 
 // ApplicationOptions adds optional services to the browser-facing handler.
 type ApplicationOptions struct {
 	AI       *llm.Config
 	Provider llm.Provider
+	GitHub   *github.Service
+	Agents   *agents.Service
 }
 
 func NewApplication(web *os.Root, version string, ready func(context.Context) error, pool *pgxpool.Pool, origin string, c cache.Store, storage files.Store, options ...ApplicationOptions) (*Application, error) {
@@ -84,12 +90,22 @@ func NewApplication(web *os.Root, version string, ready func(context.Context) er
 	auth.Register(mux, pool, secure)
 	admin.Register(mux, pool, origin)
 	projects.Register(mux, pool)
-	issues.RegisterWithCache(mux, pool, c)
+	ag := opt.Agents
+	if ag == nil {
+		ag = agents.NewService(pool, agents.Options{})
+	}
+	issues.RegisterWithServices(mux, pool, c, ag)
 	issues.RegisterCSV(mux, pool)
 	docs.Register(mux, pool)
 	files.Register(mux, pool, storage)
 	inbox.Register(mux, pool)
 	assistant.Register(mux, assistant.Deps{Pool: pool, Exec: exec, Config: opt.AI, Provider: opt.Provider})
+	gh := opt.GitHub
+	if gh == nil {
+		gh = github.NewService(pool, github.Options{})
+	}
+	github.Register(mux, pool, gh, origin)
+	agents.Register(mux, ag)
 	tokens.Register(mux, pool)
 	mux.Handle("/mcp", mcpserver.New(pool, exec, version))
 	mux.HandleFunc("/healthz", get(func(w http.ResponseWriter, r *http.Request) {
@@ -112,7 +128,7 @@ func NewApplication(web *os.Root, version string, ready func(context.Context) er
 	mux.HandleFunc("/", get(static(web, shell)))
 
 	browser := browserGuard(mux, origin, configured, secure, policy)
-	return &Application{Handler: monitor.Wrap(browser), API: apiHandler}, nil
+	return &Application{Handler: monitor.Wrap(browser), API: apiHandler, GitHub: gh}, nil
 }
 
 func browserGuard(mux http.Handler, origin string, configured *url.URL, secure bool, policy string) http.Handler {
@@ -120,7 +136,8 @@ func browserGuard(mux http.Handler, origin string, configured *url.URL, secure b
 		w.Header().Set("Content-Security-Policy", policy)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
-		if r.URL.Path == "/mcp" {
+		switch r.URL.Path {
+		case "/mcp":
 			// MCP clients are not browsers. They may omit Origin; a present
 			// Origin must still be this application's exact origin.
 			if values := r.Header.Values("Origin"); len(values) > 0 {
@@ -129,7 +146,10 @@ func browserGuard(mux http.Handler, origin string, configured *url.URL, secure b
 					return
 				}
 			}
-		} else {
+		case "/api/v1/github/webhook":
+			// GitHub signs the raw body with the App's webhook secret and
+			// sends no browser Origin. Only this exact path is exempt.
+		default:
 			switch r.Method {
 			case http.MethodGet, http.MethodHead, http.MethodOptions:
 			default:

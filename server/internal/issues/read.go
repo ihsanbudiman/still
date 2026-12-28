@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"still/internal/agents"
 	"still/internal/api"
 	"still/internal/auth"
 	"still/internal/cache"
@@ -18,8 +19,9 @@ import (
 )
 
 type handler struct {
-	pool  *pgxpool.Pool
-	cache cache.Store
+	pool   *pgxpool.Pool
+	cache  cache.Store
+	agents *agents.Service // Without it, a mention of an agent is only text.
 }
 
 func Register(mux *http.ServeMux, pool *pgxpool.Pool) {
@@ -27,7 +29,12 @@ func Register(mux *http.ServeMux, pool *pgxpool.Pool) {
 }
 
 func RegisterWithCache(mux *http.ServeMux, pool *pgxpool.Pool, c cache.Store) {
-	h := handler{pool: pool, cache: c}
+	RegisterWithServices(mux, pool, c, nil)
+}
+
+// RegisterWithServices also lets a comment that mentions an agent start it.
+func RegisterWithServices(mux *http.ServeMux, pool *pgxpool.Pool, c cache.Store, a *agents.Service) {
+	h := handler{pool: pool, cache: c, agents: a}
 	h.registerDiscovery(mux)
 	h.registerBoards(mux)
 	h.registerSprints(mux)
@@ -158,12 +165,14 @@ func projectIssues(ctx context.Context, tx *change.Tx, projectID string, selecti
 			CASE WHEN par.id IS NOT NULL THEN jsonb_build_object(
 				'id',par.id,'key',p.key||'-'||par.number,'title',par.title,'type',par.type,'columnId',par.column_id,
 				'assignee',CASE WHEN pa.id IS NOT NULL THEN jsonb_build_object('id',pa.id,'name',pa.name) END) END,
+			CASE WHEN d.id IS NOT NULL THEN jsonb_build_object('id',d.id,'name',d.name,'avatarColor',d.avatar_color) END,
 			coalesce(tags.items,'[]'::jsonb),coalesce(children.total,0),coalesce(children.done,0),`+body+`
 		FROM selected s JOIN issues i ON i.project_id=@project AND i.id=s.id
 		JOIN projects p ON p.id=i.project_id
 		LEFT JOIN tags ON tags.issue_id=i.id
 		LEFT JOIN children ON children.parent_id=i.id
 		JOIN users r ON r.id=i.reporter_id LEFT JOIN users a ON a.id=i.assignee_id
+		LEFT JOIN users d ON d.id=i.delegate_id
 		LEFT JOIN releases rel ON rel.project_id=i.project_id AND rel.id=i.release_id
 		LEFT JOIN issues par ON par.project_id=i.project_id AND par.id=i.parent_id AND par.deleted_at IS NULL
 		LEFT JOIN users pa ON pa.id=par.assignee_id
@@ -178,7 +187,7 @@ func projectIssues(ctx context.Context, tx *change.Tx, projectID string, selecti
 		err := row.Scan(&i.Id, &i.Key, &i.Number, &i.Title, &i.Description, &i.Type, &i.Priority, &i.ColumnId,
 			&i.PositionVersion, &i.DoneAt, &i.CreatedAt, &i.UpdatedAt, &i.BodyVersion, &i.Flagged, &i.SprintId,
 			&i.StartDate, &i.DueDate, &i.Points, &i.Reporter.Id, &i.Reporter.Name, &a.Id, &a.Name, &rel.Id, &rel.Name,
-			&i.Parent, &i.Labels, &i.ChildCount, &i.ChildDone, &i.Body)
+			&i.Parent, &i.Delegate, &i.Labels, &i.ChildCount, &i.ChildDone, &i.Body)
 		if a.Id != "" {
 			i.Assignee = &a
 		}

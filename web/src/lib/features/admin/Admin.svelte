@@ -7,6 +7,8 @@
   import Audit from './Audit.svelte';
   import Ai from './Ai.svelte';
   import Tokens from './Tokens.svelte';
+  import Github from './Github.svelte';
+  import Agents from './Agents.svelte';
   let {
     section
   }: {
@@ -20,7 +22,9 @@
       | 'audit'
       | 'operations'
       | 'ai'
-      | 'tokens';
+      | 'tokens'
+      | 'github'
+      | 'agents';
   } = $props();
 </script>
 
@@ -38,6 +42,10 @@
   <Ai />
 {:else if section === 'tokens'}
   <Tokens />
+{:else if section === 'github'}
+  <Github />
+{:else if section === 'agents'}
+  <Agents />
 {:else}
   <Audit />
 {/if}

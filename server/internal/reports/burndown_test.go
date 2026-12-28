@@ -110,6 +110,21 @@ func TestSprint24(t *testing.T) {
 	}
 }
 
+func TestGuidelineUsesAddedScopeWhenStartingScopeIsZero(t *testing.T) {
+	s := fixture("2026-12-23", "2027-01-05", "2026-12-25T12:00:00Z")
+	events := []Event{event(1, instant("2026-12-23T09:00:00Z"), api.BurnAdd, nil, card(10, false))}
+	r := calculate(t, s, Query{Unit: api.BurnPoints}, scope(), events)
+	if r.Totals.StartingScope != 0 || r.Totals.ScopeChange != 10 || r.Days[0].Guideline != 10 {
+		t.Fatal("guideline start", r.Totals, r.Days[0])
+	}
+	if r.Days[len(r.Days)-1].Guideline != 0 {
+		t.Fatal("guideline end", r.Days[len(r.Days)-1])
+	}
+	if r.Days[5].Guideline <= 0 || r.Days[5].Guideline >= 10 {
+		t.Fatal("guideline should decline", r.Days[5])
+	}
+}
+
 func TestScheduledFoldAndCompoundBoundary(t *testing.T) {
 	s := fixture("2026-03-01", "2026-03-02", "2026-03-01T00:00:00Z")
 	at := s.At

@@ -13,6 +13,7 @@ type Target struct {
 	IssueID, DocID string
 	CommentID      string // Only the authorized comment being edited can retain its own bindings.
 	Document       bool
+	AllowAgents    bool // Agents have no Inbox, so only issue comments give a mention a meaning.
 	Previous       api.RichText
 }
 
@@ -82,11 +83,19 @@ func Validate(ctx context.Context, tx *change.Tx, body api.RichText, limit int, 
 	if target.Previous != nil {
 		before, _ = richtext.Inspect(target.Previous, 100000, true)
 	}
+	// An agent works only in the projects it was given, even open ones.
+	access := `u.kind='person' AND (p.visibility='workspace' OR EXISTS(
+      SELECT FROM project_access a WHERE a.project_id=p.id AND a.user_id=m.user_id))`
+	if target.AllowAgents {
+		access += ` OR u.kind='agent' AND EXISTS(
+      SELECT FROM project_access a WHERE a.project_id=p.id AND a.user_id=m.user_id)
+      AND EXISTS(SELECT FROM agent_profiles ap WHERE ap.id=u.id AND ap.workspace_id=m.workspace_id AND ap.deleted_at IS NULL)`
+	}
 	if err := check(ctx, tx, `SELECT count(*) FROM memberships m
     JOIN projects p ON p.workspace_id=m.workspace_id AND p.id=$1
     JOIN role_permissions rp ON rp.role=m.role AND rp.permission='project.read'
-    WHERE m.active AND m.user_id=ANY($2::uuid[]) AND (p.visibility='workspace' OR EXISTS(
-      SELECT FROM project_access a WHERE a.project_id=p.id AND a.user_id=m.user_id))`, delta(before.Mentions, c.Mentions)); err != nil {
+    JOIN users u ON u.id=m.user_id
+    WHERE m.active AND m.user_id=ANY($2::uuid[]) AND (`+access+`)`, delta(before.Mentions, c.Mentions)); err != nil {
 		return Content{}, err
 	}
 	if err := check(ctx, tx, `SELECT count(*) FROM issues WHERE project_id=$1 AND id=ANY($2::uuid[]) AND deleted_at IS NULL`, delta(before.Issues, c.Issues)); err != nil {

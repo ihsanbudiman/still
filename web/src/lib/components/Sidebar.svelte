@@ -38,8 +38,9 @@
     newProject,
     newPage
   }: {
-    search: () => void;
-    shortcuts: () => void;
+    /** Omitted while the project is still loading. */
+    search?: () => void;
+    shortcuts?: () => void;
     navigate: () => void;
     isMine: boolean;
     view: View | 'settings' | 'admin' | 'account';
@@ -70,7 +71,7 @@
         ? [{ name: 'Workspace settings', icon: Settings, run: () => settings('/admin/general') }]
         : []),
       { name: 'Account security', icon: KeyRound, run: () => settings('/account') },
-      { name: 'Shortcuts', icon: Keyboard, run: shortcuts }
+      ...(shortcuts ? [{ name: 'Shortcuts', icon: Keyboard, run: shortcuts }] : [])
     ]}
   >
     <span class="logo"></span>
@@ -80,7 +81,12 @@
     <ChevronsUpDown class="ml-auto" />
   </Menu>
   {#if projectKey}
-    <button class="entry search" aria-keyshortcuts="Meta+K Control+K" onclick={search}>
+    <button
+      class="entry search"
+      aria-keyshortcuts="Meta+K Control+K"
+      disabled={!search}
+      onclick={search}
+    >
       <Search />Search<kbd aria-hidden="true" class="ml-auto">⌘K</kbd>
     </button>
     <InboxLink {navigate} active={view === 'inbox'} />
@@ -198,7 +204,7 @@
       { name: 'Account security', icon: KeyRound, run: () => settings('/account') },
       { name: 'Switch light or dark', icon: SunMoon, run: toggleTheme },
       { name: 'Use system theme', icon: Monitor, run: () => applyTheme('system') },
-      { name: 'Shortcuts', icon: Keyboard, run: shortcuts },
+      ...(shortcuts ? [{ name: 'Shortcuts', icon: Keyboard, run: shortcuts }] : []),
       {
         name: session.signingOut ? 'Signing out…' : 'Sign out',
         icon: LogOut,

@@ -12,6 +12,7 @@
     { value: 'transfer', label: 'Transfers' }
   ];
   let category = $state('all');
+  const sourceLabel = (source: string) => (source === 'github' ? 'through GitHub' : source);
   let pages = $state<string[]>(['']);
   const before = $derived(pages[pages.length - 1]);
   const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
@@ -76,8 +77,11 @@
                       </summary>
                       {#if entry.subject}<p>{entry.subject}</p>{/if}
                       {#if entry.detail}<p class="text-muted-foreground">{entry.detail}</p>{/if}
-                      <p class="text-xs text-muted-foreground capitalize">
-                        {entry.projectKey ?? 'Workspace'} · {entry.category} · {entry.source}
+                      <p class="text-xs text-muted-foreground">
+                        {entry.projectKey ?? 'Workspace'} · {entry.category} ·
+                        <span class={entry.source === 'github' ? 'normal-case' : 'capitalize'}>
+                          {sourceLabel(entry.source)}
+                        </span>
                       </p>
                     </details>
                   </td>

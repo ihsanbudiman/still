@@ -8,6 +8,7 @@
     deleteComment,
     editComment,
     saveBody,
+    type AgentTriggerResult,
     type BatchResult,
     type Issue,
     type IssueComment,
@@ -20,6 +21,7 @@
   import Conflict from './Conflict.svelte';
   import { emptyDocument, plain, textOf } from './document';
   import { useWrite } from './write';
+  import AgentTriggerNotice from '../agents/AgentTriggerNotice.svelte';
 
   import type { AttachmentTarget } from '../files/transport';
 
@@ -50,8 +52,15 @@
   } = $props();
   const projectId = $derived(options.project.id);
   const owner = $derived(target.kind === 'issue' ? target.id : 'doc:' + target.id);
-  const source = $derived({ options, target, uploaded: () => void refresh() });
+  const source = $derived({
+    options,
+    target,
+    uploaded: () => void refresh(),
+    agentMentions: target.kind === 'issue' && !description
+  });
   let uploading = $state(false);
+  // A reply's composer closes after posting, so its thread shows the result.
+  let trigger = $state.raw<AgentTriggerResult>();
   const session = useSession();
   const composing = $derived(!comment && !description);
   const editable = $derived(
@@ -137,7 +146,10 @@
     if ('bodyVersion' in result) await saved?.(result);
     else {
       generation++;
-      if (composing) after?.(result);
+      if (composing) {
+        if (!parentId) trigger = result.agentTrigger;
+        after?.(result);
+      }
       await reload();
     }
   }
@@ -165,6 +177,9 @@
       </Button>
     {/if}
   </div>
+{/if}
+{#if trigger}
+  <AgentTriggerNotice result={trigger} dismiss={() => (trigger = undefined)} />
 {/if}
 {#if editable && (draft.value || composing)}
   <div class={{ footer, compact: footer && !draft.value && !uploading }}>

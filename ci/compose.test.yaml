@@ -8,6 +8,7 @@ services:
       STILL_AI_BASE_URL: http://fakeai:8081
       STILL_AI_API_KEY: test-key
       STILL_AI_MODELS: fake-model
+      STILL_AGENT_RUNNER: fake
 
   fakeai:
     build:

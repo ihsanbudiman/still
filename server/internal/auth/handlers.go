@@ -188,7 +188,7 @@ func (h *handlers) members(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT u.id, u.name FROM users u JOIN memberships m ON u.id = m.user_id
-			WHERE m.workspace_id = $1 AND m.active ORDER BY u.name, u.id`, a.WorkspaceID)
+			WHERE m.workspace_id = $1 AND m.active AND u.kind = 'person' ORDER BY u.name, u.id`, a.WorkspaceID)
 		if err != nil {
 			return err
 		}

@@ -2,6 +2,8 @@
   import { sprintLabel } from '$lib/sprint-name';
   import { tick, untrack } from 'svelte';
   import {
+    ArrowUpDown,
+    Bot,
     Calendar,
     Check,
     CircleDot,
@@ -31,6 +33,7 @@
     type Field,
     type Picker
   } from './rows';
+  import QuickDelegate from '$lib/features/agents/QuickDelegate.svelte';
   import Popup from './Popup.svelte';
 
   let {
@@ -40,6 +43,7 @@
     canWrite,
     openIssue,
     createIssue,
+    move,
     close,
     submit,
     feedback
@@ -50,6 +54,7 @@
     canWrite: boolean;
     openIssue: (key: string) => void;
     createIssue?: (parent?: IssueRef) => void;
+    move?: () => void;
     close: () => void;
     submit: (action: Action) => void;
     feedback: (message: string) => void;
@@ -59,10 +64,17 @@
   const subject = bulk ? `${issues.length} selected` : first.key;
   let picker = $state(untrack(() => target.picker));
   const title = $derived(
-    (picker === 'more' ? 'Actions' : picker === 'delete' ? 'Delete' : fieldNames[picker]) +
+    (picker === 'more'
+      ? 'Actions'
+      : picker === 'delete'
+        ? 'Delete'
+        : picker === 'delegate'
+          ? 'Delegate'
+          : fieldNames[picker]) +
       ' · ' +
       subject
   );
+  const agents = $derived((options.agents ?? []).filter((agent) => !agent.paused));
   let date = $state(issues.every((i) => i.dueDate === first.dueDate) ? (first.dueDate ?? '') : '');
   let search = $state('');
   let panel = $state<HTMLDivElement>();
@@ -104,6 +116,9 @@
       <a class="ds-option" href={path}><Maximize2 />Open full view</a>
       {#if canWrite}
         <hr />
+        {#if move}
+          <button class="ds-option" onclick={() => launch(move)}><ArrowUpDown />Move</button>
+        {/if}
         <button class="ds-option" onclick={() => show('columnId')}><CircleDot />Status</button>
         <button class="ds-option" onclick={() => show('assigneeId')}><User />Assignee</button>
         {#if canPlan(first)}
@@ -119,6 +134,11 @@
         <button class="ds-option" onclick={() => edit('flagged', !first.flagged)}>
           <Flag />{first.flagged ? 'Remove flag' : 'Add flag'}
         </button>
+        {#if !bulk && agents.length}
+          <button class="ds-option" onclick={() => show('delegate')}>
+            <Bot />Delegate to agent
+          </button>
+        {/if}
         {#if createIssue && first.type !== 'subtask'}
           <button class="ds-option" onclick={() => launch(() => createIssue?.(first))}>
             <Plus />Add child issue
@@ -143,6 +163,8 @@
           <Trash2 />Delete
         </button>
       {/if}
+    {:else if picker === 'delegate'}
+      <QuickDelegate projectId={options.project.id} issue={first} {agents} {close} {feedback} />
     {:else if picker === 'delete'}
       <p class="p-2 wrap-anywhere">
         Delete {bulk

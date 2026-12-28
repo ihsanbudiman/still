@@ -1,0 +1,46 @@
+# OpenSandbox server for Still, with Docker on one host. Copy it to sandbox.toml
+# and replace the key. All settings:
+# https://github.com/opensandbox-group/OpenSandbox/blob/main/server/configuration.md
+
+[server]
+host = "127.0.0.1"
+port = 8090
+# Make one with: openssl rand -hex 32. Enter the same key in Still.
+api_key = "replace-me"
+# Still asks for at most 24 hours. The server deletes a machine then, even if
+# Still is down.
+max_sandbox_timeout_seconds = 86400
+
+[proxy]
+# Reach machines through their published ports. That also works on macOS.
+resolve_internal = false
+
+[log]
+level = "INFO"
+
+[runtime]
+type = "docker"
+execd_image = "opensandbox/execd:release-1.3.1"
+
+# Still requires this part. "dns" alone, or no [egress] at all, cannot keep an
+# agent from other sites or the AI key from the agent, so no session starts.
+[egress]
+# For a server that people rely on, name a release instead, such as
+# opensandbox/egress:release-1.3.1.
+image = "opensandbox/egress:latest"
+mode = "dns+nft"
+
+[docker]
+# The network rules need "bridge".
+network_mode = "bridge"
+# Keeps the ports of the machines off every other network.
+publish_host = "127.0.0.1"
+no_new_privileges = true
+pids_limit = 4096
+
+[storage]
+# No folder of the host in a machine.
+allowed_host_paths = []
+
+[ingress]
+mode = "direct"

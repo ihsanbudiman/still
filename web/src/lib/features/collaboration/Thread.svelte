@@ -1,10 +1,16 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
-  import { ApiError, getReplies, type IssueComment } from '$lib/api/client';
+  import {
+    ApiError,
+    getReplies,
+    type AgentTriggerResult,
+    type IssueComment
+  } from '$lib/api/client';
   import { Button } from '$lib/components/ui/button';
   import { retryable } from '$lib/state/requests';
   import { useSession } from '$lib/state/session';
+  import AgentTriggerNotice from '../agents/AgentTriggerNotice.svelte';
   import RichDraft from '../issues/RichDraft.svelte';
   import { draftFor } from '../issues/drafts';
   import { pageParams, reveal, type DiscussionProps } from './discussion';
@@ -40,6 +46,7 @@
   let around = $derived(active && active !== rootId ? active : undefined);
   let expanded = $derived(!!around || !!deleted || untrack(() => !!replyDraft.value));
   let replying = $state(untrack(() => !!replyDraft.value));
+  let trigger = $state.raw<AgentTriggerResult>();
   let composer = $state<HTMLDivElement>();
   let region = $state<HTMLDivElement>();
   let toggle = $state<HTMLButtonElement | null>(null);
@@ -131,6 +138,9 @@
         <Pager name="replies" page={data.page} total={data.pageCount} {go} />
       {/if}
     {/if}
+    {#if trigger}
+      <AgentTriggerNotice result={trigger} dismiss={() => (trigger = undefined)} />
+    {/if}
     {#if replying && !root.deleted && session.me.permissions.includes('comment.write')}
       <div class="py-2" bind:this={composer}>
         <RichDraft
@@ -141,6 +151,7 @@
           cancelled={() => (replying = false)}
           posted={(comment) => {
             replying = false;
+            trigger = comment.agentTrigger;
             // Keep the user's current task if they moved on while the POST ran.
             if (
               !region ||

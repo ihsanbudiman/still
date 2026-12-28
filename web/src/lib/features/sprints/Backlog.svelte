@@ -3,7 +3,14 @@
   import { page } from '$app/state';
   import { tick, untrack } from 'svelte';
   import { ChevronRight, Flag, Plus } from '@lucide/svelte';
-  import { planIssue, type Board, type Issue, type IssueOptions } from '$lib/api/client';
+  import {
+    planIssue,
+    type BatchResult,
+    type Board,
+    type Issue,
+    type IssueOptions,
+    type IssueRef
+  } from '$lib/api/client';
   import { Button } from '$lib/components/ui/button';
   import { Badge } from '$lib/design-system';
   import ProjectToolbar from '$lib/components/ProjectToolbar.svelte';
@@ -33,6 +40,7 @@
     type Group,
     type Plan
   } from './planning';
+  import BacklogEdits from './BacklogEdits.svelte';
   import BacklogRow from './BacklogRow.svelte';
   import PlanDialog from './PlanDialog.svelte';
   import SprintDialog from './SprintDialog.svelte';
@@ -43,6 +51,8 @@
     open,
     refresh,
     create,
+    createIssue,
+    deleted,
     stale = false
   }: {
     board: Board;
@@ -50,6 +60,8 @@
     open: (key: string) => void;
     refresh: () => Promise<void>;
     create?: (sprintId: string | null) => void;
+    createIssue?: (parent?: IssueRef) => void;
+    deleted: (result: BatchResult, keys: string[]) => void;
     stale?: boolean;
   } = $props();
 
@@ -60,6 +72,8 @@
   // A drop shows its result at once. The refreshed board then takes over.
   let dropped = $state.raw<Plan>();
   let settling = $state(false);
+  let changing = $state(false);
+  let edits: BacklogEdits;
   const display = $derived(dropped ? projectPlan(board, dropped) : board);
   const snapshot = $derived(backlog(display, options.sprints));
   const revision = $derived(board.project.revision);
@@ -118,7 +132,7 @@
     }
     return items;
   });
-  const saving = $derived(draft.pending || outstanding.some((d) => d.pending));
+  const saving = $derived(changing || draft.pending || outstanding.some((d) => d.pending));
   const canMove = $derived(writable && !blocked && !saving);
   const draggable = $derived(canMove && !draft.value);
 
@@ -167,8 +181,10 @@
         (item) => item.value.action === action && item.value.original?.id === group?.sprint?.id
       )?.value ?? proposal(action, revision, group, session.me.timezone);
   }
-  function edit(event: MouseEvent, group: Group, issue: Issue) {
-    origin = event.currentTarget as HTMLElement;
+  function edit(anchor: HTMLElement, issue: Issue) {
+    const group = snapshot.groups.get(issue.sprintId);
+    if (!canMove || !group) return;
+    origin = anchor;
     editing = draft.value ?? placement(issue, issue.sprintId, nextCard(group, issue));
   }
 
@@ -245,6 +261,22 @@
   />
 </ProjectToolbar>
 <BoardFilterChips {board} labels={options.labels} {filters} {update} />
+<BacklogEdits
+  bind:this={edits}
+  bind:busy={changing}
+  {options}
+  canWrite={canMove}
+  movable={(issue) => !draft.value || draft.value.id === issue.id}
+  openIssue={open}
+  {createIssue}
+  move={edit}
+  refresh={reload}
+  {deleted}
+  settled={async (issue) => {
+    await tick();
+    if (document.activeElement === document.body) await focusIssue(issue.key, issue.sprintId);
+  }}
+/>
 
 <div
   class="viewport flex-1 overflow-auto"
@@ -253,7 +285,12 @@
   role="region"
   aria-label="Sprint planning"
 >
-  <div class={['plan mx-auto max-w-[1180px] grid grid-cols-1 gap-3.5', { settling }]}>
+  <div
+    class={[
+      'plan mx-auto max-w-[1180px] grid grid-cols-1 gap-3.5',
+      { settling: settling || changing }
+    ]}
+  >
     <div class="flex items-center gap-3">
       <div class="mr-auto">
         <h2 class="text-[17px] font-semibold tracking-[-0.015em]">Plan your sprints</h2>
@@ -272,7 +309,7 @@
         </Button>
       {/if}
     </div>
-    {#if split && !settling}
+    {#if split && !settling && !changing}
       <div role="alert" class="flex flex-wrap items-center gap-2">
         Sprint and issue snapshots differ. Refresh before planning.
         <Button variant="outline" disabled={refreshing} onclick={refreshData}>Refresh</Button>
@@ -440,8 +477,8 @@
                 {open}
                 {writable}
                 {draggable}
-                disabled={!canMove || (!!draft.value && draft.value.id !== issue.id)}
-                move={(e) => edit(e, group, issue)}
+                disabled={!canMove}
+                edit={(anchor, picker) => edits.edit(anchor, issue, picker)}
                 start={() => (dragged = { issue, revision, query })}
                 {end}
               />
@@ -485,7 +522,7 @@
                 disabled={blocked || saving}
                 onclick={() => create?.(id)}
               >
-                <Plus />Add issue
+                <Plus />New issue
               </Button>
             {/if}
           </div>

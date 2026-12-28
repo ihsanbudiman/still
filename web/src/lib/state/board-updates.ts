@@ -126,37 +126,43 @@ function removeTimelineRows(current: Timeline, deleted: Set<string>) {
   };
 }
 
+export function projectRefreshKeys(scope: readonly string[], projectId: string) {
+  return [
+    ...[
+      'board',
+      'issue',
+      'issueOptions',
+      'projectSettings',
+      'issueView',
+      'comments',
+      'history',
+      'burndown',
+      'timeline',
+      'docTree',
+      'doc',
+      'docVersions',
+      'draftIssues',
+      'docComments',
+      'replies',
+      'worklogs',
+      'watchers',
+      'issueLinks',
+      'attachments',
+      'development',
+      'delegation'
+    ].map((kind) => [...scope, kind, projectId]),
+    [...scope, 'inbox'],
+    [...scope, 'search'],
+    [...scope, 'admin', 'projects'],
+    [...scope, 'projects']
+  ];
+}
+
 export function useProjectRefresh(projectId: string) {
   const client = useQueryClient();
   const scope = [...useSession().scope];
   return async function refresh() {
-    const keys = [
-      ...[
-        'board',
-        'issue',
-        'issueOptions',
-        'projectSettings',
-        'issueView',
-        'comments',
-        'history',
-        'burndown',
-        'timeline',
-        'docTree',
-        'doc',
-        'docVersions',
-        'draftIssues',
-        'docComments',
-        'replies',
-        'worklogs',
-        'watchers',
-        'issueLinks',
-        'attachments'
-      ].map((kind) => [...scope, kind, projectId]),
-      [...scope, 'inbox'],
-      [...scope, 'search'],
-      [...scope, 'admin', 'projects'],
-      [...scope, 'projects']
-    ];
+    const keys = projectRefreshKeys(scope, projectId);
     // Invalidation alone reuses a pending first read with no cached data.
     // Supersede it so a result from before the write cannot hide that write.
     await Promise.all(keys.map((queryKey) => client.cancelQueries({ queryKey })));

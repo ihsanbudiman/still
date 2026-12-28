@@ -13,10 +13,12 @@ import (
 	"still/internal/change"
 )
 
+// Agent accounts are managed on their own page. They have no email or role to
+// edit here.
 const members = `SELECT m.user_id AS id,'member' AS kind,u.name,u.email,m.role,m.active,
 	EXISTS(SELECT FROM totp_factors f WHERE f.workspace_id=m.workspace_id AND f.user_id=m.user_id) AS two_step,
 	m.version,m.user_id,m.last_active_at,NULL::timestamptz AS requested_at,NULL::timestamptz AS expires_at
-	FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.workspace_id=$1`
+	FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.workspace_id=$1 AND u.kind='person'`
 
 const directory = `WITH directory AS (` + members + `
 	UNION ALL

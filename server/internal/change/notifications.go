@@ -13,7 +13,7 @@ import (
 func (t *Tx) issueNotifications(ctx context.Context, source, action string, changes []Transition) error {
 	family, _, _ := strings.Cut(action, ".")
 	switch family {
-	case "comment", "reply", "reaction", "worklog", "estimate", "link", "attachment", "watch", "doc":
+	case "comment", "reply", "reaction", "worklog", "estimate", "link", "attachment", "watch", "doc", "delegate":
 		return nil
 	}
 	if source == "import" {

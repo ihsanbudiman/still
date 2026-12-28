@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 
+	"still/internal/agents"
 	"still/internal/api"
 	"still/internal/change"
 	"still/internal/store"
@@ -68,6 +69,10 @@ func deleteIssues(ctx context.Context, tx *change.Tx, roots []string, source str
 		return nil, err
 	}
 	if err := setDeletion(ctx, tx, ids, &batch, source, "delete"); err != nil {
+		return nil, err
+	}
+	// Nobody could see or stop an agent that keeps working on a deleted issue.
+	if err := agents.StopIssues(ctx, tx, ids); err != nil {
 		return nil, err
 	}
 	return api.BatchResult{AffectedCount: len(ids), BatchId: &batch}, nil

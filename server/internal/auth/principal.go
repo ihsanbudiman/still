@@ -62,11 +62,13 @@ func WithPrincipal(ctx context.Context, p Principal) context.Context {
 }
 
 // The two-step policy applies to people, not only to their browser sessions.
+// An agent account has no sign-in, so it has no second step either.
 const validMember = `
 	FROM memberships m JOIN workspaces w ON w.id=m.workspace_id
 	WHERE m.workspace_id=$1 AND m.user_id=$2 AND m.active
 	AND (NOT w.require_totp OR EXISTS (
-		SELECT FROM totp_factors f WHERE f.workspace_id=m.workspace_id AND f.user_id=m.user_id))`
+		SELECT FROM totp_factors f WHERE f.workspace_id=m.workspace_id AND f.user_id=m.user_id)
+		OR EXISTS (SELECT FROM users u WHERE u.id=m.user_id AND u.kind='agent'))`
 
 func (p Principal) authenticate(ctx context.Context, pool *pgxpool.Pool) (context.Context, error) {
 	// A caller may hold an outer request's context. Its session must not

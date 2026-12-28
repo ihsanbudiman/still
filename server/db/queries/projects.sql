@@ -1,5 +1,5 @@
 -- name: VisibleProjects :many
-SELECT sqlc.embed(p), u.name AS lead_name, b.id AS default_board_id
+SELECT p.id, p.key, p.name, p.color, p.lead_id, p.visibility, p.revision, u.name AS lead_name, b.id AS default_board_id
 FROM projects p
 JOIN users u ON u.id = p.lead_id
 JOIN boards b ON b.project_id = p.id AND b.is_default
@@ -26,7 +26,7 @@ WHERE p.workspace_id = $1 AND i.id = $2 AND i.deleted_at IS NULL;
 -- name: CreateProject :one
 INSERT INTO projects (workspace_id, key, name, lead_id, visibility)
 SELECT m.workspace_id, sqlc.arg(key), sqlc.arg(name), m.user_id, sqlc.arg(visibility)
-FROM memberships m
+FROM memberships m JOIN users u ON u.id = m.user_id AND u.kind = 'person'
 WHERE m.workspace_id = sqlc.arg(workspace_id) AND m.user_id = sqlc.arg(lead_id) AND m.active
 RETURNING id;
 
@@ -51,12 +51,13 @@ WHERE p.workspace_id = $1 AND b.id = $2;
 -- name: Columns :many
 SELECT * FROM columns WHERE project_id = $1 ORDER BY position;
 
+-- The people who can be an assignee, reporter or lead. Agents never can.
 -- name: ProjectPeople :many
 SELECT u.id, u.name
 FROM projects p
 JOIN memberships m ON m.workspace_id = p.workspace_id AND m.active
 JOIN role_permissions rp ON rp.role = m.role AND rp.permission = 'project.read'
-JOIN users u ON u.id = m.user_id
+JOIN users u ON u.id = m.user_id AND u.kind = 'person'
 WHERE p.id = sqlc.arg(project_id)
   AND (sqlc.narg(user_id)::uuid IS NULL OR u.id = sqlc.narg(user_id))
   AND (p.visibility = 'workspace' OR EXISTS (

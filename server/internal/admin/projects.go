@@ -46,7 +46,7 @@ func projectSettings(ctx context.Context, tx *change.Tx, _ *http.Request) (any, 
 	rows, err := tx.DB().Query(ctx, `SELECT u.id,u.name,m.role,a.user_id IS NOT NULL
 		FROM memberships m JOIN users u ON u.id=m.user_id
 		LEFT JOIN project_access a ON a.project_id=$2 AND a.user_id=m.user_id
-		WHERE m.workspace_id=$1 AND m.active ORDER BY u.name,u.id`, tx.Actor.WorkspaceID, p.Id)
+		WHERE m.workspace_id=$1 AND m.active AND u.kind='person' ORDER BY u.name,u.id`, tx.Actor.WorkspaceID, p.Id)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +142,7 @@ func setGrant(ctx context.Context, tx *change.Tx, in api.ProjectAccessInput, _ s
 	}
 	var id, email string
 	err = tx.DB().QueryRow(ctx, `SELECT m.user_id,u.email FROM memberships m JOIN users u ON u.id=m.user_id
-		WHERE m.workspace_id=$1 AND m.user_id=$2 AND m.active`, tx.Actor.WorkspaceID, in.UserId).Scan(&id, &email)
+		WHERE m.workspace_id=$1 AND m.user_id=$2 AND m.active AND u.kind='person'`, tx.Actor.WorkspaceID, in.UserId).Scan(&id, &email)
 	if err != nil {
 		return nil, err
 	}

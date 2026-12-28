@@ -2,7 +2,7 @@
 
 **Status** · Release 1 passed local review and QA on 23 December 2026. See the [verification results and performance limits](docs/quality/README.md#release-1-verification). The AI assistant and MCP work (M10–M13) is implemented against the fake provider; no real model has been tried. Claude Code has connected to the MCP server, but no AI has used the tools through it. See [M10–M13 notes](docs/quality/m10-m13.md).
 
-**Release scope** · M0–M7, offline CSV included. M10–M13 add the AI assistant and MCP and are in review. M14 (OAuth) is not planned. External integrations (M8–M9) are deferred.
+**Release scope** · M0–M7, offline CSV included. M10–M13 add the AI assistant and MCP and are in review. M14 (OAuth) is not planned. M8 (GitHub) is in review against a fake GitHub; it has not been tried with a real GitHub App. M9 is deferred.
 
 **Product reference** · [Interactive Still mockup](mockups/list-view.html). Warung POS is a fictional project inside Still, not the application to build.
 
@@ -28,7 +28,7 @@ Use the milestone table for status and the checkboxes for work. Assign an owner 
 | M6 | Collaboration, Docs and Inbox | M2; can run alongside M3–M5 | Done | [Gates and evidence](docs/quality/README.md#m6) |
 | M7 | Administration, CSV and release readiness | M5, M6 | Done | [Gates and evidence](docs/quality/README.md#m7) |
 | UI | Match the interactive mockup across pages, dialogs and keyboard states | M0–M7 | In review | [Page checks and evidence](docs/quality/ui-parity.md) |
-| M8 | GitHub integration | M7 | Deferred | D7 |
+| M8 | GitHub integration | M7 | In review | [M8 notes](docs/quality/m8.md) |
 | M9 | Jira Cloud and Confluence transfers | M7; independent of M8 | Deferred | D7 |
 | M10 | Tool registry | M7 | Done | [M10–M13 notes](docs/quality/m10-m13.md#m10) |
 | M11 | MCP server and personal tokens | M10 | In review | [M11 notes](docs/quality/m10-m13.md#m11) |
@@ -141,8 +141,9 @@ Workspace administration is workspace-scoped. Project moderation and configurati
 
 ### M8 — GitHub integration
 
-- [ ] Implement GitHub App repository mapping, branches, PRs, checks and configurable status rules. Explain the actual GitHub permission scope and restrict writes to approved operations.
-- [ ] **Accept:** Verify signatures, deduplicate deliveries, ignore disabled rules and prevent a branch event from moving already-started work backwards. Automated changes follow the same history rules as manual changes.
+- [x] Implement GitHub App repository mapping, branches, PRs, checks and configurable status rules. Explain the actual GitHub permission scope and restrict writes to approved operations.
+- [x] **Accept (fake GitHub):** Verify signatures, deduplicate deliveries, ignore disabled rules and prevent a branch event from moving already-started work backwards. Automated changes follow the same history rules as manual changes.
+- [ ] Try it with a real GitHub App and a test repository. Needs an App and explicit approval.
 
 ### M9 — Jira Cloud and Confluence transfers
 
@@ -194,7 +195,7 @@ Implementation defaults chosen on 22 December 2026 for autonomous delivery. D5 s
 | D4 | New labels and releases | Provide a permission-checked Create action in the picker. | M2 | Allow admins and members to create from the picker. |
 | D5 | Hosting, blob storage and email | One container host, S3-compatible storage and SMTP. Confirm upload limit; 25 MB is proposed. | M6 | Docker Compose, private RustFS, 25 MiB per file, local invitation and reset flows. External email deferred. |
 | D6 | Workspace model | One workspace per deployment initially. Bind sessions to a workspace and scope all lookups now. No workspace switcher in Release 1. | Before M1 | One workspace, workspace-bound access. |
-| D7 | Release boundary | Defer live GitHub, Jira Cloud and Confluence integrations to Release 2. Keep CSV in Release 1. | Before release planning | Defer external integrations. Keep offline CSV. |
+| D7 | Release boundary | Defer live GitHub, Jira Cloud and Confluence integrations to Release 2. Keep CSV in Release 1. | Before release planning | Keep offline CSV. On 25 December 2026 the owner started M8 (GitHub) ahead of the AI agents that will reuse it. Jira Cloud and Confluence stay deferred. |
 | D8 | CSV key collisions | Reject duplicates during preview; do not overwrite or silently renumber existing issues. | M7 | Reject key collisions in preview and recheck on apply. |
 | D9 | Completed cards on flow boards | Preserve existing visibility unless a retention window is approved. Opus proposed the most recent 14 days. | M3 | Keep completed cards visible without a time limit. |
 

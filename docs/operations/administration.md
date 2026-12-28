@@ -50,6 +50,10 @@ In **Projects**, open **Settings** for an accessible project. **Details** change
 
 Configure the assistant in **Workspace settings → AI assistant** and review everyone’s tokens in **Workspace settings → Access tokens**. People create their own tokens under **Account security → Access tokens (MCP)**. The [AI assistant and MCP guide](ai-and-mcp.md) covers provider environment variables, checking and enabling a model, limits and usage, approvals, personal tokens and MCP clients.
 
+## GitHub
+
+Connect a GitHub App and link repositories in **Workspace settings → GitHub**. Each project sets its own rules in **Project settings → GitHub**. The [GitHub guide](github.md) covers permissions, matching, rules, webhooks and errors.
+
 ## Local operations
 
 **Operations** shows process counters since startup, including requests, database connection waits, Valkey failures and write-lock acquisition. The 95th percentile and slowest duration are measured over the latest 512 samples per category. Lock measurements include database round trips. The file cleanup summary covers visible projects. A persistently growing delay warrants checking RustFS access and worker logs. The metrics reset on restart.

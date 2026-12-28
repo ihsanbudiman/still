@@ -11,6 +11,8 @@ type Options = {
   /** An automatic save must not interrupt the person who is still typing. */
   quiet?: boolean;
   resetForm?: boolean;
+  /** On a conflict, only read the latest settings. The form compares them itself. */
+  keepDraft?: boolean;
 };
 
 const stale = new Set([
@@ -97,6 +99,9 @@ export class Changes {
         if (retryable(error)) {
           this.retry = attempt;
           this.error = 'Could not confirm the change. Retry to safely check or complete it.';
+        } else if (options.keepDraft && error instanceof ApiError && error.status === 409) {
+          await this.refresh();
+          this.error = failure(error);
         } else if (
           error instanceof ApiError &&
           ([403, 404, 410].includes(error.status) || stale.has(error.body.code))

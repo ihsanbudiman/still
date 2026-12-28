@@ -1,0 +1,33 @@
+# Package sites that every agent's machine may reach, next to its AI provider.
+# GitHub and storage.googleapis.com are left out on purpose: anyone's repository
+# or bucket there could receive the code. The list makes that harder, it does
+# not rule it out: some of these sites accept uploads too, so a tricked agent
+# could still publish code as a package or image.
+registry.npmjs.org
+registry.yarnpkg.com
+nodejs.org
+pypi.org
+files.pythonhosted.org
+proxy.golang.org
+sum.golang.org
+go.dev
+dl.google.com
+index.crates.io
+static.crates.io
+crates.io
+static.rust-lang.org
+repo.maven.apache.org
+repo1.maven.org
+plugins.gradle.org
+services.gradle.org
+rubygems.org
+index.rubygems.org
+packagist.org
+repo.packagist.org
+deb.debian.org
+security.debian.org
+registry-1.docker.io
+auth.docker.io
+production.cloudflare.docker.com
+cdn.playwright.dev
+playwright.download.prss.microsoft.com

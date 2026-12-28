@@ -39,6 +39,10 @@ export async function columnAction(page: Page, name: string, action: string) {
   await item(page, action).click();
   return page.getByRole('dialog');
 }
+export async function openMove(page: Page, key: string) {
+  await button(page, 'More actions for ' + key).click();
+  await button(page.getByRole('dialog'), 'Move').click();
+}
 export async function submitDialog(page: Page, label: string) {
   const dialog = page.getByRole('dialog');
   await button(dialog, label).click();

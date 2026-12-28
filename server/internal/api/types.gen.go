@@ -10,6 +10,174 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AgentActivityKind.
+const (
+	AgentActivityAction   AgentActivityKind = "action"
+	AgentActivityError    AgentActivityKind = "error"
+	AgentActivityNote     AgentActivityKind = "note"
+	AgentActivityQuestion AgentActivityKind = "question"
+	AgentActivityReply    AgentActivityKind = "reply"
+	AgentActivityResult   AgentActivityKind = "result"
+)
+
+// Valid indicates whether the value is a known member of the AgentActivityKind enum.
+func (e AgentActivityKind) Valid() bool {
+	switch e {
+	case AgentActivityAction:
+		return true
+	case AgentActivityError:
+		return true
+	case AgentActivityNote:
+		return true
+	case AgentActivityQuestion:
+		return true
+	case AgentActivityReply:
+		return true
+	case AgentActivityResult:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentProtocol.
+const (
+	AgentProtocolAnthropic AgentProtocol = "anthropic-messages"
+	AgentProtocolOpenAI    AgentProtocol = "openai-completions"
+)
+
+// Valid indicates whether the value is a known member of the AgentProtocol enum.
+func (e AgentProtocol) Valid() bool {
+	switch e {
+	case AgentProtocolAnthropic:
+		return true
+	case AgentProtocolOpenAI:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentSandboxProvider.
+const (
+	SandboxInstaBox    AgentSandboxProvider = "instabox"
+	SandboxOpenSandbox AgentSandboxProvider = "opensandbox"
+)
+
+// Valid indicates whether the value is a known member of the AgentSandboxProvider enum.
+func (e AgentSandboxProvider) Valid() bool {
+	switch e {
+	case SandboxInstaBox:
+		return true
+	case SandboxOpenSandbox:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentSessionState.
+const (
+	AgentSessionDone       AgentSessionState = "done"
+	AgentSessionFailed     AgentSessionState = "failed"
+	AgentSessionNeedsReply AgentSessionState = "needs_reply"
+	AgentSessionQueued     AgentSessionState = "queued"
+	AgentSessionStopped    AgentSessionState = "stopped"
+	AgentSessionWorking    AgentSessionState = "working"
+)
+
+// Valid indicates whether the value is a known member of the AgentSessionState enum.
+func (e AgentSessionState) Valid() bool {
+	switch e {
+	case AgentSessionDone:
+		return true
+	case AgentSessionFailed:
+		return true
+	case AgentSessionNeedsReply:
+		return true
+	case AgentSessionQueued:
+		return true
+	case AgentSessionStopped:
+		return true
+	case AgentSessionWorking:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentStep.
+const (
+	AgentStepAction   AgentStep = "action"
+	AgentStepError    AgentStep = "error"
+	AgentStepNote     AgentStep = "note"
+	AgentStepQuestion AgentStep = "question"
+	AgentStepResult   AgentStep = "result"
+	AgentStepStart    AgentStep = "start"
+)
+
+// Valid indicates whether the value is a known member of the AgentStep enum.
+func (e AgentStep) Valid() bool {
+	switch e {
+	case AgentStepAction:
+		return true
+	case AgentStepError:
+		return true
+	case AgentStepNote:
+		return true
+	case AgentStepQuestion:
+		return true
+	case AgentStepResult:
+		return true
+	case AgentStepStart:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentTool.
+const (
+	AgentToolClaudeCode AgentTool = "claude-code"
+	AgentToolOpenCode   AgentTool = "opencode"
+	AgentToolPi         AgentTool = "pi"
+)
+
+// Valid indicates whether the value is a known member of the AgentTool enum.
+func (e AgentTool) Valid() bool {
+	switch e {
+	case AgentToolClaudeCode:
+		return true
+	case AgentToolOpenCode:
+		return true
+	case AgentToolPi:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentTriggerStatus.
+const (
+	AgentTriggerReplied AgentTriggerStatus = "replied"
+	AgentTriggerSkipped AgentTriggerStatus = "skipped"
+	AgentTriggerStarted AgentTriggerStatus = "started"
+)
+
+// Valid indicates whether the value is a known member of the AgentTriggerStatus enum.
+func (e AgentTriggerStatus) Valid() bool {
+	switch e {
+	case AgentTriggerReplied:
+		return true
+	case AgentTriggerSkipped:
+		return true
+	case AgentTriggerStarted:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AiConfigSource.
 const (
 	AiConfigSourceAdmin AiConfigSource = "admin"
@@ -409,6 +577,78 @@ func (e FieldChangeField) Valid() bool {
 	}
 }
 
+// Defines values for GithubChecks.
+const (
+	GithubChecksFailed  GithubChecks = "failed"
+	GithubChecksNone    GithubChecks = "none"
+	GithubChecksPassed  GithubChecks = "passed"
+	GithubChecksRunning GithubChecks = "running"
+)
+
+// Valid indicates whether the value is a known member of the GithubChecks enum.
+func (e GithubChecks) Valid() bool {
+	switch e {
+	case GithubChecksFailed:
+		return true
+	case GithubChecksNone:
+		return true
+	case GithubChecksPassed:
+		return true
+	case GithubChecksRunning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GithubPullState.
+const (
+	GithubPullDraft       GithubPullState = "draft"
+	GithubPullOpen        GithubPullState = "open"
+	GithubPullStateClosed GithubPullState = "closed"
+	GithubPullStateMerged GithubPullState = "merged"
+)
+
+// Valid indicates whether the value is a known member of the GithubPullState enum.
+func (e GithubPullState) Valid() bool {
+	switch e {
+	case GithubPullDraft:
+		return true
+	case GithubPullOpen:
+		return true
+	case GithubPullStateClosed:
+		return true
+	case GithubPullStateMerged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GithubRuleEvent.
+const (
+	GithubBranchCreated GithubRuleEvent = "branch_created"
+	GithubPullClosed    GithubRuleEvent = "pull_closed"
+	GithubPullMerged    GithubRuleEvent = "pull_merged"
+	GithubPullOpened    GithubRuleEvent = "pull_opened"
+)
+
+// Valid indicates whether the value is a known member of the GithubRuleEvent enum.
+func (e GithubRuleEvent) Valid() bool {
+	switch e {
+	case GithubBranchCreated:
+		return true
+	case GithubPullClosed:
+		return true
+	case GithubPullMerged:
+		return true
+	case GithubPullOpened:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for IssueType.
 const (
 	Bug     IssueType = "bug"
@@ -741,6 +981,277 @@ type AdminProject struct {
 // AdminProjects defines model for AdminProjects.
 type AdminProjects struct {
 	Items []AdminProject `json:"items"`
+}
+
+// AdvanceAgentInput defines model for AdvanceAgentInput.
+type AdvanceAgentInput struct {
+	Step *AgentStep `json:"step,omitempty"`
+}
+
+// Agent defines model for Agent.
+type Agent struct {
+	AvatarColor string `json:"avatarColor"`
+	Id          string `json:"id"`
+	Name        string `json:"name"`
+}
+
+// AgentActivity defines model for AgentActivity.
+type AgentActivity struct {
+	Author    Person            `json:"author"`
+	CreatedAt time.Time         `json:"createdAt"`
+	Id        string            `json:"id"`
+	Kind      AgentActivityKind `json:"kind"`
+	Seq       int               `json:"seq"`
+
+	// Text Plain text. Text from an agent is untrusted.
+	Text string `json:"text"`
+}
+
+// AgentActivityKind defines model for AgentActivityKind.
+type AgentActivityKind string
+
+// AgentConnection defines model for AgentConnection.
+type AgentConnection struct {
+	// Config The settings of a sandbox service that are not secret. InstaBox has none.
+	Config AgentConnectionConfig `json:"config"`
+
+	// Connected True when a sandbox service is saved.
+	Connected   bool       `json:"connected"`
+	ConnectedAt *time.Time `json:"connectedAt,omitempty"`
+	ConnectedBy *Person    `json:"connectedBy,omitempty"`
+
+	// HasCredentials True when an API key is saved. The key is never returned.
+	HasCredentials bool `json:"hasCredentials"`
+
+	// Provider The service that runs the machines of agents.
+	Provider *AgentSandboxProvider `json:"provider,omitempty"`
+	Version  int64                 `json:"version"`
+}
+
+// AgentConnectionConfig The settings of a sandbox service that are not secret. InstaBox has none.
+type AgentConnectionConfig struct {
+	// Image The container image of each machine.
+	Image     string `json:"image,omitempty"`
+	MemoryMiB int    `json:"memoryMiB,omitempty"`
+
+	// ServerUrl The address of the OpenSandbox server. Required for OpenSandbox.
+	ServerUrl string `json:"serverUrl,omitempty"`
+	Vcpus     int    `json:"vcpus,omitempty"`
+}
+
+// AgentDirectory defines model for AgentDirectory.
+type AgentDirectory struct {
+	// Available False when this server has nothing that can run agents.
+	Available bool            `json:"available"`
+	Items     []AgentProfile  `json:"items"`
+	Providers []AgentProvider `json:"providers"`
+}
+
+// AgentInput defines model for AgentInput.
+type AgentInput struct {
+	AvatarColor  string `json:"avatarColor"`
+	Instructions string `json:"instructions"`
+
+	// KeyName The name of a key saved in InstaBox. Never the key itself. Required while InstaBox is connected.
+	KeyName      string `json:"keyName,omitempty"`
+	MaxCostCents int    `json:"maxCostCents"`
+	MaxMinutes   int    `json:"maxMinutes"`
+
+	// Model One of the provider's models. Claude Code accepts any name.
+	Model      string   `json:"model"`
+	Name       string   `json:"name"`
+	ProjectIds []string `json:"projectIds"`
+
+	// Provider The ID of a provider in this workspace. Claude Code requires one at api.anthropic.com.
+	Provider string    `json:"provider"`
+	Tool     AgentTool `json:"tool"`
+}
+
+// AgentModel One model of a provider. Prices are in US dollars for a million tokens.
+type AgentModel struct {
+	// CacheReadPrice The input price when absent.
+	CacheReadPrice *float64 `json:"cacheReadPrice,omitempty"`
+
+	// CacheWritePrice The input price when absent.
+	CacheWritePrice *float64 `json:"cacheWritePrice,omitempty"`
+	ContextWindow   *int     `json:"contextWindow,omitempty"`
+
+	// Id The exact name that the provider expects.
+	Id string `json:"id"`
+
+	// Images The model reads images.
+	Images     bool    `json:"images"`
+	InputPrice float64 `json:"inputPrice"`
+
+	// MaxTokens The longest answer.
+	MaxTokens   *int    `json:"maxTokens,omitempty"`
+	OutputPrice float64 `json:"outputPrice"`
+
+	// Thinking The model accepts a thinking level.
+	Thinking bool `json:"thinking"`
+}
+
+// AgentOption defines model for AgentOption.
+type AgentOption struct {
+	AvatarColor string    `json:"avatarColor"`
+	Id          string    `json:"id"`
+	Model       string    `json:"model"`
+	Name        string    `json:"name"`
+	Paused      bool      `json:"paused"`
+	Provider    string    `json:"provider"`
+	Tool        AgentTool `json:"tool"`
+}
+
+// AgentProfile defines model for AgentProfile.
+type AgentProfile struct {
+	AvatarColor  string         `json:"avatarColor"`
+	CreatedAt    time.Time      `json:"createdAt"`
+	Id           string         `json:"id"`
+	Instructions string         `json:"instructions"`
+	KeyName      string         `json:"keyName"`
+	MaxCostCents int            `json:"maxCostCents"`
+	MaxMinutes   int            `json:"maxMinutes"`
+	Model        string         `json:"model"`
+	Name         string         `json:"name"`
+	Paused       bool           `json:"paused"`
+	Projects     []AgentProject `json:"projects"`
+	Provider     string         `json:"provider"`
+
+	// RestrictedProjects Allowed private projects the administrator has no access to.
+	RestrictedProjects int       `json:"restrictedProjects"`
+	Tool               AgentTool `json:"tool"`
+	UnfinishedSessions int       `json:"unfinishedSessions"`
+	UpdatedAt          time.Time `json:"updatedAt"`
+	Version            int64     `json:"version"`
+}
+
+// AgentProject defines model for AgentProject.
+type AgentProject struct {
+	Id   string `json:"id"`
+	Key  string `json:"key"`
+	Name string `json:"name"`
+}
+
+// AgentProtocol defines model for AgentProtocol.
+type AgentProtocol string
+
+// AgentProvider defines model for AgentProvider.
+type AgentProvider struct {
+	BaseUrl    string `json:"baseUrl"`
+	BearerAuth bool   `json:"bearerAuth"`
+
+	// HasApiKey True when a key is saved. The key is never returned.
+	HasApiKey bool `json:"hasApiKey"`
+
+	// Id What an agent stores as its provider. Never changes.
+	Id        string        `json:"id"`
+	Models    []AgentModel  `json:"models"`
+	Name      string        `json:"name"`
+	Protocol  AgentProtocol `json:"protocol"`
+	UpdatedAt time.Time     `json:"updatedAt"`
+	Version   int64         `json:"version"`
+}
+
+// AgentProviderInput defines model for AgentProviderInput.
+type AgentProviderInput struct {
+	// ApiKey For sandboxes that get the key from Still. Left out, a saved key stays, unless the base URL names another host.
+	ApiKey string `json:"apiKey,omitempty"`
+
+	// BaseUrl Agents may reach only this host and the package sites.
+	BaseUrl string `json:"baseUrl"`
+
+	// BearerAuth Also send the key as a bearer token. The OpenAI protocol always does.
+	BearerAuth bool `json:"bearerAuth"`
+
+	// ClearApiKey Remove the saved key.
+	ClearApiKey bool          `json:"clearApiKey,omitempty"`
+	Models      []AgentModel  `json:"models"`
+	Name        string        `json:"name"`
+	Protocol    AgentProtocol `json:"protocol"`
+}
+
+// AgentPull defines model for AgentPull.
+type AgentPull struct {
+	// Repository The full name of the repository.
+	Repository string `json:"repository"`
+	Url        string `json:"url"`
+}
+
+// AgentSandboxProvider The service that runs the machines of agents.
+type AgentSandboxProvider string
+
+// AgentSession defines model for AgentSession.
+type AgentSession struct {
+	Agent        Agent      `json:"agent"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	DelegatedBy  Person     `json:"delegatedBy"`
+	FinishedAt   *time.Time `json:"finishedAt,omitempty"`
+	Id           string     `json:"id"`
+	IssueId      string     `json:"issueId"`
+	IssueKey     string     `json:"issueKey"`
+	MaxCostCents int        `json:"maxCostCents"`
+	MaxMinutes   int        `json:"maxMinutes"`
+	Model        string     `json:"model"`
+
+	// Prompt The extra instructions given when this session was delegated.
+	Prompt   *string `json:"prompt,omitempty"`
+	Provider string  `json:"provider"`
+
+	// PullUrl The first of the pull requests.
+	PullUrl *string `json:"pullUrl,omitempty"`
+
+	// Pulls One draft pull request for each repository that the agent changed.
+	Pulls     []AgentPull       `json:"pulls"`
+	StartedAt *time.Time        `json:"startedAt,omitempty"`
+	State     AgentSessionState `json:"state"`
+	Tool      AgentTool         `json:"tool"`
+	UpdatedAt time.Time         `json:"updatedAt"`
+	Usage     AgentUsage        `json:"usage"`
+	Version   int64             `json:"version"`
+}
+
+// AgentSessionDetail defines model for AgentSessionDetail.
+type AgentSessionDetail struct {
+	// Activities At most 200 entries in order.
+	Activities []AgentActivity `json:"activities"`
+
+	// NextAfter Present when more entries follow.
+	NextAfter *int         `json:"nextAfter,omitempty"`
+	Session   AgentSession `json:"session"`
+}
+
+// AgentSessionState defines model for AgentSessionState.
+type AgentSessionState string
+
+// AgentStep defines model for AgentStep.
+type AgentStep string
+
+// AgentTestResult defines model for AgentTestResult.
+type AgentTestResult struct {
+	Message string `json:"message"`
+	Ok      bool   `json:"ok"`
+}
+
+// AgentTool defines model for AgentTool.
+type AgentTool string
+
+// AgentTriggerResult What a new comment that mentions an agent did. Only the response to creating the comment has it.
+type AgentTriggerResult struct {
+	Agent     Agent              `json:"agent"`
+	Message   string             `json:"message"`
+	SessionId *string            `json:"sessionId,omitempty"`
+	Status    AgentTriggerStatus `json:"status"`
+}
+
+// AgentTriggerStatus defines model for AgentTriggerStatus.
+type AgentTriggerStatus string
+
+// AgentUsage defines model for AgentUsage.
+type AgentUsage struct {
+	ActiveSeconds int   `json:"activeSeconds"`
+	CostCents     int   `json:"costCents"`
+	InputTokens   int64 `json:"inputTokens"`
+	OutputTokens  int64 `json:"outputTokens"`
 }
 
 // AiConfigSource defines model for AiConfigSource.
@@ -1196,6 +1707,12 @@ type CreateDocInput struct {
 	Title    string   `json:"title"`
 }
 
+// CreateIssueBranchInput defines model for CreateIssueBranchInput.
+type CreateIssueBranchInput struct {
+	Name         string `json:"name"`
+	RepositoryId string `json:"repositoryId"`
+}
+
 // CreateIssueInput defines model for CreateIssueInput.
 type CreateIssueInput struct {
 	AssigneeId *string `json:"assigneeId"`
@@ -1385,6 +1902,14 @@ type DatabaseStats struct {
 	Queued       int64 `json:"queued"`
 }
 
+// DelegateIssueInput defines model for DelegateIssueInput.
+type DelegateIssueInput struct {
+	AgentId string `json:"agentId"`
+
+	// Prompt Optional extra instructions for this session only.
+	Prompt *string `json:"prompt,omitempty"`
+}
+
 // DeleteBoardInput defines model for DeleteBoardInput.
 type DeleteBoardInput struct {
 	ExpectedVersion int64 `json:"expectedVersion"`
@@ -1566,6 +2091,87 @@ type FieldChange struct {
 // FieldChangeField defines model for FieldChange.Field.
 type FieldChangeField string
 
+// GithubChecks defines model for GithubChecks.
+type GithubChecks string
+
+// GithubConnection defines model for GithubConnection.
+type GithubConnection struct {
+	AppId       *int64     `json:"appId,omitempty"`
+	AppName     *string    `json:"appName,omitempty"`
+	AppUrl      *string    `json:"appUrl,omitempty"`
+	Connected   bool       `json:"connected"`
+	ConnectedAt *time.Time `json:"connectedAt,omitempty"`
+	ConnectedBy *Person    `json:"connectedBy,omitempty"`
+
+	// Error A fixed message about the last failed sync.
+	Error                   *string            `json:"error,omitempty"`
+	LastDeliveryAt          *time.Time         `json:"lastDeliveryAt,omitempty"`
+	Repositories            []GithubRepository `json:"repositories"`
+	SyncedAt                *time.Time         `json:"syncedAt,omitempty"`
+	Version                 int64              `json:"version"`
+	WebhookSecretConfigured bool               `json:"webhookSecretConfigured"`
+	WebhookUrl              string             `json:"webhookUrl"`
+}
+
+// GithubProjectRef defines model for GithubProjectRef.
+type GithubProjectRef struct {
+	Id   string `json:"id"`
+	Key  string `json:"key"`
+	Name string `json:"name"`
+}
+
+// GithubPullState defines model for GithubPullState.
+type GithubPullState string
+
+// GithubRepository defines model for GithubRepository.
+type GithubRepository struct {
+	// Available False when the GitHub App can no longer read this repository.
+	Available     bool   `json:"available"`
+	DefaultBranch string `json:"defaultBranch"`
+
+	// Error A fixed message about the last failed sync.
+	Error    *string `json:"error,omitempty"`
+	FullName string  `json:"fullName"`
+	Id       string  `json:"id"`
+
+	// Links The linked projects this administrator can open, each with its own base branch.
+	Links []GithubRepositoryLink `json:"links"`
+
+	// RestrictedProjects Linked private projects that this administrator cannot open.
+	RestrictedProjects int        `json:"restrictedProjects"`
+	SyncedAt           *time.Time `json:"syncedAt,omitempty"`
+	Url                string     `json:"url"`
+	Version            int64      `json:"version"`
+}
+
+// GithubRepositoryLink defines model for GithubRepositoryLink.
+type GithubRepositoryLink struct {
+	BaseBranch string           `json:"baseBranch"`
+	Project    GithubProjectRef `json:"project"`
+}
+
+// GithubRepositoryLinkInput defines model for GithubRepositoryLinkInput.
+type GithubRepositoryLinkInput struct {
+	// BaseBranch Defaults to the repository's default branch.
+	BaseBranch *string `json:"baseBranch,omitempty"`
+	ProjectId  string  `json:"projectId"`
+}
+
+// GithubRule defines model for GithubRule.
+type GithubRule struct {
+	ColumnId *string         `json:"columnId"`
+	Enabled  bool            `json:"enabled"`
+	Event    GithubRuleEvent `json:"event"`
+}
+
+// GithubRuleEvent defines model for GithubRuleEvent.
+type GithubRuleEvent string
+
+// GithubVersionInput defines model for GithubVersionInput.
+type GithubVersionInput struct {
+	ExpectedVersion int64 `json:"expectedVersion"`
+}
+
 // HandoffInput defines model for HandoffInput.
 type HandoffInput struct {
 	Email       string  `json:"email"`
@@ -1673,6 +2279,7 @@ type Issue struct {
 	Children        *[]IssueRef `json:"children,omitempty"`
 	ColumnId        string      `json:"columnId"`
 	CreatedAt       time.Time   `json:"createdAt"`
+	Delegate        *Agent      `json:"delegate,omitempty"`
 	DescendantCount *int        `json:"descendantCount,omitempty"`
 	Description     string      `json:"description"`
 	DoneAt          *time.Time  `json:"doneAt"`
@@ -1695,10 +2302,19 @@ type Issue struct {
 	UpdatedAt       time.Time   `json:"updatedAt"`
 }
 
+// IssueBranch defines model for IssueBranch.
+type IssueBranch struct {
+	Name       string `json:"name"`
+	Repository string `json:"repository"`
+	Url        string `json:"url"`
+}
+
 // IssueComment defines model for IssueComment.
 type IssueComment struct {
-	Anchor *CommentAnchor `json:"anchor,omitempty"`
-	Author Person         `json:"author"`
+	// AgentTrigger What a new comment that mentions an agent did. Only the response to creating the comment has it.
+	AgentTrigger *AgentTriggerResult `json:"agentTrigger,omitempty"`
+	Anchor       *CommentAnchor      `json:"anchor,omitempty"`
+	Author       Person              `json:"author"`
 
 	// Body Validated Tiptap document JSON.
 	Body       RichText    `json:"body"`
@@ -1712,6 +2328,28 @@ type IssueComment struct {
 	Reactions  *[]Reaction `json:"reactions,omitempty"`
 	ReplyCount *int        `json:"replyCount,omitempty"`
 	Version    int64       `json:"version"`
+}
+
+// IssueDelegation defines model for IssueDelegation.
+type IssueDelegation struct {
+	// Agents Agents allowed in this project.
+	Agents []AgentOption `json:"agents"`
+
+	// Available False when this server has nothing that can run agents.
+	Available bool          `json:"available"`
+	Delegate  *Agent        `json:"delegate,omitempty"`
+	Session   *AgentSession `json:"session,omitempty"`
+}
+
+// IssueDevelopment defines model for IssueDevelopment.
+type IssueDevelopment struct {
+	Branches  []IssueBranch `json:"branches"`
+	Connected bool          `json:"connected"`
+	Pulls     []IssuePull   `json:"pulls"`
+
+	// Repositories Available repositories where a branch can be created.
+	Repositories    []ProjectGithubRepository `json:"repositories"`
+	SuggestedBranch string                    `json:"suggestedBranch"`
 }
 
 // IssueLink defines model for IssueLink.
@@ -1733,15 +2371,29 @@ type IssueLinks struct {
 
 // IssueOptions defines model for IssueOptions.
 type IssueOptions struct {
-	Boards          []BoardSummary `json:"boards"`
-	Columns         []Column       `json:"columns"`
-	Labels          []Label        `json:"labels"`
-	MyWorkCount     int            `json:"myWorkCount"`
-	People          []Person       `json:"people"`
-	Project         Project        `json:"project"`
-	Releases        []Release      `json:"releases"`
-	Sprints         []Sprint       `json:"sprints"`
-	WorkflowVersion int64          `json:"workflowVersion"`
+	// Agents Agents allowed in this project. They can be delegated to but never assigned.
+	Agents          *[]ProjectAgent `json:"agents,omitempty"`
+	Boards          []BoardSummary  `json:"boards"`
+	Columns         []Column        `json:"columns"`
+	Labels          []Label         `json:"labels"`
+	MyWorkCount     int             `json:"myWorkCount"`
+	People          []Person        `json:"people"`
+	Project         Project         `json:"project"`
+	Releases        []Release       `json:"releases"`
+	Sprints         []Sprint        `json:"sprints"`
+	WorkflowVersion int64           `json:"workflowVersion"`
+}
+
+// IssuePull defines model for IssuePull.
+type IssuePull struct {
+	Branch     string          `json:"branch"`
+	Checks     GithubChecks    `json:"checks"`
+	Number     int64           `json:"number"`
+	Repository string          `json:"repository"`
+	State      GithubPullState `json:"state"`
+	Title      string          `json:"title"`
+	UpdatedAt  time.Time       `json:"updatedAt"`
+	Url        string          `json:"url"`
 }
 
 // IssueRef defines model for IssueRef.
@@ -1794,6 +2446,15 @@ type Label struct {
 type LinkDocInput struct {
 	DocId  string `json:"docId"`
 	Linked bool   `json:"linked"`
+}
+
+// LinkGithubRepositoryInput defines model for LinkGithubRepositoryInput.
+type LinkGithubRepositoryInput struct {
+	// ExpectedVersion The repository version.
+	ExpectedVersion int64 `json:"expectedVersion"`
+
+	// Links All projects to link that the caller can open. Links to other private projects stay as they are.
+	Links []GithubRepositoryLinkInput `json:"links"`
 }
 
 // LinkIssueInput defines model for LinkIssueInput.
@@ -1882,6 +2543,12 @@ type PasswordProof struct {
 	Password *string `json:"password,omitempty"`
 }
 
+// PauseAgentInput defines model for PauseAgentInput.
+type PauseAgentInput struct {
+	ExpectedVersion int64 `json:"expectedVersion"`
+	Paused          bool  `json:"paused"`
+}
+
 // PeoplePage defines model for PeoplePage.
 type PeoplePage struct {
 	Items     []DirectoryEntry `json:"items"`
@@ -1925,6 +2592,70 @@ type ProjectAccessInput struct {
 	ExpectedRevision int64  `json:"expectedRevision"`
 	Granted          bool   `json:"granted"`
 	UserId           string `json:"userId"`
+}
+
+// ProjectAgent defines model for ProjectAgent.
+type ProjectAgent struct {
+	AvatarColor string `json:"avatarColor"`
+	Id          string `json:"id"`
+	Name        string `json:"name"`
+	Paused      bool   `json:"paused"`
+}
+
+// ProjectAgentNotesInput defines model for ProjectAgentNotesInput.
+type ProjectAgentNotesInput struct {
+	Id string `json:"id"`
+
+	// Notes One line. Line breaks become spaces.
+	Notes string `json:"notes"`
+}
+
+// ProjectAgentRepository defines model for ProjectAgentRepository.
+type ProjectAgentRepository struct {
+	Available  bool   `json:"available"`
+	BaseBranch string `json:"baseBranch"`
+
+	// DirName Its folder in an agent's workspace. A dot means the workspace itself. Empty while the repository is not available, because agents do not get it then.
+	DirName  string `json:"dirName"`
+	FullName string `json:"fullName"`
+	Id       string `json:"id"`
+
+	// Notes What agents are told this repository is for.
+	Notes string `json:"notes"`
+}
+
+// ProjectAgentSettings defines model for ProjectAgentSettings.
+type ProjectAgentSettings struct {
+	GithubConnected bool `json:"githubConnected"`
+
+	// Instructions What every agent is told when it starts on an issue in this project.
+	Instructions string `json:"instructions"`
+
+	// Repositories Every linked repository in the order agents see them.
+	Repositories []ProjectAgentRepository `json:"repositories"`
+	Version      int64                    `json:"version"`
+}
+
+// ProjectGithub defines model for ProjectGithub.
+type ProjectGithub struct {
+	Columns      []Column                  `json:"columns"`
+	Connected    bool                      `json:"connected"`
+	Repositories []ProjectGithubRepository `json:"repositories"`
+
+	// Rules All four events in a fixed order.
+	Rules   []GithubRule `json:"rules"`
+	Version int64        `json:"version"`
+}
+
+// ProjectGithubRepository defines model for ProjectGithubRepository.
+type ProjectGithubRepository struct {
+	Available  bool       `json:"available"`
+	BaseBranch string     `json:"baseBranch"`
+	Error      *string    `json:"error,omitempty"`
+	FullName   string     `json:"fullName"`
+	Id         string     `json:"id"`
+	SyncedAt   *time.Time `json:"syncedAt,omitempty"`
+	Url        string     `json:"url"`
 }
 
 // ProjectGrant defines model for ProjectGrant.
@@ -1974,6 +2705,12 @@ type Release struct {
 	Name string `json:"name"`
 }
 
+// ReplyAgentInput defines model for ReplyAgentInput.
+type ReplyAgentInput struct {
+	ExpectedVersion int64  `json:"expectedVersion"`
+	Text            string `json:"text"`
+}
+
 // ResetPasswordInput defines model for ResetPasswordInput.
 type ResetPasswordInput struct {
 	Password *string `json:"password,omitempty"`
@@ -2006,6 +2743,22 @@ type RoleMatrix struct {
 	Roles []RoleInfo `json:"roles"`
 }
 
+// SaveAgentConnectionInput defines model for SaveAgentConnectionInput.
+type SaveAgentConnectionInput struct {
+	// ApiKey Left out, the key saved for the same service and server stays.
+	ApiKey string `json:"apiKey,omitempty"`
+
+	// ClearApiKey Remove the saved key. Only a service that works without one accepts this.
+	ClearApiKey bool `json:"clearApiKey,omitempty"`
+
+	// Config The settings of a sandbox service that are not secret. InstaBox has none.
+	Config          *AgentConnectionConfig `json:"config,omitempty"`
+	ExpectedVersion int64                  `json:"expectedVersion"`
+
+	// Provider The service that runs the machines of agents.
+	Provider AgentSandboxProvider `json:"provider"`
+}
+
 // SaveBodyInput defines model for SaveBodyInput.
 type SaveBodyInput struct {
 	// Body Validated Tiptap document JSON.
@@ -2019,6 +2772,23 @@ type SaveDocInput struct {
 	Body            RichText `json:"body"`
 	ExpectedVersion int64    `json:"expectedVersion"`
 	Title           string   `json:"title"`
+}
+
+// SaveGithubConnectionInput defines model for SaveGithubConnectionInput.
+type SaveGithubConnectionInput struct {
+	AppId              int64 `json:"appId"`
+	ClearWebhookSecret *bool `json:"clearWebhookSecret,omitempty"`
+	ExpectedVersion    int64 `json:"expectedVersion"`
+
+	// PrivateKey The PEM file from GitHub. Omit it to keep the saved key for the same app.
+	PrivateKey    *string `json:"privateKey,omitempty"`
+	WebhookSecret *string `json:"webhookSecret,omitempty"`
+}
+
+// SaveGithubRulesInput defines model for SaveGithubRulesInput.
+type SaveGithubRulesInput struct {
+	ExpectedVersion int64        `json:"expectedVersion"`
+	Rules           []GithubRule `json:"rules"`
 }
 
 // ScalarValue defines model for ScalarValue.
@@ -2108,6 +2878,21 @@ type SprintUpdate struct {
 	Timezone        string  `json:"timezone"`
 }
 
+// TestAgentConnectionInput Without a provider, the saved connection is tested. With one, what the form has now.
+type TestAgentConnectionInput struct {
+	// ApiKey Left out, the key saved for the same service and server is used.
+	ApiKey string `json:"apiKey,omitempty"`
+
+	// ClearApiKey Test without the saved key.
+	ClearApiKey bool `json:"clearApiKey,omitempty"`
+
+	// Config The settings of a sandbox service that are not secret. InstaBox has none.
+	Config *AgentConnectionConfig `json:"config,omitempty"`
+
+	// Provider The service that runs the machines of agents.
+	Provider *AgentSandboxProvider `json:"provider,omitempty"`
+}
+
 // Timeline defines model for Timeline.
 type Timeline struct {
 	Issues    []TimelineIssue  `json:"issues"`
@@ -2178,6 +2963,18 @@ type TotpSetup struct {
 	Uri        string    `json:"uri"`
 }
 
+// UpdateAgentInput defines model for UpdateAgentInput.
+type UpdateAgentInput struct {
+	Agent           AgentInput `json:"agent"`
+	ExpectedVersion int64      `json:"expectedVersion"`
+}
+
+// UpdateAgentProviderInput defines model for UpdateAgentProviderInput.
+type UpdateAgentProviderInput struct {
+	ExpectedVersion int64              `json:"expectedVersion"`
+	Provider        AgentProviderInput `json:"provider"`
+}
+
 // UpdateAiSettingsInput defines model for UpdateAiSettingsInput.
 type UpdateAiSettingsInput struct {
 	DailyMessagesPerUser int                    `json:"dailyMessagesPerUser"`
@@ -2211,6 +3008,15 @@ type UpdateMemberInput struct {
 	Active          bool   `json:"active"`
 	ExpectedVersion int64  `json:"expectedVersion"`
 	Role            string `json:"role"`
+}
+
+// UpdateProjectAgentsInput defines model for UpdateProjectAgentsInput.
+type UpdateProjectAgentsInput struct {
+	ExpectedVersion int64  `json:"expectedVersion"`
+	Instructions    string `json:"instructions"`
+
+	// Repositories A linked repository that is left out keeps its notes.
+	Repositories []ProjectAgentNotesInput `json:"repositories"`
 }
 
 // UpdateWorkspaceInput defines model for UpdateWorkspaceInput.
@@ -2307,6 +3113,66 @@ type RevokeMyTokenParams struct {
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
 
+// DeleteAgentConnectionParams defines parameters for DeleteAgentConnection.
+type DeleteAgentConnectionParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// SaveAgentConnectionParams defines parameters for SaveAgentConnection.
+type SaveAgentConnectionParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// CreateAgentProviderParams defines parameters for CreateAgentProvider.
+type CreateAgentProviderParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// DeleteAgentProviderParams defines parameters for DeleteAgentProvider.
+type DeleteAgentProviderParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// UpdateAgentProviderParams defines parameters for UpdateAgentProvider.
+type UpdateAgentProviderParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// CreateAgentParams defines parameters for CreateAgent.
+type CreateAgentParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// DeleteAgentParams defines parameters for DeleteAgent.
+type DeleteAgentParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// UpdateAgentParams defines parameters for UpdateAgent.
+type UpdateAgentParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// PauseAgentParams defines parameters for PauseAgent.
+type PauseAgentParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// TestAgentParams defines parameters for TestAgent.
+type TestAgentParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
 // UpdateAiSettingsParams defines parameters for UpdateAiSettings.
 type UpdateAiSettingsParams struct {
 	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
@@ -2324,6 +3190,30 @@ type GetAuditLogParams struct {
 	Before   *string `form:"before,omitempty" json:"before,omitempty"`
 	Category *string `form:"category,omitempty" json:"category,omitempty"`
 	Limit    *int    `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// DisconnectGithubParams defines parameters for DisconnectGithub.
+type DisconnectGithubParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// SaveGithubConnectionParams defines parameters for SaveGithubConnection.
+type SaveGithubConnectionParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// LinkGithubRepositoryParams defines parameters for LinkGithubRepository.
+type LinkGithubRepositoryParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// SyncGithubConnectionParams defines parameters for SyncGithubConnection.
+type SyncGithubConnectionParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
 
 // IssueHandoffParams defines parameters for IssueHandoff.
@@ -2372,6 +3262,30 @@ type RevokeAnyTokenParams struct {
 
 // UpdateWorkspaceSettingsParams defines parameters for UpdateWorkspaceSettings.
 type UpdateWorkspaceSettingsParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// GetAgentSessionParams defines parameters for GetAgentSession.
+type GetAgentSessionParams struct {
+	// After Return only entries with a higher seq, for polling and paging.
+	After *int `form:"after,omitempty" json:"after,omitempty"`
+}
+
+// AdvanceAgentSessionParams defines parameters for AdvanceAgentSession.
+type AdvanceAgentSessionParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// ReplyToAgentParams defines parameters for ReplyToAgent.
+type ReplyToAgentParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// StopAgentSessionParams defines parameters for StopAgentSession.
+type StopAgentSessionParams struct {
 	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
@@ -2581,6 +3495,12 @@ type SaveBodyParams struct {
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
 
+// CreateIssueBranchParams defines parameters for CreateIssueBranch.
+type CreateIssueBranchParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
 // GetCommentsParams defines parameters for GetComments.
 type GetCommentsParams struct {
 	Page      *int                        `form:"page,omitempty" json:"page,omitempty"`
@@ -2594,6 +3514,12 @@ type GetCommentsParamsDirection string
 
 // CreateCommentParams defines parameters for CreateComment.
 type CreateCommentParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// DelegateIssueParams defines parameters for DelegateIssue.
+type DelegateIssueParams struct {
 	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
@@ -2680,6 +3606,12 @@ type SetProjectGrantParams struct {
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
 
+// UpdateProjectAgentsParams defines parameters for UpdateProjectAgents.
+type UpdateProjectAgentsParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
 // CreateBoardParams defines parameters for CreateBoard.
 type CreateBoardParams struct {
 	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
@@ -2737,6 +3669,12 @@ type GetDocsParams struct {
 
 // CreateDocParams defines parameters for CreateDoc.
 type CreateDocParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// SaveGithubRulesParams defines parameters for SaveGithubRules.
+type SaveGithubRulesParams struct {
 	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
@@ -2871,11 +3809,56 @@ type CreateTokenJSONRequestBody = CreateTokenInput
 // RevokeMyTokenJSONRequestBody defines body for RevokeMyToken for application/json ContentType.
 type RevokeMyTokenJSONRequestBody = EmptyAction
 
+// DeleteAgentConnectionJSONRequestBody defines body for DeleteAgentConnection for application/json ContentType.
+type DeleteAgentConnectionJSONRequestBody = ExpectedVersion
+
+// SaveAgentConnectionJSONRequestBody defines body for SaveAgentConnection for application/json ContentType.
+type SaveAgentConnectionJSONRequestBody = SaveAgentConnectionInput
+
+// TestAgentConnectionJSONRequestBody defines body for TestAgentConnection for application/json ContentType.
+type TestAgentConnectionJSONRequestBody = TestAgentConnectionInput
+
+// CreateAgentProviderJSONRequestBody defines body for CreateAgentProvider for application/json ContentType.
+type CreateAgentProviderJSONRequestBody = AgentProviderInput
+
+// DeleteAgentProviderJSONRequestBody defines body for DeleteAgentProvider for application/json ContentType.
+type DeleteAgentProviderJSONRequestBody = ExpectedVersion
+
+// UpdateAgentProviderJSONRequestBody defines body for UpdateAgentProvider for application/json ContentType.
+type UpdateAgentProviderJSONRequestBody = UpdateAgentProviderInput
+
+// CreateAgentJSONRequestBody defines body for CreateAgent for application/json ContentType.
+type CreateAgentJSONRequestBody = AgentInput
+
+// DeleteAgentJSONRequestBody defines body for DeleteAgent for application/json ContentType.
+type DeleteAgentJSONRequestBody = ExpectedVersion
+
+// UpdateAgentJSONRequestBody defines body for UpdateAgent for application/json ContentType.
+type UpdateAgentJSONRequestBody = UpdateAgentInput
+
+// PauseAgentJSONRequestBody defines body for PauseAgent for application/json ContentType.
+type PauseAgentJSONRequestBody = PauseAgentInput
+
+// TestAgentJSONRequestBody defines body for TestAgent for application/json ContentType.
+type TestAgentJSONRequestBody = ExpectedVersion
+
 // UpdateAiSettingsJSONRequestBody defines body for UpdateAiSettings for application/json ContentType.
 type UpdateAiSettingsJSONRequestBody = UpdateAiSettingsInput
 
 // CheckAiModelJSONRequestBody defines body for CheckAiModel for application/json ContentType.
 type CheckAiModelJSONRequestBody = CheckAiModelInput
+
+// DisconnectGithubJSONRequestBody defines body for DisconnectGithub for application/json ContentType.
+type DisconnectGithubJSONRequestBody = GithubVersionInput
+
+// SaveGithubConnectionJSONRequestBody defines body for SaveGithubConnection for application/json ContentType.
+type SaveGithubConnectionJSONRequestBody = SaveGithubConnectionInput
+
+// LinkGithubRepositoryJSONRequestBody defines body for LinkGithubRepository for application/json ContentType.
+type LinkGithubRepositoryJSONRequestBody = LinkGithubRepositoryInput
+
+// SyncGithubConnectionJSONRequestBody defines body for SyncGithubConnection for application/json ContentType.
+type SyncGithubConnectionJSONRequestBody = GithubVersionInput
 
 // IssueHandoffJSONRequestBody defines body for IssueHandoff for application/json ContentType.
 type IssueHandoffJSONRequestBody = HandoffInput
@@ -2897,6 +3880,15 @@ type RevokeAnyTokenJSONRequestBody = EmptyAction
 
 // UpdateWorkspaceSettingsJSONRequestBody defines body for UpdateWorkspaceSettings for application/json ContentType.
 type UpdateWorkspaceSettingsJSONRequestBody = UpdateWorkspaceInput
+
+// AdvanceAgentSessionJSONRequestBody defines body for AdvanceAgentSession for application/json ContentType.
+type AdvanceAgentSessionJSONRequestBody = AdvanceAgentInput
+
+// ReplyToAgentJSONRequestBody defines body for ReplyToAgent for application/json ContentType.
+type ReplyToAgentJSONRequestBody = ReplyAgentInput
+
+// StopAgentSessionJSONRequestBody defines body for StopAgentSession for application/json ContentType.
+type StopAgentSessionJSONRequestBody = EmptyAction
 
 // DecideAssistantActionJSONRequestBody defines body for DecideAssistantAction for application/json ContentType.
 type DecideAssistantActionJSONRequestBody = AssistantDecisionInput
@@ -2988,8 +3980,14 @@ type UploadIssueAttachmentMultipartRequestBody UploadIssueAttachmentMultipartBod
 // SaveBodyJSONRequestBody defines body for SaveBody for application/json ContentType.
 type SaveBodyJSONRequestBody = SaveBodyInput
 
+// CreateIssueBranchJSONRequestBody defines body for CreateIssueBranch for application/json ContentType.
+type CreateIssueBranchJSONRequestBody = CreateIssueBranchInput
+
 // CreateCommentJSONRequestBody defines body for CreateComment for application/json ContentType.
 type CreateCommentJSONRequestBody = CreateCommentInput
+
+// DelegateIssueJSONRequestBody defines body for DelegateIssue for application/json ContentType.
+type DelegateIssueJSONRequestBody = DelegateIssueInput
 
 // LinkDocJSONRequestBody defines body for LinkDoc for application/json ContentType.
 type LinkDocJSONRequestBody = LinkDocInput
@@ -3036,6 +4034,9 @@ type CreateProjectJSONRequestBody = CreateProjectInput
 // SetProjectGrantJSONRequestBody defines body for SetProjectGrant for application/json ContentType.
 type SetProjectGrantJSONRequestBody = ProjectAccessInput
 
+// UpdateProjectAgentsJSONRequestBody defines body for UpdateProjectAgents for application/json ContentType.
+type UpdateProjectAgentsJSONRequestBody = UpdateProjectAgentsInput
+
 // CreateBoardJSONRequestBody defines body for CreateBoard for application/json ContentType.
 type CreateBoardJSONRequestBody = CreateBoardInput
 
@@ -3071,6 +4072,9 @@ type PreviewCsvJSONRequestBody = CsvImportInput
 
 // CreateDocJSONRequestBody defines body for CreateDoc for application/json ContentType.
 type CreateDocJSONRequestBody = CreateDocInput
+
+// SaveGithubRulesJSONRequestBody defines body for SaveGithubRules for application/json ContentType.
+type SaveGithubRulesJSONRequestBody = SaveGithubRulesInput
 
 // CreateIssueJSONRequestBody defines body for CreateIssue for application/json ContentType.
 type CreateIssueJSONRequestBody = CreateIssueInput

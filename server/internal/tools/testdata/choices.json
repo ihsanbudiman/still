@@ -8,6 +8,7 @@
   {"request": "Find the issue about the login timeout. I forget which project it is in.", "accept": ["search"], "avoid": ["query_issues", "list_docs"]},
   {"request": "Which bugs in APP are still open and assigned to me?", "accept": ["query_issues", "get_project"], "avoid": ["search", "get_board"]},
   {"request": "What does APP-12 say?", "accept": ["get_issue"], "avoid": ["search", "get_issue_activity"]},
+  {"request": "Show the branches, pull requests and checks linked to APP-12.", "accept": ["get_issue_development", "get_issue"], "avoid": ["get_issue_activity", "search"]},
   {"request": "Who changed the due date of APP-12, and when?", "accept": ["get_issue_activity"], "avoid": ["get_issue", "get_admin"]},
   {"request": "What did people say in the discussion on APP-12?", "accept": ["get_issue_activity"], "avoid": ["get_issue", "get_doc"]},
   {"request": "Add a bug to APP: the export button does nothing on Safari.", "accept": ["get_project", "create_issue", "search"], "avoid": ["update_issue", "preview_csv_import"]},

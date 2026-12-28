@@ -44,4 +44,6 @@ This is **not** durable backup storage or a production recovery guarantee. It te
    ```
 
    Reconcile accounts, permissions, password changes, factor changes and consumed recovery codes since the checkpoint with trusted records. Rollback can resurrect revoked access. Block affected accounts pending review; rotate credentials or reissue codes securely as needed. Restore the matching TOTP key, not a generated substitute.
+
+   If GitHub is connected, block outgoing traffic to it until validation ends. Otherwise the restored copy starts checking GitHub and moving its own issues. If the saved App key may be exposed, replace it in GitHub and in **Workspace settings → GitHub**.
 5. Start only the matching app in isolation. Check readiness, old-cookie rejection, fresh password and MFA sign-in, membership and private authorization, history and reports, attachment bytes, and a controlled write/read. Check cleanup jobs and establish new verified backups. Obtain approval for the measured loss and checks before routing traffic to **one** writer. If validation fails, keep traffic fenced and repeat on fresh empty infrastructure from a verified pair. Preserve failed targets for review. Never merge timelines or switch back after new writes without an explicit reconciliation and rollback decision.

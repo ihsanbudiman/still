@@ -72,17 +72,5 @@ type Issue struct {
 	Flagged         bool               `json:"flagged"`
 	DeletionBatchID *string            `json:"deletion_batch_id"`
 	SprintID        *string            `json:"sprint_id"`
-}
-
-type Project struct {
-	ID              string `json:"id"`
-	WorkspaceID     string `json:"workspace_id"`
-	Key             string `json:"key"`
-	Name            string `json:"name"`
-	LeadID          string `json:"lead_id"`
-	Color           string `json:"color"`
-	Visibility      string `json:"visibility"`
-	NextIssueNo     int64  `json:"next_issue_no"`
-	Revision        int64  `json:"revision"`
-	WorkflowVersion int64  `json:"workflow_version"`
+	DelegateID      *string            `json:"delegate_id"`
 }

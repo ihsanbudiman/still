@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { retryKeys } from './requests';
-import { boardPath, parseIssueKey, returnPath } from './navigation';
+import { boardPath, parseIssueKey, returnPath, settingsPath } from './navigation';
 
 describe('idempotency', () => {
   it('reuses keys only within the same operation for the same target and payload', () => {
@@ -33,14 +33,21 @@ describe('login return paths', () => {
     '/admin/security',
     '/admin/people',
     '/admin/ai',
+    '/admin/agents',
     '/admin/tokens',
     '/account',
     '/p/AB/settings/access',
     '/p/AB/settings/board',
+    '/p/AB/settings/agents',
     '/admin/fields'
   ])('restores an authenticated settings destination %s', (path) =>
     expect(returnPath(path)).toBe(path)
   );
+  it('opens the first settings page a person may use', () => {
+    expect(settingsPath('AB', ['project.read', 'project.manage'])).toBe('/p/AB/settings/general');
+    expect(settingsPath('AB', ['project.read', 'issue.write'])).toBe('/p/AB/settings/agents');
+    expect(settingsPath('AB', ['project.read'])).toBe('/p/AB/settings/agents');
+  });
   it('keeps a named board and its group when returning from sign in', () => {
     const id = 'ab9236a2-1a2b-4b1f-8a19-5e44b6f8d9a9';
     const named = boardPath('AB', 'default', id) + '?group=epic&issue=AB-10';

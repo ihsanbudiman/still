@@ -8,6 +8,7 @@ import {
   dateControl,
   expectValue,
   openSelect,
+  openMove,
   options,
   pickDate,
   submitDialog
@@ -99,7 +100,7 @@ test('Reset position clears one stale-anchor alert, keeping the chosen destinati
   const cardA = await p.create('New work');
   const anchor = await p.create('Moved elsewhere', { sprintId: sp.id });
   await page.goto('/p/' + p.key + '/backlog');
-  await button(page, 'Move ' + cardA.key).click();
+  await openMove(page, cardA.key);
   const panel = dialog(page);
   await choose(combo(panel, 'Destination'), sp.id);
   await choose(combo(panel, 'Position'), anchor.id);
@@ -143,7 +144,7 @@ test('a backlog query survives refresh and issue navigation and distinguishes a 
   await search.clear();
   await expect(card(page, b.key)).toBeVisible();
   await expect(group(page, sp)).toContainText('Sprint “Backlog”');
-  await button(page, 'Move ' + b.key).click();
+  await openMove(page, b.key);
   const pick = combo(dialog(page), 'Destination');
   const pickList = await openSelect(pick);
   await expect(pickList.locator('[role="option"][data-value=""]')).toHaveText('Backlog');

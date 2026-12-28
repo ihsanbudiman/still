@@ -3,6 +3,9 @@ package httpserver
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,13 +15,17 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"still/internal/agents"
 	"still/internal/api"
 	"still/internal/auth"
+	"still/internal/github"
+	"still/internal/github/githubtest"
 	"still/internal/testdb"
 )
 
@@ -46,6 +53,8 @@ func (s matrixStore) Delete(_ context.Context, key string) error {
 	return nil
 }
 
+const matrixGithubSecret = "matrix-webhook-secret"
+
 type permissionMatrix struct {
 	t             *testing.T
 	db            *pgxpool.Pool
@@ -53,6 +62,7 @@ type permissionMatrix struct {
 	role, session string
 	seen          map[string]bool
 	seq           int
+	githubFake    *githubtest.Fake
 }
 
 func TestPermissionMatrix(t *testing.T) {
@@ -64,6 +74,8 @@ func TestPermissionMatrix(t *testing.T) {
 			board := m.project()
 			m.workflow(board)
 			m.issues(board)
+			m.github()
+			m.agents()
 			m.assistant()
 			m.account()
 			for id := range permissionRoutes {
@@ -99,7 +111,13 @@ func newPermissionMatrix(t *testing.T, role string) *permissionMatrix {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { web.Close() })
-	m.h, err = NewApplication(web, "matrix", db.Ping, db, matrixOrigin, nil, matrixStore{})
+	m.githubFake = githubtest.New()
+	t.Cleanup(m.githubFake.Close)
+	m.h, err = NewApplication(web, "matrix", db.Ping, db, matrixOrigin, nil, matrixStore{},
+		ApplicationOptions{
+			GitHub: github.NewService(db, github.Options{BaseURL: m.githubFake.URL()}),
+			Agents: agents.NewService(db, agents.Options{Runner: agents.RunnerFake}),
+		})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,6 +226,15 @@ func (m *permissionMatrix) send(actor, id, target string, in any, want int, out 
 		r.Header.Set("Content-Type", contentType)
 		r.Header.Set("Idempotency-Key", fmt.Sprintf("matrix-%d", m.seq))
 	}
+	if id == "receiveGithubWebhook" {
+		mac := hmac.New(sha256.New, []byte(matrixGithubSecret))
+		_, _ = mac.Write(body.Bytes())
+		r.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+		r.Header.Set("X-GitHub-Event", "pull_request")
+		r.Header.Set("X-GitHub-Delivery", fmt.Sprintf("matrix-delivery-%d", m.seq))
+		r.Header.Set("X-GitHub-Hook-Installation-Target-Type", "integration")
+		r.Header.Set("X-GitHub-Hook-Installation-Target-ID", strconv.FormatInt(m.githubFake.AppID, 10))
+	}
 	w := httptest.NewRecorder()
 	m.h.ServeHTTP(w, r)
 	if actor == "hidden" || actor == "outside" {
@@ -297,4 +324,98 @@ func (m *permissionMatrix) assistant() {
 		}
 		m.send("admin", r.id, r.target, r.in, r.want, nil)
 	}
+}
+
+func (m *permissionMatrix) github() {
+	m.githubFake.AddInstallation(1001, false)
+	m.githubFake.AddRepository(1001, 9001, "example/synthetic", "main")
+	key := string(m.githubFake.PrivateKeyPEM)
+	secret := matrixGithubSecret
+	m.run("saveGithubConnection", "", api.SaveGithubConnectionInput{
+		AppId: m.githubFake.AppID, PrivateKey: &key, WebhookSecret: &secret, ExpectedVersion: 1,
+	}, nil)
+	m.run("getGithubConnection", "", nil, nil)
+	m.run("syncGithubConnection", "", api.GithubVersionInput{ExpectedVersion: 2}, nil)
+
+	projectID := m.value(`SELECT id FROM projects WHERE key='PX'`)
+	repoID := m.value(`SELECT id FROM github_repositories WHERE workspace_id=(SELECT workspace_id FROM projects WHERE id=$1) AND external_id=9001`, projectID)
+	base := "main"
+	m.run("linkGithubRepository", repoID, api.LinkGithubRepositoryInput{
+		Links: []api.GithubRepositoryLinkInput{{ProjectId: projectID, BaseBranch: &base}}, ExpectedVersion: 1,
+	}, nil)
+	m.run("getProjectGithub", "", nil, nil)
+	columnID := m.value(`SELECT id FROM columns WHERE project_id=$1 ORDER BY position LIMIT 1`, projectID)
+	column2 := m.value(`SELECT id FROM columns WHERE project_id=$1 ORDER BY position OFFSET 1 LIMIT 1`, projectID)
+	m.run("saveGithubRules", "", api.SaveGithubRulesInput{
+		ExpectedVersion: 1,
+		Rules: []api.GithubRule{
+			{Event: api.GithubBranchCreated, ColumnId: &columnID, Enabled: true},
+			{Event: api.GithubPullOpened, ColumnId: &column2, Enabled: true},
+			{Event: api.GithubPullMerged, ColumnId: &column2, Enabled: false},
+			{Event: api.GithubPullClosed, ColumnId: nil, Enabled: false},
+		},
+	}, nil)
+	issueID := m.value(`SELECT id FROM issues WHERE project_id=$1 AND number=1`, projectID)
+	m.run("getIssueDevelopment", issueID, nil, nil)
+	m.run("createIssueBranch", issueID, api.CreateIssueBranchInput{
+		RepositoryId: repoID, Name: "PX-1-matrix",
+	}, nil)
+	m.run("receiveGithubWebhook", "", map[string]any{
+		"repository": map[string]any{"id": 9001},
+	}, nil)
+	m.run("disconnectGithub", "", api.GithubVersionInput{ExpectedVersion: 2}, nil)
+}
+
+func (m *permissionMatrix) agents() {
+	projectID := m.value(`SELECT id FROM projects WHERE key='PX'`)
+	issueID := m.value(`SELECT id FROM issues WHERE project_id=$1 AND number=1`, projectID)
+	in := api.AgentInput{
+		Name: "Calvin", AvatarColor: "#465BC9", Tool: api.AgentToolClaudeCode, Provider: "anthropic", Model: "test-model",
+		KeyName: "CALVIN_KEY", MaxMinutes: 60, MaxCostCents: 500, ProjectIds: []string{projectID},
+	}
+	var agent api.AgentProfile
+	m.run("getAgentConnection", "", nil, nil)
+	m.run("saveAgentConnection", "", api.SaveAgentConnectionInput{Provider: api.SandboxInstaBox, ApiKey: "synthetic-instabox-key", ExpectedVersion: 1}, nil)
+	m.run("testAgentConnection", "", api.TestAgentConnectionInput{}, nil)
+	m.run("deleteAgentConnection", "", api.ExpectedVersion{ExpectedVersion: 2}, nil)
+	gateway := api.AgentProviderInput{Name: "Example", Protocol: api.AgentProtocolOpenAI, BaseUrl: "https://ai.example.com/v1", Models: []api.AgentModel{}}
+	var provider api.AgentProvider
+	m.run("createAgentProvider", "", gateway, &provider)
+	m.run("updateAgentProvider", provider.Id, api.UpdateAgentProviderInput{Provider: gateway, ExpectedVersion: provider.Version}, &provider)
+	m.run("deleteAgentProvider", provider.Id, api.ExpectedVersion{ExpectedVersion: provider.Version}, nil)
+	m.run("createAgent", "", in, &agent)
+	m.run("updateAgent", agent.Id, api.UpdateAgentInput{Agent: in, ExpectedVersion: agent.Version}, &agent)
+	m.run("pauseAgent", agent.Id, api.PauseAgentInput{Paused: false, ExpectedVersion: agent.Version}, nil)
+	m.run("testAgent", agent.Id, api.ExpectedVersion{ExpectedVersion: agent.Version}, nil)
+	var directory api.AgentDirectory
+	m.run("listAgents", "", nil, &directory)
+	if len(directory.Items) != 1 || len(directory.Items[0].Projects) != 1 {
+		m.t.Fatal("agent or its project missing")
+	}
+	// Another administrator without access to the private project sees that
+	// one exists, not which.
+	m.send("hidden", "listAgents", "", nil, 200, &directory)
+	if len(directory.Items[0].Projects) != 0 || directory.Items[0].RestrictedProjects != 1 {
+		m.t.Fatal("private project disclosed through an agent")
+	}
+	m.send("outside", "listAgents", "", nil, 200, &directory)
+	if len(directory.Items) != 0 {
+		m.t.Fatal("agents crossed workspaces")
+	}
+
+	var settings api.ProjectAgentSettings
+	m.run("getProjectAgents", "", nil, &settings)
+	m.run("updateProjectAgents", "", api.UpdateProjectAgentsInput{Instructions: "Run make check.", Repositories: []api.ProjectAgentNotesInput{}, ExpectedVersion: settings.Version}, nil)
+
+	var delegation api.IssueDelegation
+	m.run("getIssueDelegation", issueID, nil, nil)
+	m.run("delegateIssue", issueID, api.DelegateIssueInput{AgentId: agent.Id}, &delegation)
+	session := delegation.Session.Id
+	m.run("advanceAgentSession", session, struct{}{}, nil)
+	var asked api.AgentSession
+	m.run("advanceAgentSession", session, struct{}{}, &asked)
+	m.run("replyToAgent", session, api.ReplyAgentInput{Text: "Yes, please.", ExpectedVersion: asked.Version}, nil)
+	m.run("getAgentSession", session, nil, nil)
+	m.run("stopAgentSession", session, struct{}{}, nil)
+	m.run("deleteAgent", agent.Id, api.ExpectedVersion{ExpectedVersion: agent.Version}, nil)
 }

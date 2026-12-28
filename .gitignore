@@ -20,3 +20,6 @@
 
 # Project-local Playwright runtimes
 /.browsers/
+
+# OpenSandbox server settings with an API key
+/ops/opensandbox/sandbox.toml

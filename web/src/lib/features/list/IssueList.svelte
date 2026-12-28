@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { sprintLabel } from '$lib/sprint-name';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { createMutation, createQuery } from '@tanstack/svelte-query';
@@ -52,7 +51,7 @@
     batch,
     canPlan,
     reapplyProblem,
-    fieldNames,
+    describeChange,
     selectable,
     selectionLimit,
     visibleRows,
@@ -292,26 +291,6 @@
     const change = action.kind === 'edit' ? action.change : undefined;
     run({ issues, bulk, change, retryKey: newRetryKey() });
   }
-  function proposal(attempt: Attempt) {
-    const { issues, change } = attempt;
-    const subject = issues.length === 1 ? issues[0].key : `${issues.length} issues`;
-    if (!change) return `${subject} · duplicate`;
-    const { field, value } = change;
-    const sprint = field === 'sprintId' ? options.sprints.find((s) => s.id === value) : undefined;
-    const name =
-      field === 'columnId'
-        ? options.columns.find((c) => c.id === value)?.name
-        : field === 'sprintId'
-          ? value === null
-            ? 'Backlog'
-            : sprint
-              ? sprintLabel(sprint.name)
-              : 'Unavailable sprint'
-          : field === 'assigneeId'
-            ? options.people.find((p) => p.id === value)?.name
-            : value;
-    return `${subject} · ${fieldNames[field]} → ${name ?? value ?? 'Clear'}`;
-  }
   const conflict = $derived(
     failed?.error instanceof ApiError &&
       (failed.error.status === 409 ||
@@ -409,7 +388,7 @@
 {:else if failed}
   {const attempt = $derived(failed.attempt)}
   <div role="alert" class="message">
-    <span>{proposal(attempt)} · {failure(failed.error)}</span>
+    <span>{describeChange(attempt.issues, attempt.change, options)} · {failure(failed.error)}</span>
     {#if retryable(failed.error)}
       <Button variant="outline" onclick={() => run(attempt)}>Retry</Button>
     {:else if conflict}

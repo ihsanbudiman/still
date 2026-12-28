@@ -41,7 +41,7 @@ for (const [width, theme] of [
       await expect(slider).toHaveAttribute('aria-valuenow', '1');
       await slider.press('Escape');
       await expect(tip).toBeHidden();
-      const disclosure = page.locator('summary').filter({ hasText: 'Daily values' });
+      const disclosure = page.getByRole('button', { name: 'Daily values' });
       await disclosure.click();
       const daily = page.getByRole('table', { name: 'Daily values' });
       await expect(daily.getByRole('row')).toHaveCount(15);

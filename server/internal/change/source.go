@@ -9,6 +9,8 @@ type Origin string
 const (
 	MCP       Origin = "mcp"
 	Assistant Origin = "assistant"
+	GitHub    Origin = "github"
+	Agent     Origin = "agent"
 )
 
 type originKey struct{}

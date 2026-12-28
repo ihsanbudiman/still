@@ -335,6 +335,7 @@ func TestEveryToolRuns(t *testing.T) {
 	b.files()
 
 	b.do("get_issue_activity", args{"kind": "history", "issue": "PX-1"})
+	b.do("get_issue_development", args{"issue": "PX-1"})
 	for _, id := range tools.OperationIDs() {
 		if !b.ran[id] {
 			t.Errorf("%s was never reached through a tool", id)

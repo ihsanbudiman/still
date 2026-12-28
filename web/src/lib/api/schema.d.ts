@@ -1687,6 +1687,369 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/github": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getGithubConnection"];
+        put: operations["saveGithubConnection"];
+        post?: never;
+        delete: operations["disconnectGithub"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/github/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["syncGithubConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/github/repositories/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["linkGithubRepository"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{key}/github": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getProjectGithub"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{key}/github/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["saveGithubRules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{key}/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getProjectAgents"];
+        put: operations["updateProjectAgents"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/issues/{id}/development": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getIssueDevelopment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/issues/{id}/branches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createIssueBranch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/github/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Called by GitHub, never by a browser. The X-Hub-Signature-256 header authenticates the raw body, and X-GitHub-Delivery identifies repeated deliveries. A valid delivery only schedules a sync. */
+        post: operations["receiveGithubWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listAgents"];
+        put?: never;
+        post: operations["createAgent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/agents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Affects new sessions only. Projects the administrator cannot see stay allowed. */
+        put: operations["updateAgent"];
+        post?: never;
+        /** @description Stops unfinished sessions and removes the agent from the workspace. Its history stays. */
+        delete: operations["deleteAgent"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/agents/{id}/paused": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description A paused agent accepts no new work. Running sessions continue. */
+        put: operations["pauseAgent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/agents/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Checks that the agent could start. Opens no session. */
+        post: operations["testAgent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/agent-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Adds a service that serves AI models to agents. listAgents returns all of them. */
+        post: operations["createAgentProvider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/agent-providers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Affects new sessions only. Refused when an agent could no longer run. */
+        put: operations["updateAgentProvider"];
+        post?: never;
+        /** @description Refused while an agent uses the provider. */
+        delete: operations["deleteAgentProvider"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/agent-connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getAgentConnection"];
+        put: operations["saveAgentConnection"];
+        post?: never;
+        delete: operations["deleteAgentConnection"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/agent-connection/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Asks the sandbox service whether it accepts this server. Saves nothing and starts no machine. */
+        post: operations["testAgentConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/issues/{id}/delegation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getIssueDelegation"];
+        put?: never;
+        /** @description Opens a session with a copy of the agent settings. The assignee does not change. */
+        post: operations["delegateIssue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-sessions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getAgentSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-sessions/{id}/reply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["replyToAgent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-sessions/{id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["stopAgentSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-sessions/{id}/advance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Moves a session of the fake test runner by one step. Not found unless the server runs with STILL_AGENT_RUNNER=fake. */
+        post: operations["advanceAgentSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account/tokens": {
         parameters: {
             query?: never;
@@ -1865,6 +2228,7 @@ export interface components {
             childCount: number;
             childDone: number;
             sprintId: string | null;
+            delegate?: components["schemas"]["Agent"];
         };
         Board: {
             id: string;
@@ -1958,6 +2322,14 @@ export interface components {
             /** Format: int64 */
             workflowVersion: number;
             sprints: components["schemas"]["Sprint"][];
+            /** @description Agents allowed in this project. They can be delegated to but never assigned. */
+            agents?: components["schemas"]["ProjectAgent"][];
+        };
+        ProjectAgent: {
+            id: string;
+            name: string;
+            avatarColor: string;
+            paused: boolean;
         };
         IssueRow: {
             issue: components["schemas"]["Issue"];
@@ -2023,6 +2395,16 @@ export interface components {
             deleted?: boolean;
             reactions?: components["schemas"]["Reaction"][];
             anchor?: components["schemas"]["CommentAnchor"];
+            agentTrigger?: components["schemas"]["AgentTriggerResult"];
+        };
+        /** @enum {string} */
+        AgentTriggerStatus: "started" | "replied" | "skipped";
+        /** @description What a new comment that mentions an agent did. Only the response to creating the comment has it. */
+        AgentTriggerResult: {
+            status: components["schemas"]["AgentTriggerStatus"];
+            agent: components["schemas"]["Agent"];
+            sessionId?: string;
+            message: string;
         };
         CommentPage: {
             items: components["schemas"]["IssueComment"][];
@@ -3021,6 +3403,450 @@ export interface components {
         };
         /** @enum {string} */
         AiConfigSource: "none" | "env" | "admin";
+        GithubProjectRef: {
+            id: string;
+            key: string;
+            name: string;
+        };
+        GithubRepositoryLink: {
+            project: components["schemas"]["GithubProjectRef"];
+            baseBranch: string;
+        };
+        GithubRepositoryLinkInput: {
+            projectId: string;
+            /** @description Defaults to the repository's default branch. */
+            baseBranch?: string;
+        };
+        GithubRepository: {
+            id: string;
+            fullName: string;
+            url: string;
+            defaultBranch: string;
+            /** @description False when the GitHub App can no longer read this repository. */
+            available: boolean;
+            /** @description The linked projects this administrator can open, each with its own base branch. */
+            links: components["schemas"]["GithubRepositoryLink"][];
+            /** @description Linked private projects that this administrator cannot open. */
+            restrictedProjects: number;
+            /** Format: date-time */
+            syncedAt?: string;
+            /** @description A fixed message about the last failed sync. */
+            error?: string;
+            /** Format: int64 */
+            version: number;
+        };
+        GithubConnection: {
+            connected: boolean;
+            /** Format: int64 */
+            appId?: number;
+            appName?: string;
+            appUrl?: string;
+            connectedBy?: components["schemas"]["Person"];
+            /** Format: date-time */
+            connectedAt?: string;
+            webhookUrl: string;
+            webhookSecretConfigured: boolean;
+            /** Format: date-time */
+            lastDeliveryAt?: string;
+            /** Format: date-time */
+            syncedAt?: string;
+            /** @description A fixed message about the last failed sync. */
+            error?: string;
+            repositories: components["schemas"]["GithubRepository"][];
+            /** Format: int64 */
+            version: number;
+        };
+        SaveGithubConnectionInput: {
+            /** Format: int64 */
+            appId: number;
+            /** @description The PEM file from GitHub. Omit it to keep the saved key for the same app. */
+            privateKey?: string;
+            webhookSecret?: string;
+            clearWebhookSecret?: boolean;
+            /** Format: int64 */
+            expectedVersion: number;
+        };
+        GithubVersionInput: {
+            /** Format: int64 */
+            expectedVersion: number;
+        };
+        LinkGithubRepositoryInput: {
+            /** @description All projects to link that the caller can open. Links to other private projects stay as they are. */
+            links: components["schemas"]["GithubRepositoryLinkInput"][];
+            /**
+             * Format: int64
+             * @description The repository version.
+             */
+            expectedVersion: number;
+        };
+        /** @enum {string} */
+        GithubRuleEvent: "branch_created" | "pull_opened" | "pull_merged" | "pull_closed";
+        GithubRule: {
+            event: components["schemas"]["GithubRuleEvent"];
+            columnId: string | null;
+            enabled: boolean;
+        };
+        ProjectGithubRepository: {
+            id: string;
+            fullName: string;
+            url: string;
+            baseBranch: string;
+            available: boolean;
+            /** Format: date-time */
+            syncedAt?: string;
+            error?: string;
+        };
+        ProjectGithub: {
+            connected: boolean;
+            repositories: components["schemas"]["ProjectGithubRepository"][];
+            /** @description All four events in a fixed order. */
+            rules: components["schemas"]["GithubRule"][];
+            columns: components["schemas"]["Column"][];
+            /** Format: int64 */
+            version: number;
+        };
+        SaveGithubRulesInput: {
+            rules: components["schemas"]["GithubRule"][];
+            /** Format: int64 */
+            expectedVersion: number;
+        };
+        /** @enum {string} */
+        GithubPullState: "open" | "draft" | "merged" | "closed";
+        /** @enum {string} */
+        GithubChecks: "none" | "running" | "passed" | "failed";
+        IssueBranch: {
+            name: string;
+            url: string;
+            repository: string;
+        };
+        IssuePull: {
+            /** Format: int64 */
+            number: number;
+            title: string;
+            url: string;
+            repository: string;
+            branch: string;
+            state: components["schemas"]["GithubPullState"];
+            checks: components["schemas"]["GithubChecks"];
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        IssueDevelopment: {
+            connected: boolean;
+            suggestedBranch: string;
+            /** @description Available repositories where a branch can be created. */
+            repositories: components["schemas"]["ProjectGithubRepository"][];
+            branches: components["schemas"]["IssueBranch"][];
+            pulls: components["schemas"]["IssuePull"][];
+        };
+        CreateIssueBranchInput: {
+            repositoryId: string;
+            name: string;
+        };
+        /** @enum {string} */
+        AgentTool: "claude-code" | "pi" | "opencode";
+        Agent: {
+            id: string;
+            name: string;
+            avatarColor: string;
+        };
+        AgentProject: {
+            id: string;
+            key: string;
+            name: string;
+        };
+        AgentProfile: {
+            id: string;
+            name: string;
+            avatarColor: string;
+            tool: components["schemas"]["AgentTool"];
+            provider: string;
+            model: string;
+            keyName: string;
+            instructions: string;
+            maxMinutes: number;
+            maxCostCents: number;
+            projects: components["schemas"]["AgentProject"][];
+            /** @description Allowed private projects the administrator has no access to. */
+            restrictedProjects: number;
+            paused: boolean;
+            unfinishedSessions: number;
+            /** Format: int64 */
+            version: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        AgentDirectory: {
+            items: components["schemas"]["AgentProfile"][];
+            providers: components["schemas"]["AgentProvider"][];
+            /** @description False when this server has nothing that can run agents. */
+            available: boolean;
+        };
+        /** @enum {string} */
+        AgentProtocol: "openai-completions" | "anthropic-messages";
+        /** @description One model of a provider. Prices are in US dollars for a million tokens. */
+        AgentModel: {
+            /** @description The exact name that the provider expects. */
+            id: string;
+            /** Format: double */
+            inputPrice: number;
+            /** Format: double */
+            outputPrice: number;
+            /**
+             * Format: double
+             * @description The input price when absent.
+             */
+            cacheReadPrice?: number;
+            /**
+             * Format: double
+             * @description The input price when absent.
+             */
+            cacheWritePrice?: number;
+            contextWindow?: number;
+            /** @description The longest answer. */
+            maxTokens?: number;
+            /** @description The model accepts a thinking level. */
+            thinking: boolean;
+            /** @description The model reads images. */
+            images: boolean;
+        };
+        AgentProvider: {
+            /** @description What an agent stores as its provider. Never changes. */
+            id: string;
+            name: string;
+            protocol: components["schemas"]["AgentProtocol"];
+            baseUrl: string;
+            bearerAuth: boolean;
+            /** @description True when a key is saved. The key is never returned. */
+            hasApiKey: boolean;
+            models: components["schemas"]["AgentModel"][];
+            /** Format: int64 */
+            version: number;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        AgentProviderInput: {
+            name: string;
+            protocol: components["schemas"]["AgentProtocol"];
+            /** @description Agents may reach only this host and the package sites. */
+            baseUrl: string;
+            /** @description Also send the key as a bearer token. The OpenAI protocol always does. */
+            bearerAuth: boolean;
+            models: components["schemas"]["AgentModel"][];
+            /** @description For sandboxes that get the key from Still. Left out, a saved key stays, unless the base URL names another host. */
+            apiKey?: string;
+            /** @description Remove the saved key. */
+            clearApiKey?: boolean;
+        };
+        UpdateAgentProviderInput: {
+            provider: components["schemas"]["AgentProviderInput"];
+            /** Format: int64 */
+            expectedVersion: number;
+        };
+        AgentInput: {
+            name: string;
+            avatarColor: string;
+            tool: components["schemas"]["AgentTool"];
+            /** @description The ID of a provider in this workspace. Claude Code requires one at api.anthropic.com. */
+            provider: string;
+            /** @description One of the provider's models. Claude Code accepts any name. */
+            model: string;
+            /** @description The name of a key saved in InstaBox. Never the key itself. Required while InstaBox is connected. */
+            keyName?: string;
+            instructions: string;
+            maxMinutes: number;
+            maxCostCents: number;
+            projectIds: string[];
+        };
+        UpdateAgentInput: {
+            agent: components["schemas"]["AgentInput"];
+            /** Format: int64 */
+            expectedVersion: number;
+        };
+        PauseAgentInput: {
+            paused: boolean;
+            /** Format: int64 */
+            expectedVersion: number;
+        };
+        AgentTestResult: {
+            ok: boolean;
+            message: string;
+        };
+        /**
+         * @description The service that runs the machines of agents.
+         * @enum {string}
+         */
+        AgentSandboxProvider: "instabox" | "opensandbox";
+        /** @description The settings of a sandbox service that are not secret. InstaBox has none. */
+        AgentConnectionConfig: {
+            /** @description The address of the OpenSandbox server. Required for OpenSandbox. */
+            serverUrl?: string;
+            /** @description The container image of each machine. */
+            image?: string;
+            vcpus?: number;
+            memoryMiB?: number;
+        };
+        AgentConnection: {
+            /** @description True when a sandbox service is saved. */
+            connected: boolean;
+            provider?: components["schemas"]["AgentSandboxProvider"];
+            /** @description True when an API key is saved. The key is never returned. */
+            hasCredentials: boolean;
+            config: components["schemas"]["AgentConnectionConfig"];
+            connectedBy?: components["schemas"]["Person"];
+            /** Format: date-time */
+            connectedAt?: string;
+            /** Format: int64 */
+            version: number;
+        };
+        SaveAgentConnectionInput: {
+            provider: components["schemas"]["AgentSandboxProvider"];
+            /** @description Left out, the key saved for the same service and server stays. */
+            apiKey?: string;
+            /** @description Remove the saved key. Only a service that works without one accepts this. */
+            clearApiKey?: boolean;
+            config?: components["schemas"]["AgentConnectionConfig"];
+            /** Format: int64 */
+            expectedVersion: number;
+        };
+        /** @description Without a provider, the saved connection is tested. With one, what the form has now. */
+        TestAgentConnectionInput: {
+            provider?: components["schemas"]["AgentSandboxProvider"];
+            /** @description Left out, the key saved for the same service and server is used. */
+            apiKey?: string;
+            /** @description Test without the saved key. */
+            clearApiKey?: boolean;
+            config?: components["schemas"]["AgentConnectionConfig"];
+        };
+        AgentOption: {
+            id: string;
+            name: string;
+            avatarColor: string;
+            tool: components["schemas"]["AgentTool"];
+            provider: string;
+            model: string;
+            paused: boolean;
+        };
+        /** @enum {string} */
+        AgentSessionState: "queued" | "working" | "needs_reply" | "done" | "stopped" | "failed";
+        AgentUsage: {
+            /** Format: int64 */
+            inputTokens: number;
+            /** Format: int64 */
+            outputTokens: number;
+            costCents: number;
+            activeSeconds: number;
+        };
+        ProjectAgentRepository: {
+            id: string;
+            fullName: string;
+            baseBranch: string;
+            /** @description Its folder in an agent's workspace. A dot means the workspace itself. Empty while the repository is not available, because agents do not get it then. */
+            dirName: string;
+            /** @description What agents are told this repository is for. */
+            notes: string;
+            available: boolean;
+        };
+        ProjectAgentSettings: {
+            /** @description What every agent is told when it starts on an issue in this project. */
+            instructions: string;
+            /** Format: int64 */
+            version: number;
+            githubConnected: boolean;
+            /** @description Every linked repository in the order agents see them. */
+            repositories: components["schemas"]["ProjectAgentRepository"][];
+        };
+        ProjectAgentNotesInput: {
+            id: string;
+            /** @description One line. Line breaks become spaces. */
+            notes: string;
+        };
+        UpdateProjectAgentsInput: {
+            instructions: string;
+            /** @description A linked repository that is left out keeps its notes. */
+            repositories: components["schemas"]["ProjectAgentNotesInput"][];
+            /** Format: int64 */
+            expectedVersion: number;
+        };
+        AgentPull: {
+            /** @description The full name of the repository. */
+            repository: string;
+            url: string;
+        };
+        AgentSession: {
+            id: string;
+            issueId: string;
+            issueKey: string;
+            agent: components["schemas"]["Agent"];
+            delegatedBy: components["schemas"]["Person"];
+            state: components["schemas"]["AgentSessionState"];
+            tool: components["schemas"]["AgentTool"];
+            provider: string;
+            model: string;
+            maxMinutes: number;
+            maxCostCents: number;
+            /** @description The extra instructions given when this session was delegated. */
+            prompt?: string;
+            usage: components["schemas"]["AgentUsage"];
+            /** @description The first of the pull requests. */
+            pullUrl?: string;
+            /** @description One draft pull request for each repository that the agent changed. */
+            pulls: components["schemas"]["AgentPull"][];
+            /** Format: int64 */
+            version: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            startedAt?: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: date-time */
+            finishedAt?: string;
+        };
+        /** @enum {string} */
+        AgentActivityKind: "note" | "action" | "question" | "reply" | "result" | "error";
+        AgentActivity: {
+            id: string;
+            seq: number;
+            kind: components["schemas"]["AgentActivityKind"];
+            /** @description Plain text. Text from an agent is untrusted. */
+            text: string;
+            author: components["schemas"]["Person"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        AgentSessionDetail: {
+            session: components["schemas"]["AgentSession"];
+            /** @description At most 200 entries in order. */
+            activities: components["schemas"]["AgentActivity"][];
+            /** @description Present when more entries follow. */
+            nextAfter?: number;
+        };
+        IssueDelegation: {
+            /** @description False when this server has nothing that can run agents. */
+            available: boolean;
+            delegate?: components["schemas"]["Agent"];
+            /** @description Agents allowed in this project. */
+            agents: components["schemas"]["AgentOption"][];
+            session?: components["schemas"]["AgentSession"];
+        };
+        DelegateIssueInput: {
+            agentId: string;
+            /** @description Optional extra instructions for this session only. */
+            prompt?: string;
+        };
+        ReplyAgentInput: {
+            text: string;
+            /** Format: int64 */
+            expectedVersion: number;
+        };
+        /** @enum {string} */
+        AgentStep: "start" | "note" | "action" | "question" | "result" | "error";
+        AdvanceAgentInput: {
+            step?: components["schemas"]["AgentStep"];
+        };
         AiSettings: {
             enabled: boolean;
             model: string;
@@ -6588,6 +7414,847 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AiUsage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getGithubConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GithubConnection"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    saveGithubConnection: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveGithubConnectionInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GithubConnection"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    disconnectGithub: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GithubVersionInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GithubConnection"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    syncGithubConnection: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GithubVersionInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GithubConnection"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    linkGithubRepository: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkGithubRepositoryInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GithubConnection"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getProjectGithub: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectGithub"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    saveGithubRules: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveGithubRulesInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectGithub"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getProjectAgents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectAgentSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateProjectAgents: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProjectAgentsInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectAgentSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getIssueDevelopment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueDevelopment"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createIssueBranch: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateIssueBranchInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueDevelopment"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    receiveGithubWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted. The body is empty. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listAgents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentDirectory"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createAgent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentProfile"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateAgent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAgentInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentProfile"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteAgent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpectedVersion"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    pauseAgent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PauseAgentInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentProfile"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    testAgent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpectedVersion"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentTestResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createAgentProvider: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentProviderInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentProvider"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateAgentProvider: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAgentProviderInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentProvider"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteAgentProvider: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpectedVersion"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getAgentConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentConnection"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    saveAgentConnection: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveAgentConnectionInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentConnection"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteAgentConnection: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpectedVersion"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentConnection"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    testAgentConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestAgentConnectionInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentTestResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getIssueDelegation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueDelegation"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    delegateIssue: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DelegateIssueInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueDelegation"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getAgentSession: {
+        parameters: {
+            query?: {
+                /** @description Return only entries with a higher seq, for polling and paging. */
+                after?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSessionDetail"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    replyToAgent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplyAgentInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSession"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    stopAgentSession: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyAction"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSession"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    advanceAgentSession: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdvanceAgentInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSession"];
                 };
             };
             default: components["responses"]["Error"];

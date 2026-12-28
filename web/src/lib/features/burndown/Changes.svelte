@@ -1,9 +1,10 @@
 <script lang="ts">
-  import type { BurndownReport } from '$lib/api/client';
+  import type { BurndownEvent, BurndownReport } from '$lib/api/client';
   import { Button } from '$lib/components/ui/button';
   import IssueType from '../board/IssueType.svelte';
   import { dayLabel } from '../timeline/calendar';
   import { actionLabel, baselineDate, signed } from './report';
+  import { isGithubSource } from '../issues/development';
 
   let {
     report,
@@ -20,6 +21,25 @@
   } = $props();
   const baseline = $derived(baselineDate(report));
   const showYears = $derived(report.sprint.startDate?.slice(0, 4) !== report.asOf.slice(0, 4));
+  const timeFormat = $derived.by(() => {
+    const options: Intl.DateTimeFormatOptions = {
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23'
+    };
+    try {
+      return new Intl.DateTimeFormat('en-GB', {
+        ...options,
+        timeZone: report.sprint.timezone
+      });
+    } catch {
+      return new Intl.DateTimeFormat('en-GB', options);
+    }
+  });
+  function eventTime(event: BurndownEvent) {
+    const at = new Date(event.occurredAt);
+    return Number.isNaN(at.getTime()) ? '' : timeFormat.format(at);
+  }
 </script>
 
 <section>
@@ -53,13 +73,14 @@
         <th scope="col">Date</th><th scope="col">Issue</th><th scope="col">Event</th><th
           scope="col"
         >
-          Scope
-        </th><th scope="col">Change</th><th scope="col">Remaining</th>
+          Scope change
+        </th><th scope="col">Remaining change</th><th scope="col">Remaining</th>
       </tr>
     </thead>
     <tbody>
       {#each report.events as event (event.seq)}
         {const available = $derived(event.available && event.key.startsWith(projectKey + '-'))}
+        {const time = $derived(eventTime(event))}
         {#snippet issue()}
           <IssueType type={event.type} /><span class="key">{event.key}</span><span class="title">
             {event.title}
@@ -70,6 +91,7 @@
             <time datetime={event.date} title={event.occurredAt}>
               {dayLabel(event.date, showYears)}
             </time>
+            {#if time}<small class="time">{time}</small>{/if}
           </td>
           <td>
             {#if available}
@@ -89,15 +111,18 @@
           </td>
           <td>
             {actionLabel(event)}
+            {#if isGithubSource(event.source)}{' '}<small style="display:inline">
+                through GitHub
+              </small>{/if}
             {#if event.action === 'estimate'}<small>
                 {event.beforePoints ?? 'Unestimated'} → {event.afterPoints ?? 'Unestimated'}
               </small>{/if}
           </td>
           <td class={{ zero: !event.scopeDelta }}>
-            <span class="caption">Scope{' '}</span>{signed(event.scopeDelta)}
+            <span class="caption">Scope change{' '}</span>{signed(event.scopeDelta)}
           </td>
           <td class={{ increase: event.remainingDelta > 0, decrease: event.remainingDelta < 0 }}>
-            <span class="caption">Change{' '}</span>{signed(event.remainingDelta)}
+            <span class="caption">Remaining change{' '}</span>{signed(event.remainingDelta)}
           </td>
           <td>{event.remaining}<span class="caption">{' '}left</span></td>
         </tr>
@@ -107,7 +132,7 @@
       {#if !report.nextBefore}
         <tr>
           <td>{baseline ? dayLabel(baseline, showYears) : '—'}</td><td></td><td>Sprint started</td>
-          <td><span class="caption">Scope{' '}</span>{report.totals.startingScope}</td><td>—</td>
+          <td><span class="caption">Scope change{' '}</span>—</td><td>—</td>
           <td>{report.totals.initialRemaining}<span class="caption">{' '}left</span></td>
         </tr>
       {/if}
@@ -170,6 +195,10 @@
   small {
     display: block;
     white-space: normal;
+  }
+  .time {
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
   }
   button,
   .unavailable {

@@ -1,0 +1,639 @@
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import { createQuery } from '@tanstack/svelte-query';
+  import {
+    Bot,
+    ChevronRight,
+    CircleStop,
+    ExternalLink,
+    GitPullRequest,
+    Send
+  } from '@lucide/svelte';
+  import { request } from '$lib/api/client';
+  import { Badge, Button } from '$lib/design-system';
+  import { failure, newRetryKey } from '$lib/state/requests';
+  import { useSession } from '$lib/state/session';
+  import { relativeTime } from '$lib/relative-time';
+  import { safeExternalUrl } from '../issues/development';
+  import AgentAvatar from './AgentAvatar.svelte';
+  import {
+    activityKindLabel,
+    delegationPollInterval,
+    formatCents,
+    formatCompactUsage,
+    formatDuration,
+    formatUsage,
+    isNearBottom,
+    loadSessionDetail,
+    sessionPulls,
+    sessionStateLabel,
+    sessionStateTone,
+    sessionUnfinished,
+    splitFinishedActivities,
+    toolLabel,
+    type AgentActivity,
+    type AgentSession,
+    type AgentSessionDetail,
+    type IssueDelegation,
+    type SessionPull
+  } from './delegation';
+
+  type DelegationView = { delegation: IssueDelegation; detail?: AgentSessionDetail };
+
+  let {
+    projectId,
+    issueId,
+    refresh,
+    suspended = false
+  }: {
+    projectId: string;
+    issueId: string;
+    refresh: () => Promise<void>;
+    suspended?: boolean;
+  } = $props();
+
+  const session = useSession();
+  const writable = $derived(session.me.permissions.includes('issue.write'));
+  const delegationKey = () => [...session.scope, 'delegation', projectId, issueId];
+
+  let visible = $state(true);
+  $effect(() => {
+    const update = () => {
+      visible = !suspended && document.visibilityState !== 'hidden';
+    };
+    update();
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  });
+
+  const view = createQuery(() => {
+    const canPoll = visible;
+    return {
+      queryKey: delegationKey(),
+      queryFn: async ({ signal }): Promise<DelegationView> => {
+        const delegation = await request<IssueDelegation>('/api/v1/issues/{id}/delegation', {
+          path: { id: issueId },
+          signal
+        });
+        if (!delegation.session) return { delegation };
+        const sessionId = delegation.session.id;
+        const detail = await loadSessionDetail((after) => {
+          const query =
+            after === undefined ? undefined : new URLSearchParams({ after: String(after) });
+          return request<AgentSessionDetail>('/api/v1/agent-sessions/{id}', {
+            path: { id: sessionId },
+            query,
+            signal
+          });
+        });
+        return { delegation, detail };
+      },
+      refetchInterval: (query) =>
+        delegationPollInterval(canPoll, query.state.data?.delegation.session?.state),
+      refetchOnWindowFocus: () => canPoll && !suspended && document.visibilityState !== 'hidden'
+    };
+  });
+
+  const data = $derived(view.data);
+  const active = $derived(data?.detail?.session ?? data?.delegation.session);
+  const activities = $derived(data?.detail?.activities ?? []);
+  const unfinished = $derived(!!active && sessionUnfinished(active.state));
+  const pulls = $derived(active ? sessionPulls(active) : []);
+  const compactUsage = $derived(active ? formatCompactUsage(active.usage) : '');
+  const fullUsage = $derived(active ? formatUsage(active.usage) : '');
+  const split = $derived(splitFinishedActivities(activities, unfinished));
+
+  let expanded = $state(false);
+  let trackedSessionId = '';
+  let lastState: AgentSession['state'] | undefined;
+
+  let replyText = $state('');
+  let pendingReply = $state(false);
+  let pendingStop = $state(false);
+  let localError = $state('');
+  let activityList = $state<HTMLDivElement>();
+  let scrolledList: HTMLDivElement | undefined;
+  let scrolledNewest = '';
+  let nearBottom = $state(true);
+  const uid = $props.id();
+
+  $effect(() => {
+    if (!active) {
+      trackedSessionId = '';
+      lastState = undefined;
+      return;
+    }
+    const current = active.state;
+    if (active.id !== trackedSessionId) {
+      trackedSessionId = active.id;
+      lastState = current;
+      expanded = sessionUnfinished(current);
+      localError = '';
+      return;
+    }
+    const previous = lastState;
+    lastState = current;
+    if (previous && previous !== current) {
+      if (current === 'needs_reply') expanded = true;
+      if (!sessionUnfinished(current)) {
+        untrack(() => void refresh().catch(() => {}));
+      }
+    }
+  });
+
+  function trackScroll() {
+    const list = activityList;
+    if (!list) return;
+    nearBottom = isNearBottom(list.scrollTop, list.scrollHeight, list.clientHeight);
+  }
+
+  $effect(() => {
+    const list = activityList;
+    const items = split.earlier;
+    const newest = items.length ? items[items.length - 1].id : '';
+    if (!list || !unfinished || (list === scrolledList && newest === scrolledNewest)) return;
+    const newList = list !== scrolledList;
+    scrolledList = list;
+    scrolledNewest = newest;
+    if (newList) nearBottom = true;
+    if (newest && (newList || nearBottom)) list.scrollTop = list.scrollHeight;
+  });
+
+  async function reply() {
+    if (!active || pendingReply || active.state !== 'needs_reply') return;
+    const text = replyText.trim();
+    if (!text) {
+      localError = 'Write a reply before sending.';
+      return;
+    }
+    if (Array.from(text).length > 5000) {
+      localError = 'Keep the reply within 5,000 characters.';
+      return;
+    }
+    localError = '';
+    pendingReply = true;
+    try {
+      await request<AgentSession>('/api/v1/agent-sessions/{id}/reply', {
+        method: 'POST',
+        path: { id: active.id },
+        data: { text, expectedVersion: active.version },
+        retryKey: newRetryKey()
+      });
+      replyText = '';
+      await view.refetch();
+    } catch (error) {
+      localError = failure(error);
+    } finally {
+      pendingReply = false;
+    }
+  }
+
+  async function stop() {
+    if (!active || pendingStop) return;
+    localError = '';
+    pendingStop = true;
+    try {
+      await request<AgentSession>('/api/v1/agent-sessions/{id}/stop', {
+        method: 'POST',
+        path: { id: active.id },
+        data: {},
+        retryKey: newRetryKey()
+      });
+      await view.refetch();
+      await refresh();
+    } catch (error) {
+      localError = failure(error);
+    } finally {
+      pendingStop = false;
+    }
+  }
+
+  function kindClass(kind: AgentActivity['kind']) {
+    if (kind === 'error') return 'kind-error';
+    if (kind === 'question') return 'kind-question';
+    if (kind === 'result') return 'kind-result';
+    return '';
+  }
+</script>
+
+{#snippet activityRow(item: AgentActivity)}
+  <div class="activity-row">
+    <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+      <span class={['kind-label', kindClass(item.kind)]}>{activityKindLabel(item.kind)}</span>
+      <span>{item.author.name}</span>
+      <time datetime={item.createdAt} title={item.createdAt}>
+        {relativeTime(item.createdAt)}
+      </time>
+    </div>
+    <p class="activity-text">{item.text}</p>
+  </div>
+{/snippet}
+
+{#snippet pullPill(pull: SessionPull, label: string)}
+  {const url = $derived(safeExternalUrl(pull.url))}
+  {#if url}
+    <a href={url} target="_blank" rel="noopener noreferrer" title={pull.url} class="pull-pill">
+      <GitPullRequest class="size-3.5 shrink-0" aria-hidden="true" />
+      <span class="truncate">{label}</span>
+      <ExternalLink class="size-3 shrink-0 opacity-70" aria-hidden="true" />
+    </a>
+  {:else}
+    <span class="text-xs text-muted-foreground">{pull.url}</span>
+  {/if}
+{/snippet}
+
+{#if active || (view.isError && !data)}
+  <section class="delegation" aria-labelledby={`${uid}-title`}>
+    <div class="flex items-center gap-2 mb-2">
+      <h3 id={`${uid}-title`} class="flex items-center gap-1.5 font-semibold">
+        <Bot class="size-3.5 text-muted-foreground" aria-hidden="true" />Agent
+      </h3>
+      {#if unfinished}
+        <span class="text-xs text-muted-foreground" role="status">Updating…</span>
+      {/if}
+    </div>
+
+    {#if view.isError && !data}
+      <p class="text-destructive text-sm" role="alert">{failure(view.error)}</p>
+    {:else if active}
+      <div class="ds-box agent-card">
+        <div class={['summary-bar', { several: pulls.length > 1 }]}>
+          <button
+            type="button"
+            class="summary-toggle"
+            aria-expanded={expanded}
+            aria-controls={`${uid}-body`}
+            onclick={() => (expanded = !expanded)}
+          >
+            <ChevronRight
+              class="caret size-3.5 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <AgentAvatar name={active.agent.name} color={active.agent.avatarColor} size={20} />
+            <span class="font-medium truncate">{active.agent.name}</span>
+            <Badge variant="tinted" tone={sessionStateTone(active.state)} dot class="shrink-0">
+              {sessionStateLabel(active.state)}
+            </Badge>
+            <span class="summary-meta">
+              {#if compactUsage}{compactUsage}{/if}
+              {#if compactUsage && active.startedAt}·{/if}
+              {#if active.startedAt}
+                {relativeTime(active.startedAt)}
+              {:else}
+                Waiting to start
+              {/if}
+            </span>
+          </button>
+
+          {#if pulls.length || (unfinished && writable)}
+            <div class="summary-actions">
+              {#each pulls as pull (pull.url)}
+                {@render pullPill(pull, pull.label)}
+              {/each}
+              {#if unfinished && writable}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={pendingStop}
+                  onclick={() => void stop()}
+                >
+                  <CircleStop aria-hidden="true" />
+                  {pendingStop ? 'Stopping…' : 'Stop'}
+                </Button>
+              {/if}
+            </div>
+          {/if}
+        </div>
+
+        {#if expanded}
+          <div id={`${uid}-body`} class="card-body">
+            <div class="meta-strip">
+              <div class="meta-model">
+                {toolLabel(active.tool)} · {active.provider} / {active.model}
+              </div>
+              <div class="meta-facts">
+                <span>By <strong>{active.delegatedBy.name}</strong></span>
+                <span>
+                  Started <strong>
+                    {active.startedAt ? relativeTime(active.startedAt) : 'Waiting to start'}
+                  </strong>
+                </span>
+                <span>
+                  Limit <strong>
+                    {formatDuration(active.maxMinutes * 60)} · {formatCents(active.maxCostCents)}
+                  </strong>
+                </span>
+                {#if fullUsage}
+                  <span>Used <strong>{fullUsage}</strong></span>
+                {/if}
+              </div>
+            </div>
+
+            {#if pulls.length > 1}
+              <div role="group" aria-label="Pull requests">
+                <p class="prompt-label">Pull requests</p>
+                <div class="pull-list">
+                  {#each pulls as pull (pull.url)}
+                    {@render pullPill(pull, pull.fullLabel)}
+                  {/each}
+                </div>
+              </div>
+            {/if}
+
+            {#if active.prompt}
+              <div class="prompt-box" role="group" aria-label="Additional instructions">
+                <p class="prompt-label">Instructions</p>
+                <p class="prompt">{active.prompt}</p>
+              </div>
+            {/if}
+
+            {#if split.outcome}
+              <div class="outcome-panel" role="log" aria-label={`${active.agent.name} progress`}>
+                {@render activityRow(split.outcome)}
+              </div>
+              {#if split.earlier.length}
+                <details class="earlier-steps">
+                  <summary class="earlier-toggle">
+                    <ChevronRight class="caret size-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      {split.earlier.length} earlier {split.earlier.length === 1 ? 'step' : 'steps'}
+                    </span>
+                  </summary>
+                  <div class="earlier-list">
+                    {#each split.earlier as item (item.id)}
+                      {@render activityRow(item)}
+                    {/each}
+                  </div>
+                </details>
+              {/if}
+            {:else if activities.length}
+              <div
+                class="activity-list"
+                role="log"
+                aria-label={`${active.agent.name} progress`}
+                bind:this={activityList}
+                onscroll={trackScroll}
+              >
+                {#each activities as item (item.id)}
+                  {@render activityRow(item)}
+                {/each}
+              </div>
+            {:else}
+              <p class="text-xs text-muted-foreground">No progress yet.</p>
+            {/if}
+
+            {#if active.state === 'needs_reply' && writable}
+              <form
+                class="reply-form"
+                onsubmit={(event) => {
+                  event.preventDefault();
+                  void reply();
+                }}
+              >
+                <label class="field">
+                  Reply to {active.agent.name}
+                  <textarea
+                    rows="3"
+                    maxlength="5000"
+                    aria-label={`Reply to ${active.agent.name}`}
+                    placeholder="Answer the agent’s question…"
+                    bind:value={replyText}
+                    disabled={pendingReply}></textarea>
+                </label>
+                <div class="flex items-center gap-2">
+                  <Button type="submit" size="sm" disabled={pendingReply || !replyText.trim()}>
+                    <Send aria-hidden="true" />
+                    {pendingReply ? 'Sending…' : 'Send reply'}
+                  </Button>
+                  {#if Array.from(replyText).length > 4800}
+                    <span class="text-xs text-muted-foreground">
+                      {5000 - Array.from(replyText).length} characters left
+                    </span>
+                  {/if}
+                </div>
+              </form>
+            {/if}
+
+            {#if localError}
+              <p class="text-destructive text-xs" role="alert">{localError}</p>
+            {/if}
+          </div>
+        {:else if localError}
+          <p class="px-3 pb-2.5 text-destructive text-xs" role="alert">{localError}</p>
+        {/if}
+      </div>
+    {/if}
+  </section>
+{/if}
+
+<style>
+  .delegation {
+    margin-block: 22px;
+  }
+  .agent-card {
+    background: var(--card);
+  }
+  .summary-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-right: 8px;
+  }
+  .summary-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1 1 auto;
+    min-height: 40px;
+    padding: 6px 10px;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.12s;
+  }
+  .summary-toggle:hover {
+    background: var(--hover);
+  }
+  .summary-toggle :global(.caret),
+  .earlier-toggle :global(.caret) {
+    transition: transform 0.14s ease;
+  }
+  .summary-toggle[aria-expanded='true'] :global(.caret),
+  .earlier-steps[open] > .earlier-toggle :global(.caret) {
+    transform: rotate(90deg);
+  }
+  .summary-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--muted-foreground);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .summary-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+  }
+  /* Several pull requests take their own lines where they do not fit. */
+  .several {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .several .summary-toggle {
+    flex-basis: 260px;
+  }
+  .several .summary-actions {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    padding-block: 7px;
+    padding-left: 10px;
+    min-width: 0;
+  }
+  .pull-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 4px;
+  }
+  .pull-pill {
+    max-width: 100%;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--foreground);
+    background: var(--muted);
+    transition: background-color 0.12s;
+  }
+  .pull-pill:hover {
+    background: var(--hover);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .card-body {
+    display: grid;
+    gap: 12px;
+    padding: 12px;
+    border-top: 1px solid var(--border-subtle);
+  }
+  .meta-strip {
+    display: grid;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--muted-foreground);
+  }
+  .meta-model {
+    overflow-wrap: anywhere;
+  }
+  .meta-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+  }
+  .meta-facts strong {
+    font-weight: 500;
+    color: var(--foreground);
+  }
+  .prompt-box {
+    padding: 8px 10px;
+    border-radius: 7px;
+    background: color-mix(in oklab, var(--muted) 65%, transparent);
+    border: 1px solid var(--border-subtle);
+  }
+  .prompt-label {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--muted-foreground);
+  }
+  .prompt {
+    max-height: 110px;
+    margin-top: 2px;
+    font-size: 13px;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .outcome-panel {
+    max-height: 280px;
+    padding: 10px 12px;
+    border-radius: 7px;
+    background: color-mix(in oklab, var(--muted) 45%, transparent);
+    border: 1px solid var(--border-subtle);
+    overflow: auto;
+  }
+  .activity-list {
+    display: grid;
+    gap: 10px;
+    max-height: 260px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-subtle);
+    overflow: auto;
+  }
+  .earlier-steps {
+    border-top: 1px solid var(--border-subtle);
+    padding-top: 8px;
+  }
+  .earlier-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--muted-foreground);
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+  }
+  .earlier-toggle::-webkit-details-marker {
+    display: none;
+  }
+  .earlier-toggle:hover {
+    color: var(--foreground);
+  }
+  .earlier-list {
+    display: grid;
+    gap: 10px;
+    max-height: 220px;
+    margin-top: 8px;
+    padding-left: 10px;
+    border-left: 2px solid var(--border-subtle);
+    overflow: auto;
+  }
+  .activity-row {
+    display: grid;
+    gap: 3px;
+  }
+  .kind-label {
+    font-weight: 500;
+    color: var(--foreground);
+  }
+  .kind-result {
+    color: var(--green);
+  }
+  .kind-question {
+    color: var(--amber);
+  }
+  .kind-error {
+    color: var(--destructive);
+  }
+  .activity-text {
+    font-size: 13px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .reply-form {
+    display: grid;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-subtle);
+  }
+</style>

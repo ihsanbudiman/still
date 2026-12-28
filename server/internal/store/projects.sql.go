@@ -75,7 +75,7 @@ func (q *Queries) CreateInitialColumns(ctx context.Context, projectID string) er
 const createProject = `-- name: CreateProject :one
 INSERT INTO projects (workspace_id, key, name, lead_id, visibility)
 SELECT m.workspace_id, $1, $2, m.user_id, $3
-FROM memberships m
+FROM memberships m JOIN users u ON u.id = m.user_id AND u.kind = 'person'
 WHERE m.workspace_id = $4 AND m.user_id = $5 AND m.active
 RETURNING id
 `
@@ -204,7 +204,7 @@ SELECT u.id, u.name
 FROM projects p
 JOIN memberships m ON m.workspace_id = p.workspace_id AND m.active
 JOIN role_permissions rp ON rp.role = m.role AND rp.permission = 'project.read'
-JOIN users u ON u.id = m.user_id
+JOIN users u ON u.id = m.user_id AND u.kind = 'person'
 WHERE p.id = $1
   AND ($2::uuid IS NULL OR u.id = $2)
   AND (p.visibility = 'workspace' OR EXISTS (
@@ -223,6 +223,7 @@ type ProjectPeopleRow struct {
 	Name string `json:"name"`
 }
 
+// The people who can be an assignee, reporter or lead. Agents never can.
 func (q *Queries) ProjectPeople(ctx context.Context, arg ProjectPeopleParams) ([]ProjectPeopleRow, error) {
 	rows, err := q.db.Query(ctx, projectPeople, arg.ProjectID, arg.UserID)
 	if err != nil {
@@ -244,7 +245,7 @@ func (q *Queries) ProjectPeople(ctx context.Context, arg ProjectPeopleParams) ([
 }
 
 const visibleProjects = `-- name: VisibleProjects :many
-SELECT p.id, p.workspace_id, p.key, p.name, p.lead_id, p.color, p.visibility, p.next_issue_no, p.revision, p.workflow_version, u.name AS lead_name, b.id AS default_board_id
+SELECT p.id, p.key, p.name, p.color, p.lead_id, p.visibility, p.revision, u.name AS lead_name, b.id AS default_board_id
 FROM projects p
 JOIN users u ON u.id = p.lead_id
 JOIN boards b ON b.project_id = p.id AND b.is_default
@@ -263,9 +264,15 @@ type VisibleProjectsParams struct {
 }
 
 type VisibleProjectsRow struct {
-	Project        Project `json:"project"`
-	LeadName       string  `json:"lead_name"`
-	DefaultBoardID string  `json:"default_board_id"`
+	ID             string `json:"id"`
+	Key            string `json:"key"`
+	Name           string `json:"name"`
+	Color          string `json:"color"`
+	LeadID         string `json:"lead_id"`
+	Visibility     string `json:"visibility"`
+	Revision       int64  `json:"revision"`
+	LeadName       string `json:"lead_name"`
+	DefaultBoardID string `json:"default_board_id"`
 }
 
 func (q *Queries) VisibleProjects(ctx context.Context, arg VisibleProjectsParams) ([]VisibleProjectsRow, error) {
@@ -278,16 +285,13 @@ func (q *Queries) VisibleProjects(ctx context.Context, arg VisibleProjectsParams
 	for rows.Next() {
 		var i VisibleProjectsRow
 		if err := rows.Scan(
-			&i.Project.ID,
-			&i.Project.WorkspaceID,
-			&i.Project.Key,
-			&i.Project.Name,
-			&i.Project.LeadID,
-			&i.Project.Color,
-			&i.Project.Visibility,
-			&i.Project.NextIssueNo,
-			&i.Project.Revision,
-			&i.Project.WorkflowVersion,
+			&i.ID,
+			&i.Key,
+			&i.Name,
+			&i.Color,
+			&i.LeadID,
+			&i.Visibility,
+			&i.Revision,
 			&i.LeadName,
 			&i.DefaultBoardID,
 		); err != nil {

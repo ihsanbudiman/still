@@ -49,7 +49,7 @@ func (d discussion) activity(ctx context.Context, tx *change.Tx, action string) 
 }
 
 func (d discussion) validate(ctx context.Context, tx *change.Tx, commentID string, body, previous api.RichText) (collab.Content, error) {
-	content, err := collab.Validate(ctx, tx, body, 10000, collab.Target{IssueID: d.issue, DocID: d.doc, CommentID: commentID, Previous: previous})
+	content, err := collab.Validate(ctx, tx, body, 10000, collab.Target{IssueID: d.issue, DocID: d.doc, CommentID: commentID, Previous: previous, AllowAgents: d.issue != ""})
 	if err == nil && strings.TrimSpace(content.Text) == "" {
 		err = change.Invalid("Write a comment before saving.")
 	}
@@ -170,7 +170,11 @@ func (h handler) createComment(w http.ResponseWriter, r *http.Request, d discuss
 			if err := notify.Send(ctx, tx.DB(), tx.Actor, tx.ProjectID, event); err != nil {
 				return nil, err
 			}
-			return loadComment(ctx, tx, event.CommentID)
+			comment, err := loadComment(ctx, tx, event.CommentID)
+			if err == nil && d.issue != "" && h.agents != nil {
+				comment.AgentTrigger, err = h.agents.TriggerFromComment(ctx, tx, d.issue, content.Mentions, in.Body, content.Text)
+			}
+			return comment, err
 		},
 	})
 }

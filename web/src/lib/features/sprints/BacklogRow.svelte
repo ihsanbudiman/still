@@ -1,8 +1,12 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { Ellipsis, Flag } from '@lucide/svelte';
   import type { Column, Issue } from '$lib/api/client';
   import Avatar from '$lib/components/Avatar.svelte';
-  import { Button } from '$lib/components/ui/button';
+  import { ProgressRing } from '$lib/design-system';
+  import { label } from '../board/options';
+  import StatusMark from '../board/StatusMark.svelte';
+  import type { Picker } from '../list/rows';
   import IssueType from '../board/IssueType.svelte';
   import PriorityMark from '../board/PriorityMark.svelte';
   import EpicBadge from '../board/EpicBadge.svelte';
@@ -14,7 +18,7 @@
     writable,
     draggable,
     disabled,
-    move,
+    edit,
     start,
     end
   }: {
@@ -24,13 +28,41 @@
     writable: boolean;
     draggable: boolean;
     disabled: boolean;
-    move: (event: MouseEvent) => void;
+    edit: (anchor: HTMLButtonElement, picker: Picker) => void;
     start: () => void;
     end: () => void;
   } = $props();
 </script>
 
-<div class="row flex items-center gap-[9px] border-t pr-2">
+{#snippet field(name: string, value: string, picker: Picker, content: Snippet)}
+  {const description = $derived(`${name}: ${value} · ${issue.key}`)}
+  {#if writable}
+    <button
+      class={['cell', picker]}
+      aria-disabled={disabled}
+      title={description}
+      aria-haspopup="dialog"
+      onclick={(e) => {
+        if (!disabled) edit(e.currentTarget, picker);
+      }}
+    >
+      <span class="sr-only">{description}</span>
+      <span class="contents" aria-hidden="true">{@render content()}</span>
+    </button>
+  {:else}
+    <span class={['cell', picker]} title={description}>
+      <span class="sr-only">{description}</span>
+      <span class="contents" aria-hidden="true">{@render content()}</span>
+    </span>
+  {/if}
+{/snippet}
+{#snippet status()}
+  <StatusMark {column} /><span class="name truncate">{column.name}</span>
+{/snippet}
+{#snippet priority()}<PriorityMark priority={issue.priority} />{/snippet}
+{#snippet assignee()}<Avatar person={issue.assignee} />{/snippet}
+
+<div class="row flex items-center gap-1 border-t pr-2">
   <button
     data-issue-key={issue.key}
     aria-haspopup="dialog"
@@ -50,53 +82,45 @@
       e.currentTarget.focus({ preventScroll: true });
       open(issue.key);
     }}
-    class="flex flex-1 gap-[9px] items-center pl-3.5 py-1 focus-visible:-outline-offset-2"
+    class="open flex flex-1 min-w-0 gap-[9px] items-center pl-3.5 py-1 focus-visible:-outline-offset-2"
   >
     <IssueType type={issue.type} /><span class="sr-only">{issue.type}</span>
     <span class="key shrink-0 text-xs text-muted-foreground tabular-nums">{issue.key}</span>
-    <span
-      class={['truncate grow font-[450]', { 'text-muted-foreground': column.category === 'done' }]}
-    >
+    <span class={['truncate font-[450]', { 'text-muted-foreground': column.category === 'done' }]}>
       {issue.title}
     </span>
     {#if issue.flagged}<Flag class="text-amber" /><span class="sr-only"> Flagged </span>{/if}
+    {#if issue.childCount}
+      <ProgressRing
+        done={issue.childDone}
+        total={issue.childCount}
+        label={`${issue.childDone} of ${issue.childCount} sub-tasks done`}
+      />
+    {/if}
     {#if issue.parent}
       <span class="epic w-[190px] ml-auto shrink-0">
         <EpicBadge epic={issue.parent} />
       </span>
     {/if}
-    <span
-      class="status ds-badge ds-badge-tinted truncate"
-      style:--tone={column.color}
-      title={column.name}
-    >
-      {column.name}
-    </span>
-    <span class="points ds-meta text-muted-foreground tabular-nums shrink-0" title="Story points">
-      {issue.points ?? '–'}<span class="sr-only"> points</span>
-    </span>
-    <span class="priority shrink-0" title={issue.priority + ' priority'}>
-      <PriorityMark priority={issue.priority} /><span class="sr-only">
-        {issue.priority} priority
-      </span>
-    </span>
-    <Avatar person={issue.assignee} /><span class="sr-only">
-      {issue.assignee?.name ?? 'Unassigned'}
-    </span>
   </button>
-  {#if writable}
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      aria-haspopup="dialog"
-      {disabled}
-      aria-label={'Move ' + issue.key}
-      title="Move"
-      onclick={move}
-    >
-      <Ellipsis />
-    </Button>
-  {/if}
+  {@render field('Status', column.name, 'columnId', status)}
+  {@render field('Priority', label(issue.priority), 'priority', priority)}
+  {@render field('Assignee', issue.assignee?.name ?? 'Unassigned', 'assigneeId', assignee)}
+  <span class="points tabular-nums" title="Story points">
+    {issue.points ?? '–'}<span class="sr-only"> points</span>
+  </span>
+  <button
+    class="more"
+    aria-disabled={writable && disabled}
+    aria-label={'More actions for ' + issue.key}
+    title="More actions"
+    aria-haspopup="dialog"
+    onclick={(e) => {
+      if (!writable || !disabled) edit(e.currentTarget, 'more');
+    }}
+  >
+    <Ellipsis />
+  </button>
 </div>
 
 <style>
@@ -107,23 +131,50 @@
   .row:hover {
     background: color-mix(in oklab, var(--card), var(--foreground) 2.2%);
   }
-  .row button {
+  .open {
     height: 100%;
   }
-  .row button[draggable='true'] {
+  .open[draggable='true'] {
     cursor: grab;
   }
   .key {
     min-width: 50px;
   }
-  .status {
-    width: 78px;
+  .cell,
+  .more {
+    display: flex;
+    align-items: center;
     flex: none;
-    justify-content: center;
+    gap: 7px;
+    height: 26px;
+    padding: 0 5px;
+    border-radius: 6px;
+    color: var(--secondary-foreground);
+  }
+  .columnId {
+    width: 122px;
   }
   .points {
-    min-width: 26px;
+    flex: none;
+    width: 32px;
+    text-align: end;
+    color: var(--secondary-foreground);
+  }
+  .more {
+    width: 26px;
     justify-content: center;
+    color: var(--muted-foreground);
+  }
+  button.cell:hover,
+  .more:hover,
+  .row :global(button[aria-expanded='true']) {
+    background: var(--hover-strong);
+    color: var(--foreground);
+  }
+  @media (hover: hover) {
+    .row:not(:hover, :focus-within) .more:not(:global([aria-expanded='true'])) {
+      opacity: 0;
+    }
   }
   @container (max-width:900px) {
     .epic {
@@ -134,11 +185,17 @@
     .row {
       height: 44px;
     }
-    .row :global([aria-label^='Move ']) {
+    .cell,
+    .more {
       height: 40px;
     }
-    .priority,
-    .status,
+    .columnId {
+      width: auto;
+    }
+    .priority {
+      display: none;
+    }
+    .columnId .name,
     .key {
       position: absolute;
       width: 1px;

@@ -13,6 +13,8 @@ export type EditorSource = {
   issues?: IssueRef[];
   attachments?: Attachment[];
   uploaded?: (file: Attachment) => void;
+  /** Offer the project's agents after @. Only issue comments accept them. */
+  agentMentions?: boolean;
 };
 export type Passage = Omit<InlineCommentInput, 'body' | 'sourceVersion'>;
 export type Highlight = { id: string; start: number; end: number };

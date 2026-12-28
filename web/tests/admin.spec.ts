@@ -146,10 +146,13 @@ test('project settings preserve the key, apply access immediately and hide the a
     await expect(button(member, 'Remove access')).toBeVisible();
     expect(await status()).toBe(200);
     await peer.goto('/p/' + p.key + '/board');
-    await expect(link(peer, 'Export CSV')).toBeVisible();
-    await expect(link(peer, 'Project settings')).toHaveCount(0);
     await expect(link(peer, 'Admin')).toHaveCount(0);
-    await link(peer, 'Export CSV').click();
+    // Members only have the settings pages that they can use.
+    await link(peer, 'Project settings').click();
+    await expect(peer).toHaveURL('/p/' + p.key + '/settings/agents');
+    const settings = peer.getByRole('navigation', { name: 'Settings' });
+    await expect(settings.getByRole('link')).toHaveText(['Agents', 'Export']);
+    await link(settings, 'Export').click();
     await expect(heading(peer, 'Export')).toBeVisible();
     await expect(field(peer, 'Jira CSV file')).toHaveCount(0);
     await button(member, 'Remove access').click();

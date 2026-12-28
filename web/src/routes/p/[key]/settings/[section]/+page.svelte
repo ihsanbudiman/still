@@ -4,6 +4,8 @@
   import Settings from '$lib/components/Settings.svelte';
   import ProjectSettings from '$lib/features/admin/ProjectSettings.svelte';
   import BoardColumns from '$lib/features/admin/BoardColumns.svelte';
+  import ProjectGithub from '$lib/features/admin/ProjectGithub.svelte';
+  import ProjectAgents from '$lib/features/admin/ProjectAgents.svelte';
   import Transfer from '$lib/features/transfer/Transfer.svelte';
   import Notice from '$lib/components/Notice.svelte';
   import { useSession } from '$lib/state/session';
@@ -26,7 +28,9 @@
         ? 'csv.export'
         : data.section === 'board'
           ? 'board.manage'
-          : 'project.manage'
+          : data.section === 'agents'
+            ? 'project.read'
+            : 'project.manage'
     )
   );
 </script>
@@ -53,6 +57,10 @@
         <Transfer {project} />
       {:else if data.section === 'board'}
         <BoardColumns {project} />
+      {:else if data.section === 'github'}
+        <ProjectGithub projectKey={data.projectKey} projectName={project.name} />
+      {:else if data.section === 'agents'}
+        <ProjectAgents projectKey={data.projectKey} />
       {:else}
         <ProjectSettings
           projectId={project.id}

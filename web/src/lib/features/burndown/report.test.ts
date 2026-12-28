@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { BurndownReport, Sprint } from '$lib/api/client';
-import { baselineDate, defaultSprint, metrics, plot, reportUrl, selection } from './report';
+import {
+  baselineDate,
+  defaultSprint,
+  metrics,
+  plot,
+  reportUrl,
+  selection,
+  workingDaysLeft
+} from './report';
 
 const sprint: Sprint = {
   id: 'active',
@@ -153,5 +161,14 @@ describe('Burndown projection', () => {
     report.days = [{ ...report.days[0], guideline: 0, remaining: 0 }];
     expect(plot(report).points[0]).toMatchObject({ x: 50, y: 100, end: true });
     expect(metrics(report)[2].suffix).toBe('pts');
+    expect(metrics(report)[3].tone).toBe('done');
+  });
+});
+
+describe('Working days left', () => {
+  it('counts only non-working-day-adjusted days after the as-of date', () => {
+    expect(workingDaysLeft('2026-12-25', '2027-01-05', [6, 7])).toBe(7);
+    expect(workingDaysLeft('2026-12-25', '2027-01-05', [])).toBe(11);
+    expect(workingDaysLeft('2027-01-05', '2027-01-05', [6, 7])).toBe(0);
   });
 });

@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"still/internal/agents"
 	"still/internal/api"
 	"still/internal/auth"
 	"still/internal/change"
@@ -51,6 +52,11 @@ func (h handler) options(w http.ResponseWriter, r *http.Request) {
 			Project: project, People: make([]api.Person, len(people)), Boards: boards, WorkflowVersion: workflow,
 			Columns: config.Columns, Sprints: config.Sprints, Labels: config.Labels, Releases: config.Releases,
 		}
+		allowed, err := agents.ForProject(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		out.Agents = &allowed
 		for j, u := range people {
 			out.People[j] = api.Person{Id: u.ID, Name: u.Name}
 		}

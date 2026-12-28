@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -17,10 +18,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"still/db"
+	"still/internal/agents"
+	"still/internal/agents/runner"
 	"still/internal/assistant"
 	"still/internal/auth"
 	"still/internal/cache"
 	"still/internal/files"
+	"still/internal/github"
 	"still/internal/httpserver"
 	"still/internal/httpx"
 	"still/internal/llm"
@@ -81,6 +85,12 @@ func run(ctx context.Context, args []string) error {
 		if err := assistant.VerifyDeploymentKey(ctx, pool); err != nil {
 			return err
 		}
+		if err := github.VerifyDeploymentKey(ctx, pool); err != nil {
+			return err
+		}
+		if err := agents.VerifyDeploymentKey(ctx, pool); err != nil {
+			return err
+		}
 		log.Print("database schema is up to date")
 		return nil
 	}
@@ -99,10 +109,33 @@ func run(ctx context.Context, args []string) error {
 	if err == nil {
 		err = assistant.VerifyDeploymentKey(preflight, pool)
 	}
+	if err == nil {
+		err = github.VerifyDeploymentKey(preflight, pool)
+	}
+	if err == nil {
+		err = agents.VerifyDeploymentKey(preflight, pool)
+	}
 	cancel()
 	if err != nil {
 		return err
 	}
+
+	githubURL := strings.TrimSpace(os.Getenv("STILL_GITHUB_API_URL"))
+	if githubURL != "" {
+		if err := llm.ValidateBaseURL(githubURL); err != nil {
+			return fmt.Errorf("invalid GitHub configuration: STILL_GITHUB_API_URL %w", err)
+		}
+	}
+	githubService := github.NewService(pool, github.Options{BaseURL: githubURL})
+	agentOptions, err := agents.OptionsFromEnv()
+	if err != nil {
+		return fmt.Errorf("invalid agent configuration: %w", err)
+	}
+	if agentOptions.Runner == agents.RunnerFake {
+		log.Print("agents use the fake test runner; no real work is done")
+	}
+	agentOptions.Ping = runner.Options{}.Ping
+	agentService := agents.NewService(pool, agentOptions)
 
 	aiConfig, err := llm.FromEnv()
 	if err != nil {
@@ -130,7 +163,7 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("invalid file storage configuration")
 	}
 	handler, err := httpserver.NewApplication(web, version, schema.Ready, pool, os.Getenv("APP_ORIGIN"), shared, storage,
-		httpserver.ApplicationOptions{AI: aiConfig, Provider: aiProvider})
+		httpserver.ApplicationOptions{AI: aiConfig, Provider: aiProvider, GitHub: githubService, Agents: agentService})
 	if err != nil {
 		return fmt.Errorf("initialize server: %w", err)
 	}
@@ -138,6 +171,16 @@ func run(ctx context.Context, args []string) error {
 		worker, stop := context.WithCancel(ctx)
 		done := make(chan struct{})
 		go func() { defer close(done); files.RunCleanup(worker, pool, storage) }()
+		defer func() { stop(); <-done }()
+	}
+	githubWorker, stopGithub := context.WithCancel(ctx)
+	githubDone := make(chan struct{})
+	go func() { defer close(githubDone); githubService.Run(githubWorker) }()
+	defer func() { stopGithub(); <-githubDone }()
+	if agentOptions.Runner == agents.RunnerAuto {
+		worker, stop := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() { defer close(done); runner.New(agentService, githubService, runner.Options{}).Run(worker) }()
 		defer func() { stop(); <-done }()
 	}
 	return listen(ctx, addr, handler)

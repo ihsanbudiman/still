@@ -24,6 +24,7 @@ issues search r viewer core
 issues query_issues r viewer core
 issues get_issue r viewer core
 issues get_issue_activity r viewer
+issues get_issue_development r viewer
 issues create_issue w member
 issues update_issue w member
 issues move_issue w member
@@ -73,8 +74,8 @@ administration revoke_access h admin`
 
 func TestRegistryMatchesPlan(t *testing.T) {
 	want := strings.Split(strings.TrimSpace(approved), "\n")
-	if len(want) != 56 || len(registry) != 56 {
-		t.Fatalf("expected 56 tools, got %d of %d", len(registry), len(want))
+	if len(want) != 57 || len(registry) != 57 {
+		t.Fatalf("expected 57 tools, got %d of %d", len(registry), len(want))
 	}
 	risks := map[Risk]string{RiskRead: "r", RiskWrite: "w", RiskHigh: "h"}
 	for i, tool := range registry {
@@ -229,7 +230,7 @@ func TestEveryOperationIsCovered(t *testing.T) {
 			method = strings.ToUpper(strings.TrimSuffix(field, ":"))
 		}
 	}
-	if len(seen) < 132 {
+	if len(seen) < 158 {
 		t.Fatalf("found only %d operations", len(seen))
 	}
 	for id := range operations {
@@ -250,12 +251,12 @@ func TestVisible(t *testing.T) {
 		got, want int
 		name      string
 	}{
-		{count("viewer", ScopeRead), 14, "viewer reading"},
-		{count("member", ScopeRead), 15, "member reading"},
-		{count("admin", ScopeRead), 15, "an admin role does not add the admin scope"},
-		{count("member", ScopeRead, ScopeWrite, ScopeAdmin), 40, "an admin scope does not add the admin role"},
-		{count("admin", ScopeRead, ScopeAdmin), 19, "admin reading"},
-		{count("admin", ScopeRead, ScopeWrite, ScopeAdmin), 56, "everything"},
+		{count("viewer", ScopeRead), 15, "viewer reading"},
+		{count("member", ScopeRead), 16, "member reading"},
+		{count("admin", ScopeRead), 16, "an admin role does not add the admin scope"},
+		{count("member", ScopeRead, ScopeWrite, ScopeAdmin), 41, "an admin scope does not add the admin role"},
+		{count("admin", ScopeRead, ScopeAdmin), 20, "admin reading"},
+		{count("admin", ScopeRead, ScopeWrite, ScopeAdmin), 57, "everything"},
 		{count("admin"), 0, "no scopes"},
 		{count("", ScopeRead, ScopeWrite, ScopeAdmin), 0, "no role"},
 	} {

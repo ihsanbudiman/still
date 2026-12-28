@@ -8,6 +8,7 @@
     Bot,
     Building2,
     ChevronRight,
+    Cpu,
     FolderKanban,
     History,
     Info,
@@ -26,7 +27,8 @@
   import { lastProject, useSession } from '$lib/state/session';
   import { useProjectRechecks } from '$lib/state/project-denial';
   import { focusWhenScrollable } from '$lib/scrollable';
-  import { viewPath } from '$lib/state/navigation';
+  import { settingsPath, viewPath } from '$lib/state/navigation';
+  import GithubIcon from '$lib/features/admin/GithubIcon.svelte';
   import {
     getAdminProjects,
     listProjects,
@@ -82,6 +84,9 @@
       if (manage) links.push({ href: base + 'general', name: 'Details', icon: Info });
       if (session.me.permissions.includes('board.manage'))
         links.push({ href: base + 'board', name: 'Board', icon: SquareKanban });
+      if (manage) links.push({ href: base + 'github', name: 'GitHub', icon: GithubIcon });
+      if (session.me.permissions.includes('project.read'))
+        links.push({ href: base + 'agents', name: 'Agents', icon: Cpu });
       if (manage) links.push({ href: base + 'access', name: 'Access', icon: UsersRound });
       if (session.me.permissions.includes('csv.export'))
         links.push({
@@ -107,6 +112,13 @@
           links: [
             { href: '/admin/projects', name: 'Projects', icon: FolderKanban },
             { href: '/admin/fields', name: 'Fields', icon: TextCursorInput }
+          ]
+        },
+        {
+          label: 'Connections',
+          links: [
+            { href: '/admin/github', name: 'GitHub', icon: GithubIcon },
+            { href: '/admin/agents', name: 'Agents', icon: Cpu }
           ]
         },
         {
@@ -276,13 +288,11 @@
         <Button
           variant="active"
           class="settings-link"
-          aria-label={manage ? 'Project settings' : 'Export CSV'}
-          title={manage ? 'Project settings' : 'Export CSV'}
-          href={'/p/' + project.key + '/settings/' + (manage ? 'general' : 'data')}
+          aria-label="Project settings"
+          title="Project settings"
+          href={settingsPath(project.key, session.me.permissions)}
         >
-          {#if manage}<Settings /><span>Settings</span>{:else}<ArrowLeftRight /><span>
-              Export
-            </span>{/if}
+          <Settings /><span>Settings</span>
         </Button>
       {/if}
       {#if !project && !adminProjects && directory.isError}

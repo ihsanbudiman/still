@@ -34,6 +34,19 @@
   let client = $state.raw<QueryClient>();
   let checking = $state(true);
   let verification = $state<'verified' | 'checking' | 'offline' | 'pending-change'>('verified');
+  // Returning to the tab rechecks the shared cookie every time. Usually that
+  // takes a moment, so the page stays in place, inert, instead of flashing a
+  // loader. A slow check, a denial or a failed check still hides it.
+  const concealAfter = 1000;
+  let overdue = $state(false);
+  const concealed = $derived(
+    verification !== 'verified' && (verification !== 'checking' || overdue)
+  );
+  $effect(() => {
+    if (verification !== 'checking') return;
+    const timer = setTimeout(() => (overdue = true), concealAfter);
+    return () => clearTimeout(timer);
+  });
   let error = $state('');
   let signOutError = $state('');
   let signingOut = $state(false);
@@ -93,6 +106,8 @@
         active.closest('#still-session')
       )
         returnFocus = active;
+      // Repeated checks share one allowance, and hidden content stays hidden.
+      overdue = denied || concealed;
       verification = 'checking';
     }
     error = '';
@@ -162,6 +177,9 @@
     },
     get scope() {
       return scope;
+    },
+    get concealed() {
+      return concealed;
     },
     get verificationFailed() {
       return verification === 'offline' || verification === 'pending-change';
@@ -249,8 +267,9 @@
        Menus and dialogs must disappear along with the page they belong to. -->
   <div
     id="still-session"
-    style:display={verification === 'verified' ? 'contents' : 'none'}
+    style:display={concealed ? 'none' : 'contents'}
     inert={verification !== 'verified'}
+    aria-busy={verification === 'checking' || undefined}
   >
     {#key client}
       <BitsConfig defaultPortalTo="#still-session">
@@ -279,7 +298,7 @@
         <Button class="self-start" onclick={check}>Retry</Button>
       </Dialog.Content>
     </Dialog.Root>
-  {:else if verification === 'checking'}
+  {:else if concealed}
     <Notice message="Checking your session…" />
   {/if}
 {:else if loginPage && !checking && !me}

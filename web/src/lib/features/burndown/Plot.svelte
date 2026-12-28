@@ -11,20 +11,21 @@
   const end = $derived(points.length - 1);
   const unit = $derived(report.unit === 'points' ? 'Story points' : 'Issues');
   const help = $props.id();
+  const dailyId = help + '-daily';
   let width = $state(0);
   const labels = $derived.by(() => {
     if (!end) return points;
     const space = width <= 340 ? 88 : width <= 680 ? 64 : 50;
     const interval = Math.max(1, Math.ceil((space * end) / Math.max(1, width)));
     const today = points.findIndex((p) => p.today);
-    const separated = (a: number, b: number) => (Math.abs(a - b) * width) / end >= 48;
-    const showToday = today > 0 && separated(today, 0) && separated(today, end);
+    const separated = (a: number, b: number, gap = 48) => (Math.abs(a - b) * width) / end >= gap;
+    const showToday = today > 0 && separated(today, 0, 64) && separated(today, end, 64);
     return points.filter(
       (_, i) =>
         i === 0 ||
         i === end ||
         (showToday && i === today) ||
-        (i % interval === 0 && separated(i, end) && (!showToday || separated(i, today)))
+        (i % interval === 0 && separated(i, end) && (!showToday || separated(i, today, 64)))
     );
   });
   let inspecting = $state(false);
@@ -71,48 +72,59 @@
   let expanded = $state(false);
 </script>
 
-<details bind:open={expanded}>
-  <summary class="legend" title="Daily values">
-    <strong>{unit}</strong>
-    <span><i></i>Remaining</span><span><i class="guide"></i>Guideline</span>
-    <span><i class="off"></i>Non-working days</span>
-    {#if report.sprint.endDate && points.some((p, i) => p.plannedEnd && i < end)}
-      <span>
-        <i class="planned"></i>Planned end · {dayLabel(report.sprint.endDate, false)}
-      </span>
-    {/if}
-    <span class="disclosure">
-      <Table2 aria-hidden="true" class="size-3.5" /><span>Daily values</span><ChevronDown
-        aria-hidden="true"
-        class="size-3"
-      />
+<div class="legend">
+  <strong>{unit}</strong>
+  <span><i></i>Remaining</span><span><i class="guide"></i>Guideline</span>
+  <span><i class="off"></i>Non-working days</span>
+  {#if report.sprint.endDate && points.some((p, i) => p.plannedEnd && i < end)}
+    <span>
+      <i class="planned"></i>Planned end · {dayLabel(report.sprint.endDate, false)}
     </span>
-  </summary>
-  {#if expanded}
-    <div class="daily" role="region" aria-label="Burndown data" {@attach focusWhenScrollable}>
-      <table aria-label="Daily values">
-        <thead>
-          <tr>
-            <th scope="col">Date</th><th scope="col">Remaining ({unit.toLowerCase()})</th><th
-              scope="col"
-            >
-              Guideline
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each points as p}
-            <tr>
-              <th scope="row">{p.label}</th><td>{p.remaining ?? 'No actual'}</td><td>
-                {number(p.guideline)}
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
   {/if}
-</details>
+  <button
+    type="button"
+    class="disclosure"
+    aria-expanded={expanded}
+    aria-controls={expanded ? dailyId : undefined}
+    title="Daily values"
+    onclick={() => (expanded = !expanded)}
+  >
+    <Table2 aria-hidden="true" class="size-3.5" /><span>Daily values</span><ChevronDown
+      aria-hidden="true"
+      class="size-3"
+    />
+  </button>
+</div>
+{#if expanded}
+  <div
+    id={dailyId}
+    class="daily"
+    role="region"
+    aria-label="Burndown data"
+    {@attach focusWhenScrollable}
+  >
+    <table aria-label="Daily values">
+      <thead>
+        <tr>
+          <th scope="col">Date</th><th scope="col">Remaining ({unit.toLowerCase()})</th><th
+            scope="col"
+          >
+            Guideline
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {#each points as p}
+          <tr>
+            <th scope="row">{p.label}</th><td>{p.remaining ?? 'No actual'}</td><td>
+              {number(p.guideline)}
+            </td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </div>
+{/if}
 <p id={help} class="sr-only">
   Use the arrow keys to move between dates. Home and End jump to the first and last values. Escape
   dismisses the tooltip. Daily values are also available in a table.
@@ -175,7 +187,8 @@
       class={['date', { today: label.today }]}
       style:left={label.x + '%'}
     >
-      {label.phase ?? (label.today ? 'Today' : dayLabel(label.date, false))}
+      {label.phase ??
+        (label.today ? 'Today · ' + dayLabel(label.date, false) : dayLabel(label.date, false))}
     </span>{/each}
   {#if points.length === 1 || points[0].phase}
     <span
@@ -216,7 +229,8 @@
 
 <style>
   .legend,
-  .legend span {
+  .legend span,
+  .disclosure {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -225,16 +239,21 @@
   }
   .legend {
     margin: 16px 20px 0;
-    cursor: pointer;
-    list-style: none;
-    border-radius: 4px;
-    outline-offset: 4px;
     flex-wrap: wrap;
     gap: 8px 18px;
   }
   .legend strong {
     margin-inline-end: auto;
     font-weight: 500;
+  }
+  .disclosure {
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    padding: 0;
+    font: inherit;
+    cursor: pointer;
+    outline-offset: 4px;
   }
   i {
     width: 19px;
@@ -360,13 +379,10 @@
   .tip b {
     color: var(--destructive);
   }
-  summary::-webkit-details-marker {
-    display: none;
-  }
-  summary:hover .disclosure {
+  .disclosure:hover {
     color: var(--accent-foreground);
   }
-  details[open] .disclosure :global(svg:last-child) {
+  .disclosure[aria-expanded='true'] :global(svg:last-child) {
     rotate: 180deg;
   }
   .daily {

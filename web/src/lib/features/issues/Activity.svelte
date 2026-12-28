@@ -3,7 +3,7 @@
   import { page as route } from '$app/state';
   import { createQuery } from '@tanstack/svelte-query';
   import { ArrowDown, ArrowUp } from '@lucide/svelte';
-  import { getHistory, type IssueOptions } from '$lib/api/client';
+  import { getHistory, type HistoryEntry, type IssueOptions } from '$lib/api/client';
   import { useSession } from '$lib/state/session';
   import { failure, retryable } from '$lib/state/requests';
   import { Button, SegmentedControl } from '$lib/design-system';
@@ -12,6 +12,7 @@
   import Time from '../collaboration/Time.svelte';
   import Pager from '../collaboration/Pager.svelte';
   import { dated } from './fields';
+  import { isGithubSource } from './development';
 
   let {
     options,
@@ -55,6 +56,10 @@
     'link.update': 'changed a link',
     'link.delete': 'removed a link'
   };
+  function actionText(entry: HistoryEntry) {
+    const text = actions[entry.action] ?? entry.action.replace(/[._]/g, ' ');
+    return isGithubSource(entry.source) ? text + ' through GitHub' : text;
+  }
   let tab = $state<(typeof tabs)[number]>('Comments');
   $effect(() => {
     if (route.url.searchParams.has('comment') && untrack(() => tab === 'History' || tab === 'Time'))
@@ -197,9 +202,7 @@
           <div class="grow">
             <div class="flex flex-wrap items-baseline gap-x-2">
               <b class="font-medium text-foreground">{entry.actor.name}</b>
-              <span class="grow">
-                {actions[entry.action] ?? entry.action.replace(/[._]/g, ' ')}
-              </span>
+              <span class="grow">{actionText(entry)}</span>
               <time datetime={entry.createdAt} class="text-xs">{dated(entry.createdAt)}</time>
             </div>
             {#each entry.changes as change}

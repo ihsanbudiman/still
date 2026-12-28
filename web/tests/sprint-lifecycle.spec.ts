@@ -6,6 +6,7 @@ import {
   combo,
   card,
   dateControl,
+  openMove,
   options,
   pickDate,
   submitDialog,
@@ -27,7 +28,7 @@ const panel = (page: Page) => page.getByRole('dialog');
 async function destination(page: Page, issue: Issue, sprint?: Sprint, anchor?: Issue) {
   // Rows are disabled while a save refreshes the list. A click waits for the row;
   // a key press would go to whatever still had focus.
-  await button(page, 'Move ' + issue.key).click();
+  await openMove(page, issue.key);
   const dialog = panel(page);
   await choose(combo(dialog, 'Destination'), sprint?.id ?? '');
   if (anchor) await choose(combo(dialog, 'Position'), anchor.id);
@@ -130,11 +131,11 @@ test('keyboard and drag planning preserve the independent workflow and rank acro
   await card(page, second.key).dragTo(card(page, first.key), { targetPosition: { x: 8, y: 2 } });
   await expect.poll(() => order(group)).toEqual([second.key, first.key, last.key]);
   // The list shows the new order before the save ends. Dragging works again after it.
-  await expect(button(page, 'Move ' + first.key)).toBeEnabled();
+  await expect(button(page, 'More actions for ' + first.key)).toBeEnabled();
   await card(page, first.key).dragTo(section(page));
   await expect.poll(() => order(section(page))).toEqual([first.key]);
   await expect.poll(() => order(group)).toEqual([second.key, last.key]);
-  await expect(button(page, 'Move ' + first.key)).toBeEnabled();
+  await expect(button(page, 'More actions for ' + first.key)).toBeEnabled();
   await page.reload();
   await expect.poll(() => order(group)).toEqual([second.key, last.key]);
   expect((await p.get(second.number)).columnId).toBe(second.columnId);
@@ -166,7 +167,9 @@ test('a drop lands at once and nothing else on the page moves while it saves', a
         Math.round(el.getBoundingClientRect().top),
         rows.join(),
         document.querySelectorAll('[role="alert"]').length,
-        getComputedStyle(el.querySelector('[aria-label^="Move "]')!).opacity
+        getComputedStyle(
+          [...el.querySelectorAll('button')].find((b) => b.textContent?.includes('New issue'))!
+        ).opacity
       ].join(' ');
       if (frames.at(-1) !== state) frames.push(state);
       requestAnimationFrame(watch);
@@ -177,7 +180,7 @@ test('a drop lands at once and nothing else on the page moves while it saves', a
   await expect.poll(() => order(group)).toEqual([second.key, first.key]);
   expect((await p.get(second.number)).sprintId).toBeNull();
   release();
-  await expect(button(page, 'Move ' + second.key)).toBeEnabled();
+  await expect(button(page, 'More actions for ' + second.key)).toBeEnabled();
   await expect.poll(async () => (await p.get(second.number)).sprintId).toBe(sp.id);
   const frames: string[] = await page.evaluate(() => (window as any).frames_);
   // One change only: from the old list to the new one.
@@ -291,14 +294,14 @@ test('a confirmed move with failed reads cannot be repeated from the stale group
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('alert').filter({ hasText: /Couldn’t refresh/ })).toBeVisible();
   expect((await p.get(task.number)).sprintId).toBe(sp.id);
-  await expect(button(page, 'Move ' + task.key)).toBeDisabled();
+  await expect(button(page, 'More actions for ' + task.key)).toBeDisabled();
   await button(section(page, sp), 'Sprint actions').click();
   await expect(page.getByRole('menuitem', { name: 'Delete sprint', exact: true })).toBeDisabled();
   await page.keyboard.press('Escape');
   for (const path of ['**/boards/*/cards', '**/issue-options']) await page.unroute(path);
   await button(page.getByRole('alert').filter({ hasText: /Couldn’t refresh/ }), 'Refresh').click();
   await expect.poll(() => order(section(page, sp))).toEqual([task.key]);
-  await expect(button(page, 'Move ' + task.key)).toBeEnabled();
+  await expect(button(page, 'More actions for ' + task.key)).toBeEnabled();
   await expect(button(section(page, sp), 'Start sprint')).toBeEnabled();
 });
 
@@ -320,7 +323,7 @@ test('touch planning adds a card to the intended sprint then moves it to Backlog
     const phone = await context.newPage();
     await phone.goto(backlog(p));
     const group = section(phone, sp);
-    await button(group, 'Add issue').tap();
+    await button(group, 'New issue').tap();
     const dialog = panel(phone);
     await expect(combo(dialog, 'Sprint')).toContainText(sp.name);
     await dialog.getByLabel('Issue title').fill('Confirm totals');
@@ -334,7 +337,7 @@ test('touch planning adds a card to the intended sprint then moves it to Backlog
     await expect(dialog).toContainText(issue.title);
     await button(dialog, 'Close').tap();
     await expect.poll(() => order(group)).toEqual([issue.key]);
-    await button(phone, 'Move ' + issue.key).tap();
+    await openMove(phone, issue.key);
     await choose(combo(dialog, 'Destination'), '');
     await button(dialog, 'Move issue').tap();
     await expect(dialog).toHaveCount(0);

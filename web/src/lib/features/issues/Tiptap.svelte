@@ -60,6 +60,7 @@
     searchIssues,
     type Attachment,
     type Person,
+    type ProjectAgent,
     type RichText,
     type IssueRef
   } from '$lib/api/client';
@@ -76,6 +77,7 @@
   import { floatAt } from './float';
   import IssueTypeIcon from '../board/IssueType.svelte';
   import Avatar from '$lib/components/Avatar.svelte';
+  import AgentAvatar from '../agents/AgentAvatar.svelte';
   import type { DocumentProps } from './editor';
 
   let {
@@ -422,6 +424,7 @@
     name: string;
     icon?: Component;
     person?: Person;
+    agent?: ProjectAgent;
     type?: IssueRef['type'];
     /** What to type for the same result without the menu. */
     hint?: string;
@@ -467,23 +470,35 @@
   const choices = $derived.by((): Choice[] => {
     if (!suggest) return [];
     const q = suggest.query.toLowerCase();
-    if (suggest.mode === 'people')
-      return (source?.options.people ?? [])
-        .filter((p) => p.name.toLowerCase().includes(q))
-        .slice(0, 12)
-        .map((p) => ({
-          name: p.name,
-          person: p,
-          select: (e) =>
-            e
-              .chain()
-              .focus()
-              .insertContent([
-                { type: 'mention', attrs: { id: p.id } },
-                { type: 'text', text: ' ' }
-              ])
-              .run()
+    if (suggest.mode === 'people') {
+      const mention = (id: string) => (e: Editor) =>
+        e
+          .chain()
+          .focus()
+          .insertContent([
+            { type: 'mention', attrs: { id } },
+            { type: 'text', text: ' ' }
+          ])
+          .run();
+      const matching = <T extends { name: string }>(items: T[]) =>
+        items.filter((item) => item.name.toLowerCase().includes(q));
+      const agents = matching((source?.agentMentions && source.options.agents) || [])
+        .sort((a, b) => Number(a.paused) - Number(b.paused))
+        .map((agent) => ({
+          name: agent.name,
+          agent,
+          hint: agent.paused ? 'Agent · Paused' : 'Agent',
+          select: mention(agent.id)
         }));
+      const people = matching(source?.options.people ?? []).map((person) => ({
+        name: person.name,
+        person,
+        select: mention(person.id)
+      }));
+      // Agents come last, but a long member list must not hide them.
+      const shown = people.slice(0, Math.max(6, 12 - agents.length));
+      return [...shown, ...agents].slice(0, 12);
+    }
     if (suggest.mode === 'issues' || suggest.mode === 'stories') {
       const stories = suggest.mode === 'stories';
       if (matches.isError || suggest.query !== search || !source) return [];
@@ -1255,7 +1270,9 @@
           bind:this={list}
           role="group"
           aria-label={suggest.mode === 'people'
-            ? 'Mention a member'
+            ? source?.agentMentions
+              ? 'Mention a member or agent'
+              : 'Mention a member'
             : suggest.mode === 'issues'
               ? 'Insert an issue'
               : suggest.mode === 'stories'
@@ -1294,10 +1311,17 @@
               onclick={() => choose(choice)}
             >
               {#if choice.person}<Avatar person={choice.person} />
+              {:else if choice.agent}<AgentAvatar
+                  name={choice.agent.name}
+                  color={choice.agent.avatarColor}
+                  size={18}
+                />
               {:else if choice.type}<IssueTypeIcon type={choice.type} />
               {:else if choice.icon}<choice.icon aria-hidden="true" />{/if}
               <span class="grow truncate">{choice.name}</span>
-              {#if choice.hint}<span class="hint" aria-hidden="true">{choice.hint}</span>{/if}
+              {#if choice.hint}<span class="hint" aria-hidden={choice.agent ? undefined : 'true'}>
+                  {choice.hint}
+                </span>{/if}
             </button>
           {:else}
             <span class="block text-muted-foreground p-2" role="status">
@@ -1536,6 +1560,10 @@
     color: var(--foreground);
     font-weight: 500;
     white-space: nowrap;
+  }
+  .rich :global(.mention-agent) {
+    background: color-mix(in oklab, var(--agent-color) 16%, var(--card));
+    color: color-mix(in oklab, var(--agent-color) 60%, var(--foreground));
   }
   .rich :global(.issue-chip) {
     display: inline-flex;

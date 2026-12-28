@@ -4,6 +4,8 @@ import { PendingAccountChange, sendAccountChange, waitForAccountChanges } from '
 type Schemas = components['schemas'];
 export type Version = Schemas['Version'];
 export type Person = Schemas['Person'];
+export type ProjectAgent = Schemas['ProjectAgent'];
+export type AgentTriggerResult = Schemas['AgentTriggerResult'];
 export type Me = Schemas['Me'];
 export type Project = Schemas['Project'];
 export type Board = Schemas['Board'];

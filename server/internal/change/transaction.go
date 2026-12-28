@@ -247,6 +247,15 @@ func ValidID(s string) bool { return uuid.MatchString(s) }
 func Invalid(message string) error        { return &problem{400, "invalid_request", message} }
 func Conflict(code, message string) error { return &problem{409, code, message} }
 
+// Reason returns the message for the person, if the error has one.
+func Reason(err error) (string, bool) {
+	var p *problem
+	if errors.As(err, &p) {
+		return p.message, true
+	}
+	return "", false
+}
+
 func Respond(w http.ResponseWriter, status int, body any, err error) {
 	var p *problem
 	switch {

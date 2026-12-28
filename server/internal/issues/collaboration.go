@@ -92,7 +92,7 @@ func notifyWatchers(ctx context.Context, tx *change.Tx, issue, action, kind stri
 const watcherDirectory = ` FROM projects p
 	JOIN memberships m ON m.workspace_id=p.workspace_id AND m.active
 	JOIN role_permissions rp ON rp.role=m.role AND rp.permission='project.read'
-	JOIN users u ON u.id=m.user_id
+	JOIN users u ON u.id=m.user_id AND u.kind='person'
 	WHERE p.id=$1 AND (p.visibility='workspace' OR EXISTS (
 		SELECT FROM project_access a WHERE a.project_id=p.id AND a.user_id=m.user_id))`
 

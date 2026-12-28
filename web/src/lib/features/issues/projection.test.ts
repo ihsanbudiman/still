@@ -177,6 +177,20 @@ describe('discussion anchors', () => {
     expect(mention.toJSON()).toEqual({ type: 'mention', attrs: { id } });
     expect(chip.toJSON()).toEqual({ type: 'issueChip', attrs: { id } });
   });
+  it('marks a mentioned agent with its color and only when the project offers it', () => {
+    let source: EditorSource | undefined;
+    const mention = getSchema(extensions(true, () => source)).node('mention', { id });
+    const render = () => JSON.stringify(mention.type.spec.toDOM!(mention));
+    const agent = { id, name: 'Calvin', avatarColor: '#465BC9', paused: true };
+    source = { options: { people: [], agents: [agent] } } as unknown as EditorSource;
+    expect(render()).toContain('@Calvin');
+    expect(render()).toContain('mention mention-agent');
+    expect(render()).toContain('--agent-color: #465BC9');
+    source = { options: { people: [], agents: [] } } as unknown as EditorSource;
+    expect(render()).toContain('@Unavailable member');
+    expect(render()).not.toContain('mention-agent');
+    expect(mention.toJSON()).toEqual({ type: 'mention', attrs: { id } });
+  });
   it('stores only authorized references on inline atoms', () => {
     for (const type of ['mention', 'issueChip', 'privateImage']) {
       expect(

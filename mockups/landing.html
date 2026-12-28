@@ -1,0 +1,707 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Still — The self-hosted project tracker</title>
+<meta name="description" content="Still is a self-hosted project tracker: boards, sprints, timelines, and docs in one calm workspace. One Go binary, PostgreSQL, private files." />
+<meta name="theme-color" content="#F3EFE5" />
+<link rel="preload" href="fonts/geist-latin-variable.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="preload" href="fonts/geist-mono-latin-variable.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="preload" href="fonts/instrument-serif-italic.woff2" as="font" type="font/woff2" crossorigin />
+<meta property="og:title" content="Still — The self-hosted project tracker" />
+<meta property="og:description" content="Boards, sprints, timelines, and docs in one calm workspace on your own server. One Go binary, PostgreSQL, private files." />
+<meta property="og:type" content="website" />
+<meta property="og:url" content="https://github.com/ihsanbudiman/still" />
+<meta property="og:site_name" content="Still" />
+<meta property="og:locale" content="en_US" />
+<meta property="og:image" content="https://raw.githubusercontent.com/ihsanbudiman/still/main/mockups/og.png" />
+<meta property="og:image:type" content="image/png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="Still — the self-hosted project tracker" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Still — The self-hosted project tracker" />
+<meta name="twitter:description" content="Boards, sprints, timelines, and docs in one calm workspace on your own server." />
+<meta name="twitter:image" content="https://raw.githubusercontent.com/ihsanbudiman/still/main/mockups/og.png" />
+<meta name="twitter:image:alt" content="Still — the self-hosted project tracker" />
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"Still","description":"Self-hosted project tracker with boards, sprints, timelines, and docs in one calm workspace.","codeRepository":"https://github.com/ihsanbudiman/still","programmingLanguage":["Go","TypeScript"],"runtimePlatform":"Docker"}
+</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%231C1E1A'/%3E%3Ccircle cx='16' cy='16' r='6' fill='none' stroke='%23F5F1E8' stroke-width='3.4'/%3E%3C/svg%3E" />
+<style>
+  @font-face {
+    font-family: 'Geist';
+    src: url('fonts/geist-latin-variable.woff2') format('woff2');
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: 'Geist Mono';
+    src: url('fonts/geist-mono-latin-variable.woff2') format('woff2');
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: 'Instrument Serif';
+    src: url('fonts/instrument-serif-italic.woff2') format('woff2');
+    font-weight: 400;
+    font-style: italic;
+    font-display: swap;
+  }
+
+  :root {
+    --paper: #F3EFE5;
+    --ink: #1C1E1A;
+    --ink-2: #4D4F47;
+    --muted: #65655C;
+    --cream: #F5F1E8;
+    --line: rgba(28, 30, 26, .16);
+    --line-strong: rgba(28, 30, 26, .55);
+    --terra: #BF5A36;
+    --terra-ink: #9E4325;
+    --gold: #D8A84B;
+    --serif: 'Instrument Serif', 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+    --sans: 'Geist', 'Avenir Next', 'Helvetica Neue', Arial, sans-serif;
+    --mono: 'Geist Mono', 'SFMono-Regular', Menlo, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  .wrap { width: 1200px; max-width: calc(100% - 64px); margin: 0 auto; position: relative; }
+  em { font-family: var(--serif); font-style: italic; font-weight: 400; letter-spacing: -.015em; }
+  a { color: inherit; text-decoration: none; transition: color .15s ease, background-color .15s ease, border-color .15s ease; }
+  img { display: block; max-width: 100%; }
+  .mono { font-family: var(--mono); }
+  .eyebrow { font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: .13em; text-transform: uppercase; color: var(--ink-2); }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+  .skip { position: absolute; left: -9999px; top: 0; z-index: 100; background: var(--ink); color: var(--cream); padding: 10px 14px; border-radius: 6px; font-size: 13px; }
+  .skip:focus { left: 12px; top: 12px; }
+  :focus-visible { outline: 2px solid var(--terra-ink); outline-offset: 3px; }
+  .ownership :focus-visible, .terminal-inline :focus-visible { outline-color: var(--gold); }
+
+  /* nav */
+  .nav { height: 76px; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 40; background: var(--paper); }
+  #product, #workflows, #ownership { scroll-margin-top: 92px; }
+  .nav .wrap { height: 100%; display: flex; align-items: center; justify-content: space-between; }
+  .brand { display: inline-flex; align-items: center; gap: 11px; }
+  .brand:hover .brand-word { color: var(--terra-ink); }
+  .mark { width: 32px; height: 32px; border-radius: 9px; background: var(--ink); display: grid; place-items: center; flex: 0 0 auto; }
+  .mark svg { width: 32px; height: 32px; display: block; }
+  .brand-word { font-size: 21px; font-weight: 600; letter-spacing: -.045em; }
+  .nav-links { display: flex; align-items: center; gap: 32px; font-size: 13.5px; color: var(--ink-2); }
+  .nav-links a { position: relative; }
+  .nav-links a:hover, .nav-links a.active { color: var(--ink); }
+  .nav-links a.active::after { content: ''; position: absolute; left: 0; right: 0; bottom: -9px; height: 1px; background: var(--terra-ink); }
+  .nav-right { display: flex; align-items: center; gap: 20px; font-size: 13.5px; }
+  .nav-right .gh { display: inline-flex; align-items: center; gap: 7px; color: var(--ink-2); }
+  .nav-right .gh:hover { color: var(--terra-ink); }
+  .nav-right .gh svg { width: 14px; height: 14px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 9px; height: 44px; padding: 0 19px; border-radius: 8px; background: var(--ink); color: var(--cream); font-size: 13.5px; font-weight: 500; border: 1px solid var(--ink); white-space: nowrap; transition: background-color .15s ease, border-color .15s ease, transform .15s ease; }
+  .btn:hover { background: #2E312B; border-color: #2E312B; }
+  .btn:active { transform: translateY(1px); }
+  .btn .arrow { font-size: 14px; }
+  .btn.ghost { background: transparent; color: var(--ink); border-color: var(--line-strong); }
+  .btn.ghost:hover { background: rgba(28, 30, 26, .06); border-color: var(--ink); }
+  .nav .btn { height: 36px; padding: 0 14px; border-radius: 7px; font-size: 13px; }
+  .mobile-menu { display: none; position: relative; }
+  .mobile-menu summary { list-style: none; cursor: pointer; height: 36px; padding: 0 11px; display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line-strong); border-radius: 7px; font-size: 13px; font-weight: 500; user-select: none; }
+  .mobile-menu summary::-webkit-details-marker { display: none; }
+  .mobile-menu summary::after { content: '+'; font-family: var(--mono); font-size: 13px; color: var(--terra-ink); }
+  .mobile-menu details[open] summary::after { content: '−'; }
+  .mobile-panel { position: absolute; right: 0; top: 44px; z-index: 60; background: var(--paper); border: 1px solid var(--line-strong); border-radius: 10px; padding: 10px; min-width: 230px; display: flex; flex-direction: column; box-shadow: 0 16px 40px -20px rgba(24, 31, 25, .45); }
+  .mobile-panel a { padding: 9px 10px; border-radius: 6px; font-size: 13.5px; }
+  .mobile-panel a:hover { background: rgba(28, 30, 26, .06); }
+
+  /* hero */
+  .hero { padding-top: 68px; }
+  .hero-grid { display: grid; grid-template-columns: 1fr 440px; gap: 84px; align-items: end; }
+  .hero h1 { margin: 20px 0 0; font-family: var(--sans); font-weight: 600; font-size: 82px; line-height: .96; letter-spacing: -.055em; color: var(--ink); text-wrap: balance; }
+  .hero h1 span { display: block; }
+  .hero h1 em { color: var(--terra); letter-spacing: -.03em; padding-right: 4px; }
+  .hero-right { padding-bottom: 5px; }
+  .hero-copy { margin: 0 0 24px; font-size: 16px; line-height: 1.62; color: var(--ink-2); }
+  .hero-copy strong { color: var(--ink); font-weight: 600; }
+  .hero-actions { display: flex; align-items: center; gap: 10px; }
+  .link-arrow { display: inline-flex; align-items: center; gap: 8px; padding: 10px 4px; font-size: 13.5px; font-weight: 500; }
+  .link-arrow:hover { color: var(--terra-ink); }
+  .link-arrow .arrow { color: var(--terra-ink); }
+  .hero-quickstart { margin-top: 28px; display: grid; grid-template-columns: 1fr 440px; gap: 84px; align-items: start; }
+  .hero-quickstart .terminal-inline { margin-top: 0; order: 2; }
+  .hero-quickstart .terminal-note { order: 1; }
+  .terminal-inline { margin-top: 22px; background: rgba(28, 30, 26, .055); border: 1px solid var(--line-strong); color: var(--ink); border-radius: 9px; padding: 11px 14px 12px; font-family: var(--mono); font-size: 12px; line-height: 1.8; }
+  .terminal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 5px; font-size: 11px; letter-spacing: .08em; color: var(--ink-2); }
+  .terminal-code { overflow-x: auto; }
+  .terminal-code > div { white-space: nowrap; }
+  .terminal-note { margin: 0; font-family: var(--mono); font-size: 12px; line-height: 1.65; color: var(--muted); }
+  .terminal-note p { margin: 0 0 8px; }
+  .terminal-note p:last-child { margin-bottom: 0; }
+  .terminal-note strong { color: var(--ink); font-weight: 500; }
+  .terminal-note code { font-family: var(--mono); color: var(--ink); background: rgba(28, 30, 26, .06); padding: 1px 4px; border-radius: 4px; }
+  .terminal-inline .prompt { color: var(--terra-ink); margin-right: 8px; }
+  .terminal-inline .dim { color: var(--muted); }
+  .copy-btn { font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: .08em; color: var(--cream); background: var(--ink); border: 1px solid var(--ink); border-radius: 6px; padding: 6px 10px; cursor: pointer; transition: background-color .15s ease, border-color .15s ease; }
+  .copy-btn:hover { background: #2E312B; border-color: #2E312B; }
+
+  .hero-shot { margin-top: 54px; }
+  .window { border-radius: 14px; overflow: hidden; background: #151713; border: 1px solid rgba(28, 30, 26, .22); box-shadow: 0 30px 60px -34px rgba(24, 31, 25, .5); }
+  .window img { width: 100%; height: auto; }
+  .hero-caption { display: flex; justify-content: space-between; align-items: center; padding: 12px 2px 0; font-family: var(--mono); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .hero-caption .right { color: var(--ink-2); }
+  .verified { display: grid; grid-template-columns: repeat(3, 1fr); margin: 18px 0 0; padding: 14px 0; list-style: none; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-family: var(--mono); font-size: 13px; line-height: 1.55; color: var(--ink-2); }
+  .verified li { padding: 0 18px; border-left: 1px solid var(--line); }
+  .verified li:first-child { padding-left: 0; border-left: 0; }
+  .verified li:last-child { padding-right: 0; }
+  .verified a { text-decoration: underline; text-underline-offset: 3px; }
+  .verified a:hover { color: var(--terra-ink); }
+
+  /* workflows */
+  .workflows { padding: 104px 0 24px; }
+  .section-intro { display: grid; grid-template-columns: 1fr 360px; gap: 80px; align-items: end; padding-bottom: 44px; }
+  .section-intro h2 { margin: 18px 0 0; font-family: var(--sans); font-weight: 600; font-size: 48px; line-height: 1.03; letter-spacing: -.045em; }
+  .section-intro h2 em { color: var(--terra); }
+  .section-intro p { margin: 0 0 4px; font-size: 14.5px; line-height: 1.62; color: var(--ink-2); }
+
+  .workflow-row { display: grid; grid-template-columns: 400px 1fr; gap: 80px; align-items: center; padding: 58px 0; border-top: 1px solid var(--line); }
+  .workflow-row.reverse { grid-template-columns: 1fr 400px; }
+  .workflow-row.reverse .workflow-copy { order: 2; }
+  .workflow-row.reverse .workflow-media { order: 1; }
+  .workflow-label { font-family: var(--mono); font-size: 11px; letter-spacing: .12em; color: var(--terra-ink); margin-bottom: 15px; }
+  .workflow-copy h3 { margin: 0; font-family: var(--sans); font-weight: 600; font-size: 35px; line-height: 1.06; letter-spacing: -.038em; text-wrap: balance; }
+  .workflow-copy p { margin: 15px 0 0; font-size: 14.5px; line-height: 1.65; color: var(--ink-2); }
+  .workflow-copy ul { margin: 20px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+  .workflow-copy li { padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--ink-2); display: flex; gap: 10px; }
+  .workflow-copy li::before { content: '—'; color: var(--terra-ink); flex: 0 0 auto; }
+  .workflow-media .shot { border-radius: 12px; overflow: hidden; border: 1px solid rgba(28, 30, 26, .18); background: #151713; box-shadow: 0 24px 46px -30px rgba(24, 31, 25, .45); }
+  .workflow-media .shot img { width: 100%; height: auto; }
+  .shot-caption { display: flex; justify-content: space-between; padding: 10px 2px 0; font-family: var(--mono); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .shot-caption .accent { color: var(--ink-2); }
+
+  /* ownership */
+  .ownership { margin-top: 80px; background: #0E1713; color: var(--cream); padding: 88px 0 78px; }
+  .own-grid { display: grid; grid-template-columns: 1fr 520px; gap: 86px; align-items: start; }
+  .own-copy .eyebrow { color: var(--gold); }
+  .own-copy h2 { margin: 18px 0 0; font-family: var(--sans); font-weight: 600; font-size: 48px; line-height: 1.02; letter-spacing: -.045em; color: var(--cream); text-wrap: balance; }
+  .own-copy h2 em { color: var(--gold); }
+  .own-copy > p { margin: 22px 0 0; max-width: 500px; font-size: 14.5px; line-height: 1.68; color: rgba(245, 241, 232, .78); }
+  .specs { margin-top: 30px; display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; border-top: 1px solid rgba(245, 241, 232, .18); }
+  .spec { height: 100%; padding: 14px 0 15px; border-bottom: 1px solid rgba(245, 241, 232, .16); }
+  .spec.wide { grid-column: 1 / -1; }
+  .spec .k { font-family: var(--mono); font-size: 11px; letter-spacing: .11em; text-transform: uppercase; color: var(--gold); margin-bottom: 5px; }
+  .spec .v { font-size: 13px; line-height: 1.45; color: rgba(245, 241, 232, .8); }
+  .spec .v code { font-family: var(--mono); font-size: 11px; color: var(--cream); }
+  .spec .v a { color: var(--cream); text-decoration: underline; text-underline-offset: 3px; }
+  .spec .v a:hover { color: var(--gold); }
+  .terminal { background: #0A110E; border: 1px solid rgba(245, 241, 232, .16); border-radius: 12px; overflow: hidden; }
+  .terminal-bar { height: 36px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; background: rgba(255, 255, 255, .04); border-bottom: 1px solid rgba(245, 241, 232, .1); font-family: var(--mono); font-size: 11px; letter-spacing: .06em; color: rgba(245, 241, 232, .7); }
+  .terminal-body { padding: 18px 20px 20px; font-family: var(--mono); font-size: 12px; line-height: 1.95; overflow-x: auto; }
+  .t-line { white-space: nowrap; }
+  .t-prompt { color: var(--gold); margin-right: 8px; }
+  .t-cmd { color: var(--cream); }
+  .t-ok { color: #8FC7A8; margin-right: 8px; }
+  .t-out { color: rgba(245, 241, 232, .68); }
+  .t-gap { height: 9px; }
+  .t-green { color: #8FC7A8; }
+  .arch-line { margin-top: 14px; padding: 14px 16px; border: 1px solid rgba(245, 241, 232, .16); border-radius: 10px; font-family: var(--mono); font-size: 11px; line-height: 1.75; color: rgba(245, 241, 232, .75); }
+  .arch-line b { color: var(--cream); font-weight: 500; }
+  .also { margin-top: 30px; padding-top: 22px; border-top: 1px solid rgba(245, 241, 232, .16); }
+  .also-title { font-family: var(--mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: rgba(245, 241, 232, .7); margin-bottom: 12px; }
+  .also-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 24px; margin: 0; padding: 0; list-style: none; }
+  .also-list li { font-size: 12.5px; color: rgba(245, 241, 232, .8); display: flex; gap: 8px; }
+  .also-list li::before { content: '·'; color: var(--gold); }
+
+  /* cta */
+  .cta { padding: 88px 0 84px; border-bottom: 1px solid var(--line); }
+  .cta-grid { display: grid; grid-template-columns: 1fr 470px; gap: 70px; align-items: end; }
+  .cta h2 { margin: 18px 0 0; font-family: var(--sans); font-weight: 600; font-size: 64px; line-height: .98; letter-spacing: -.05em; text-wrap: balance; }
+  .cta h2 em { color: var(--terra); }
+  .cta-right p { margin: 0 0 20px; font-size: 14.5px; line-height: 1.62; color: var(--ink-2); }
+  .cta-actions { display: flex; align-items: center; gap: 10px; }
+  .cta-cost { margin: 12px 0 0; font-family: var(--mono); font-size: 11px; line-height: 1.55; color: var(--muted); }
+  .cta-cost a { color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; }
+  .cta-cost a:hover { color: var(--terra-ink); }
+  .cta-command-row { display: flex; align-items: stretch; gap: 8px; margin-top: 20px; max-width: 100%; }
+  .cta-command { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0; padding: 11px 14px; border-radius: 8px; background: rgba(28, 30, 26, .055); border: 1px solid var(--line-strong); color: var(--ink); font-family: var(--mono); font-size: 11px; line-height: 1.5; overflow-x: auto; }
+  .cta-command .prompt { color: var(--terra-ink); margin-right: 8px; }
+  .cta-line { white-space: nowrap; }
+  .cta-command-row .copy-btn { flex: 0 0 auto; }
+
+  /* footer */
+  footer { padding: 40px 0 22px; }
+  .foot-top { display: grid; grid-template-columns: 1fr 480px; gap: 50px; align-items: start; }
+  .foot-brand p { margin: 14px 0 0; max-width: 320px; font-size: 12.5px; line-height: 1.55; color: var(--muted); }
+  .foot-cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+  .foot-col-title { margin: 0 0 11px; font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: .12em; color: var(--muted); text-transform: uppercase; }
+  .foot-col a { display: block; font-size: 12.5px; color: var(--ink-2); margin-bottom: 7px; }
+  .foot-col a:hover { color: var(--terra-ink); }
+  .foot-bottom { margin-top: 30px; padding-top: 16px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; font-family: var(--mono); font-size: 11px; letter-spacing: .05em; color: var(--muted); }
+  .foot-bottom a:hover { color: var(--terra-ink); }
+
+  @media (max-width: 1180px) {
+    .wrap { max-width: calc(100% - 48px); }
+    .nav-links { display: none; }
+    .nav-right .gh { display: none; }
+    .nav .btn, .mobile-menu summary { height: 44px; }
+    .copy-btn { min-height: 44px; padding: 0 12px; }
+    .mobile-panel a { padding: 12px 10px; }
+    .link-arrow { padding: 12px 4px; }
+    .foot-col a { padding: 12px 0; margin-bottom: 0; }
+    .mobile-menu { display: block; }
+    .hero-grid, .section-intro, .own-grid, .cta-grid, .foot-top { grid-template-columns: 1fr; gap: 36px; }
+    .hero h1 { font-size: 64px; }
+    .workflow-row, .workflow-row.reverse { grid-template-columns: 1fr; gap: 30px; }
+    .workflow-row.reverse .workflow-copy, .workflow-row.reverse .workflow-media { order: initial; }
+    .section-intro h2 { font-size: 40px; }
+    .own-copy h2 { font-size: 40px; }
+    .cta h2 { font-size: 52px; }
+    .hero-caption { flex-direction: column; align-items: flex-start; gap: 6px; }
+    .hero-quickstart .terminal-inline, .hero-quickstart .terminal-note { order: initial; }
+    .verified { grid-template-columns: 1fr; gap: 8px; }
+    .verified li { padding: 0; border-left: 0; }
+    .hero-quickstart { grid-template-columns: 1fr; gap: 16px; }
+    .verified a, .cta-cost a { display: inline-block; padding: 10px 0; }
+    .spec .v a { display: inline-block; padding: 6px 0; }
+  }
+  @media (max-width: 680px) {
+    .wrap { max-width: calc(100% - 32px); }
+    .nav-right { gap: 8px; }
+    .hero { padding-top: 42px; }
+    .hero h1 { font-size: 48px; }
+    .hero-actions { flex-wrap: wrap; }
+    .terminal-code { overflow-x: visible; }
+    .terminal-code > div { white-space: normal; overflow-wrap: anywhere; }
+    .terminal-body { overflow-x: visible; }
+    .t-line { white-space: normal; overflow-wrap: anywhere; }
+    .cta-command-row { flex-direction: column; align-items: stretch; }
+    .cta-command-row .copy-btn { align-self: flex-start; }
+    .cta-line { white-space: normal; overflow-wrap: anywhere; }
+    .workflows { padding-top: 64px; }
+    .section-intro h2 { font-size: 32px; }
+    .workflow-copy h3 { font-size: 28px; }
+    .own-copy h2 { font-size: 32px; }
+    .specs, .also-list { grid-template-columns: 1fr; }
+    .cta h2 { font-size: 42px; }
+    .cta-actions { flex-wrap: wrap; }
+    .cta-command { font-size: 11px; }
+    .foot-cols { grid-template-columns: 1fr 1fr; }
+    .foot-bottom { flex-direction: column; align-items: flex-start; gap: 8px; }
+  }
+  @media (max-width: 400px) {
+    .nav-right { gap: 6px; }
+    .brand { gap: 8px; }
+    .mark { width: 30px; height: 30px; }
+    .mark svg { width: 30px; height: 30px; }
+    .brand-word { font-size: 18px; }
+    .nav .btn { padding: 0 10px; font-size: 12px; }
+    .hero h1 { font-size: 40px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="nav">
+    <div class="wrap">
+      <a class="brand" href="#product" aria-label="Still home">
+        <span class="mark"><svg viewBox="0 0 33 33" aria-hidden="true"><circle cx="16.5" cy="16.5" r="6.1" fill="none" stroke="#F5F1E8" stroke-width="3.4"/></svg></span>
+        <span class="brand-word">still</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a class="active" href="#product" aria-current="location">Product</a>
+        <a href="#workflows">Workflows</a>
+        <a href="#ownership">Self-hosting</a>
+        <a href="https://github.com/ihsanbudiman/still/tree/main/docs">Docs</a>
+      </nav>
+      <div class="nav-right">
+        <a class="gh" href="https://github.com/ihsanbudiman/still" aria-label="Still on GitHub">
+          <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+          GitHub
+        </a>
+        <a class="btn" href="https://github.com/ihsanbudiman/still#quick-start">Clone on GitHub <span class="arrow" aria-hidden="true">→</span></a>
+        <nav class="mobile-menu" aria-label="Mobile">
+          <details>
+            <summary>Menu</summary>
+            <div class="mobile-panel">
+              <a href="#product">Product</a>
+              <a href="#workflows">Workflows</a>
+              <a href="#ownership">Self-hosting</a>
+              <a href="https://github.com/ihsanbudiman/still/tree/main/docs">Docs</a>
+              <a href="https://github.com/ihsanbudiman/still">GitHub</a>
+            </div>
+          </details>
+        </nav>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="product">
+      <div class="wrap">
+        <div class="hero-grid">
+          <div>
+            <div class="eyebrow">Own your tools</div>
+            <h1><span>The self-hosted</span><span>project <em>tracker.</em></span></h1>
+          </div>
+          <div class="hero-right">
+            <p class="hero-copy"><strong>Jira-grade planning without the SaaS.</strong> One Go binary, PostgreSQL, and private files on your own server — boards, sprints, timelines, and docs with no cloud account.</p>
+            <div class="hero-actions">
+              <a class="btn" href="https://github.com/ihsanbudiman/still#quick-start">Clone on GitHub <span class="arrow" aria-hidden="true">→</span></a>
+              <a class="link-arrow" href="#workflows">See how it works <span class="arrow" aria-hidden="true">↓</span></a>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-quickstart">
+            <div class="terminal-inline">
+              <div class="terminal-head"><span>QUICK START</span><button class="copy-btn" type="button" data-copy="git clone https://github.com/ihsanbudiman/still.git &amp;&amp; cd still &amp;&amp; make up &amp;&amp; make bootstrap" aria-label="Copy quick start command">COPY</button><span class="sr-only" role="status" data-copy-status></span></div>
+              <div class="terminal-code">
+                <div><span class="prompt" aria-hidden="true">$</span>git clone https://github.com/ihsanbudiman/still.git</div>
+                <div><span class="prompt" aria-hidden="true">$</span>cd still <span class="dim">&&</span> make up</div>
+                <div><span class="prompt" aria-hidden="true">$</span>make bootstrap</div>
+              </div>
+            </div>
+            <div class="terminal-note"><p><strong>STACK:</strong> Postgres 17 · RustFS · Valkey (optional).</p><p><strong>NEEDS:</strong> Docker + Compose 2.24.4+, Make, OpenSSL, and registry access on the first build — no Go or Node on host. Then <code>make bootstrap</code> prompts for workspace, admin name, email, and a 12+ character password. Open <code>http://127.0.0.1:8787</code>.</p></div>
+        </div>
+
+        <div class="hero-shot">
+          <div class="window">
+            <picture>
+              <source type="image/webp" srcset="images/board-720.webp 720w, images/board-1440.webp 1440w" sizes="(max-width: 680px) calc(100vw - 32px), (max-width: 1180px) calc(100vw - 48px), 1200px" />
+              <img src="images/board.png" width="1440" height="900" fetchpriority="high" decoding="async" alt="Still board view with columns for To do, In progress, In review, and Done" />
+            </picture>
+          </div>
+          <div class="hero-caption">
+            <span>Team board / demo workspace</span>
+            <span class="right">Board · Backlog · All issues · Timeline · Burndown</span>
+          </div>
+        </div>
+        <ul class="verified" role="list">
+          <li><a href="https://github.com/ihsanbudiman/still/blob/main/docs/quality/README.md#release-1-verification">260 browser cases in Chromium, Firefox, and WebKit</a></li>
+          <li><a href="https://github.com/ihsanbudiman/still/blob/main/docs/quality/permissions.md">142 API operations checked across roles</a></li>
+          <li><a href="https://github.com/ihsanbudiman/still#architecture">Non-root container · read-only rootfs · all capabilities dropped</a></li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="workflows" id="workflows">
+      <div class="wrap">
+        <div class="section-intro">
+          <div>
+            <div class="eyebrow">How it fits together</div>
+            <h2>One workspace.<br>Four ways to see <em>the work.</em></h2>
+          </div>
+          <p>Move from a dated timeline to a sprint burndown to the doc that explains it, without exporting anything or losing context.</p>
+        </div>
+
+        <div class="workflow-row">
+          <div class="workflow-copy">
+            <div class="workflow-label">PLAN</div>
+            <h3>See the quarter, not just the week.</h3>
+            <p>Sprints and dated issues sit on one scrollable calendar. Drag work into a sprint, then check the shape of the month before you commit.</p>
+            <ul role="list">
+              <li>Timeline with sprint bands and a live Today line</li>
+              <li>Backlog, sprint planning, and one active sprint</li>
+              <li>Custom boards, grouping, and WIP limits</li>
+            </ul>
+          </div>
+          <div class="workflow-media">
+            <div class="shot"><picture>
+              <source type="image/webp" srcset="images/timeline-crop-720.webp 720w, images/timeline-crop-1440.webp 1440w" sizes="(max-width: 680px) calc(100vw - 32px), (max-width: 1180px) calc(100vw - 48px), 720px" />
+              <img src="images/timeline-crop.png" width="720" height="450" loading="lazy" decoding="async" alt="Still timeline detail with sprint bands, issue bars, and Today line" />
+            </picture></div>
+            <div class="shot-caption"><span>Timeline / December–February</span><span class="accent">Live Today line</span></div>
+          </div>
+        </div>
+
+        <div class="workflow-row reverse">
+          <div class="workflow-copy">
+            <div class="workflow-label">SHIP</div>
+            <h3>A burndown that tells the truth.</h3>
+            <p>Measure by story points or issue count. Non-working days, scope changes, and the guideline are part of the chart, not a spreadsheet you maintain by hand.</p>
+            <ul role="list">
+              <li>Remaining, guideline, and non-working days</li>
+              <li>Daily values and a sprint changes table</li>
+              <li>Freeze the report when a sprint completes</li>
+            </ul>
+          </div>
+          <div class="workflow-media">
+            <div class="shot"><picture>
+              <source type="image/webp" srcset="images/burndown-crop-720.webp 720w, images/burndown-crop-1440.webp 1440w" sizes="(max-width: 680px) calc(100vw - 32px), (max-width: 1180px) calc(100vw - 48px), 720px" />
+              <img src="images/burndown-crop.png" width="720" height="450" loading="lazy" decoding="async" alt="Still sprint burndown detail with scope stats and chart" />
+            </picture></div>
+            <div class="shot-caption"><span>Burndown / Sprint 24</span><span class="accent">36 start · +1 scope · 31 remaining</span></div>
+          </div>
+        </div>
+
+        <div class="workflow-row">
+          <div class="workflow-copy">
+            <div class="workflow-label">DOCUMENT</div>
+            <h3>Docs that stay in step with the work.</h3>
+            <p>Write release plans, checklists, and specs in the same workspace as the issues. A live /story block updates when the work moves.</p>
+            <ul role="list">
+              <li>Live /story lists for stories and epics</li>
+              <li>Version history, restore, and inline comments</li>
+              <li>Mentions and status-aware issue references</li>
+            </ul>
+          </div>
+          <div class="workflow-media">
+            <div class="shot"><picture>
+              <source type="image/webp" srcset="images/docs-crop-720.webp 720w, images/docs-crop-1440.webp 1440w" sizes="(max-width: 680px) calc(100vw - 32px), (max-width: 1180px) calc(100vw - 48px), 720px" />
+              <img src="images/docs-crop.png" width="720" height="450" loading="lazy" decoding="async" alt="Still docs detail with live story list" />
+            </picture></div>
+            <div class="shot-caption"><span>Docs / Offline checkout release plan</span><span class="accent">Live story block</span></div>
+          </div>
+        </div>
+
+        <div class="workflow-row reverse">
+          <div class="workflow-copy">
+            <div class="workflow-label">DISCUSS</div>
+            <h3>The conversation lives on the issue.</h3>
+            <p>Edit properties inline, link related work, attach files, and keep the discussion next to the decision. Inbox collects what changed while you were away.</p>
+            <ul role="list">
+              <li>Threads, reactions, watch, and Inbox with Undo</li>
+              <li>Directional links, sub-tasks, and time tracking</li>
+              <li>Private attachments with digest checks on download</li>
+            </ul>
+          </div>
+          <div class="workflow-media">
+            <div class="shot"><picture>
+              <source type="image/webp" srcset="images/issue-detail-crop-720.webp 720w, images/issue-detail-crop-1440.webp 1440w" sizes="(max-width: 680px) calc(100vw - 32px), (max-width: 1180px) calc(100vw - 48px), 720px" />
+              <img src="images/issue-detail-crop.png" width="720" height="450" loading="lazy" decoding="async" alt="Still issue detail with description, attachments, sub-tasks, linked issues, and comment field" />
+            </picture></div>
+            <div class="shot-caption"><span>Issue / WR-11</span><span class="accent">Links, attachments, comment field</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="ownership" id="ownership">
+      <div class="wrap">
+        <div class="own-grid">
+          <div class="own-copy">
+            <div class="eyebrow">Architecture</div>
+            <h2>Your server. Your database.<br><em>Your files.</em></h2>
+            <p>Still is a single Go binary serving the app and API. PostgreSQL stores durable records, RustFS keeps attachments private, and Valkey is optional. Start local, then terminate TLS at your proxy.</p>
+            <div class="specs">
+              <div class="spec"><div class="k">App</div><div class="v">One Go binary + SvelteKit UI. Non-root, read-only container.</div></div>
+              <div class="spec"><div class="k">Data</div><div class="v">PostgreSQL 17 for durable, queryable records.</div></div>
+              <div class="spec"><div class="k">Files</div><div class="v">RustFS private bucket. Permission-checked, digest verified.</div></div>
+              <div class="spec"><div class="k">Cache</div><div class="v">Valkey optional. The app runs without it.</div></div>
+              <div class="spec"><div class="k">Backups</div><div class="v">Recovery runbook for a PostgreSQL point in time plus matching private files. WAL archiving and retention are yours to configure. <a href="https://github.com/ihsanbudiman/still/blob/main/docs/operations/restore.md">Runbook</a>.</div></div>
+              <div class="spec"><div class="k">Upgrades</div><div class="v"><code>make up</code> rebuilds and migrates. <code>.env</code> secrets are preserved.</div></div>
+              <div class="spec wide"><div class="k">Scale</div><div class="v">Board read p95 70–426 ms across five runs at 10,000 issues on one shared 8-vCPU Docker host (median 232 ms; 3 of 5 runs missed 200 ms). Method and limits in <a href="https://github.com/ihsanbudiman/still/tree/main/docs/quality">docs/quality</a>.</div></div>
+            </div>
+          </div>
+          <div class="own-right">
+            <div class="terminal">
+              <div class="terminal-bar" aria-hidden="true"><span>still — zsh</span><span>LOCAL</span></div>
+              <div class="terminal-body" role="img" aria-label="Terminal: make up reports Postgres healthy, private bucket ready, and Still listening on 127.0.0.1:8787. make bootstrap creates a workspace with no seeded data. The health check returns status ok.">
+                <div class="t-line"><span class="t-prompt" aria-hidden="true">$</span><span class="t-cmd">make up</span></div>
+                <div class="t-line"><span class="t-ok" aria-hidden="true">✓</span><span class="t-out">postgres 17 healthy</span></div>
+                <div class="t-line"><span class="t-ok" aria-hidden="true">✓</span><span class="t-out">private still-files bucket ready</span></div>
+                <div class="t-line"><span class="t-ok" aria-hidden="true">✓</span><span class="t-out">still listening on </span><span style="color:var(--cream)">127.0.0.1:8787</span></div>
+                <div class="t-gap"></div>
+                <div class="t-line"><span class="t-prompt" aria-hidden="true">$</span><span class="t-cmd">make bootstrap</span></div>
+                <div class="t-line"><span class="t-out">Workspace created. </span><span style="color:rgba(245,241,232,.68)">No seeded data.</span></div>
+                <div class="t-gap"></div>
+                <div class="t-line"><span class="t-prompt" aria-hidden="true">$</span><span class="t-cmd">curl 127.0.0.1:8787/healthz</span></div>
+                <div class="t-line"><span class="t-green">{"status":"ok"}</span></div>
+              </div>
+            </div>
+            <div class="arch-line"><b>Browser</b> → <b>Still binary</b> → <b>Postgres · RustFS</b> · Valkey optional<br>Same-origin JSON API. Private services stay on the internal network.</div>
+            <div class="also">
+              <div class="also-title">Also in the box</div>
+              <ul class="also-list" role="list">
+                <li>GitHub branches, PRs, and checks</li>
+                <li>AI assistant with Approve / Reject</li>
+                <li>MCP tokens, read-only by default</li>
+                <li>CSV import from Jira and export</li>
+                <li>TOTP two-step sign-in and recovery codes</li>
+                <li>Workspace roles and private projects</li>
+                <li>Operations metrics and audit log</li>
+                <li>Keyboard-first workflow with C, J/K, and ⌘K</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta">
+      <div class="wrap">
+        <div class="cta-grid">
+          <div>
+            <div class="eyebrow">Ready when you are</div>
+            <h2>Bring your work <em>home.</em></h2>
+          </div>
+          <div class="cta-right">
+            <p>Start on your laptop, then move it behind TLS when you are ready. Moving from Jira? CSV import and full export are built in.</p>
+            <div class="cta-actions">
+              <a class="btn" href="https://github.com/ihsanbudiman/still#quick-start">Clone on GitHub <span class="arrow" aria-hidden="true">→</span></a>
+              <a class="btn ghost" href="https://github.com/ihsanbudiman/still/tree/main/docs">Read the docs</a>
+            </div>
+            <p class="cta-cost">No license file is published yet; <a href="https://github.com/ihsanbudiman/still">source is on GitHub</a> for evaluation. Needs Docker + Compose 2.24.4+, Make, OpenSSL.</p>
+            <div class="cta-command-row">
+              <div class="cta-command">
+                <div class="cta-line"><span class="prompt" aria-hidden="true">$</span>git clone https://github.com/ihsanbudiman/still.git</div>
+                <div class="cta-line"><span class="prompt" aria-hidden="true">$</span>cd still &amp;&amp; make up</div>
+                <div class="cta-line"><span class="prompt" aria-hidden="true">$</span>make bootstrap</div>
+              </div>
+              <button class="copy-btn" type="button" data-copy="git clone https://github.com/ihsanbudiman/still.git &amp;&amp; cd still &amp;&amp; make up &amp;&amp; make bootstrap" aria-label="Copy self-host command">COPY</button>
+              <span class="sr-only" role="status" data-copy-status></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <div class="foot-top">
+        <div class="foot-brand">
+          <a class="brand" href="#product" aria-label="Still home">
+            <span class="mark"><svg viewBox="0 0 33 33" aria-hidden="true"><circle cx="16.5" cy="16.5" r="6.1" fill="none" stroke="#F5F1E8" stroke-width="3.4"/></svg></span>
+            <span class="brand-word">still</span>
+          </a>
+          <p>Self-hosted project tracking, sprints, and docs in one workspace. Built to be owned.</p>
+        </div>
+        <div class="foot-cols">
+          <nav class="foot-col" aria-label="Product">
+            <p class="foot-col-title">Product</p>
+            <a href="https://github.com/ihsanbudiman/still#issues-boards-and-personal-work">Board</a>
+            <a href="https://github.com/ihsanbudiman/still#sprints-burndown-and-timeline">Sprints</a>
+            <a href="https://github.com/ihsanbudiman/still/tree/main/docs">Docs</a>
+            <a href="https://github.com/ihsanbudiman/still#docs-collaboration-and-attachments">Inbox</a>
+          </nav>
+          <nav class="foot-col" aria-label="Resources">
+            <p class="foot-col-title">Resources</p>
+            <a href="https://github.com/ihsanbudiman/still/tree/main/docs">Documentation</a>
+            <a href="https://github.com/ihsanbudiman/still">GitHub</a>
+            <a href="https://github.com/ihsanbudiman/still/blob/main/docs/operations/csv.md">CSV guide</a>
+            <a href="https://github.com/ihsanbudiman/still/blob/main/docs/operations/administration.md">Administration</a>
+          </nav>
+          <nav class="foot-col" aria-label="Stack">
+            <p class="foot-col-title">Stack</p>
+            <a href="https://go.dev/">Go 1.26</a>
+            <a href="https://svelte.dev/">SvelteKit 2</a>
+            <a href="https://www.postgresql.org/">PostgreSQL 17</a>
+            <a href="https://rustfs.com/">RustFS + Valkey</a>
+          </nav>
+        </div>
+      </div>
+      <div class="foot-bottom"><span><a href="https://github.com/ihsanbudiman/still">SOURCE ON GITHUB</a> · LICENSE NOT YET PUBLISHED</span><span>STILL · SELF-HOSTED PROJECT TRACKING</span></div>
+    </div>
+  </footer>
+
+  <script>
+    function legacyCopy(text) {
+      return new Promise(function (resolve, reject) {
+        var previous = document.activeElement;
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-9999px';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        ta.setSelectionRange(0, text.length);
+        var ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+        document.body.removeChild(ta);
+        if (previous && previous.focus) previous.focus();
+        if (ok) { resolve(); } else { reject(new Error('copy failed')); }
+      });
+    }
+    function copyText(text) {
+      if (navigator.clipboard && window.isSecureContext) {
+        return navigator.clipboard.writeText(text).catch(function () {
+          return legacyCopy(text);
+        });
+      }
+      return legacyCopy(text);
+    }
+    document.querySelectorAll('.copy-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var text = btn.getAttribute('data-copy') || '';
+        var scope = btn.closest('.terminal-head, .cta-command-row');
+        var status = scope ? scope.querySelector('[data-copy-status]') : null;
+        var reset = function (label, ms) {
+          var old = btn.getAttribute('data-label') || btn.textContent;
+          btn.setAttribute('data-label', old);
+          btn.textContent = label;
+          setTimeout(function () { btn.textContent = old; }, ms);
+        };
+        copyText(text).then(function () {
+          reset('COPIED', 1600);
+          if (status) { status.textContent = ''; setTimeout(function () { status.textContent = 'Command copied'; }, 60); }
+        }, function () {
+          reset('COPY FAILED', 2200);
+          if (status) { status.textContent = ''; setTimeout(function () { status.textContent = 'Copy failed. Select the command and copy manually.'; }, 60); }
+        });
+      });
+    });
+    document.querySelectorAll('.mobile-menu details').forEach(function (menu) {
+      menu.querySelectorAll('a').forEach(function (link) {
+        link.addEventListener('click', function () { menu.open = false; });
+      });
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape') {
+        document.querySelectorAll('.mobile-menu details[open]').forEach(function (menu) {
+          menu.open = false;
+          var summary = menu.querySelector('summary');
+          if (summary) summary.focus();
+        });
+      }
+    });
+    document.addEventListener('click', function (event) {
+      document.querySelectorAll('.mobile-menu details[open]').forEach(function (menu) {
+        if (!menu.contains(event.target)) menu.open = false;
+      });
+    });
+    (function () {
+      var links = Array.prototype.slice.call(document.querySelectorAll('.nav-links a[href^="#"], .mobile-panel a[href^="#"]'));
+      var map = {};
+      links.forEach(function (link) {
+        var id = link.getAttribute('href').slice(1);
+        if (!map[id]) map[id] = [];
+        map[id].push(link);
+      });
+      var sections = Object.keys(map).map(function (id) { return document.getElementById(id); }).filter(Boolean);
+      if (!('IntersectionObserver' in window) || !sections.length) return;
+      var current = null;
+      var observer = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) current = entry.target.id;
+          else if (current === entry.target.id) current = null;
+        });
+        links.forEach(function (link) { link.classList.remove('active'); link.removeAttribute('aria-current'); });
+        if (current && map[current]) {
+          map[current].forEach(function (link) {
+            link.classList.add('active');
+            link.setAttribute('aria-current', 'location');
+          });
+        }
+      }, { rootMargin: '-35% 0px -55% 0px' });
+      sections.forEach(function (section) { observer.observe(section); });
+    })();
+  </script>
+</body>
+</html>

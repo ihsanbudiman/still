@@ -176,7 +176,7 @@ For writes, a client can set `_meta["still/idempotencyKey"]` to 1–200 printabl
 
 ## Tool areas and scopes
 
-The registry has 56 tools in 8 areas. `read` tools require the `read` scope; `write` tools require `write`; admin tools require `admin`, and admin tools that change something also require `write`. The role is checked as well: a tool whose lowest role is Member or Admin is hidden from a Viewer, and Admin tools require the Admin role. MCP lists every tool the caller can use. The assistant starts with the 7 core tools and adds an area when the model calls `load_tools`; the administration area is offered only to admins.
+The registry has 57 tools in 8 areas. `read` tools require the `read` scope; `write` tools require `write`; admin tools require `admin`, and admin tools that change something also require `write`. The role is checked as well: a tool whose lowest role is Member or Admin is hidden from a Viewer, and Admin tools require the Admin role. MCP lists every tool the caller can use. The assistant starts with the 7 core tools and adds an area when the model calls `load_tools`; the administration area is offered only to admins.
 
 | Area                    | Read                                                                              | Write                                                                                                   | High risk                                                                              |
 | ----------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |

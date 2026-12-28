@@ -111,6 +111,13 @@ func RejectPrincipal(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
+// IsBrowser reports whether a browser session authenticated this request, and
+// not an in-process caller such as MCP, an access token or the assistant.
+func IsBrowser(ctx context.Context) bool {
+	_, session := ctx.Value(sessionKey{}).(sessionSnapshot)
+	return session && ctx.Value(principalKey{}) == nil
+}
+
 // RequireBrowser authenticates a browser session and refuses in-process
 // principals. Sign-in, account, assistant and token routes use it.
 func RequireBrowser(pool *pgxpool.Pool, handler http.HandlerFunc) http.HandlerFunc {

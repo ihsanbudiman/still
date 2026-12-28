@@ -11,7 +11,9 @@ const sections = [
   'audit',
   'operations',
   'ai',
-  'tokens'
+  'tokens',
+  'github',
+  'agents'
 ] as const;
 
 export const load: PageLoad = ({ params }) => {

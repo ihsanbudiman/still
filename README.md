@@ -157,6 +157,11 @@ Save the page or issue before attaching files. Each upload accepts **one file up
 - **Visibility and operations:** Review workspace audit/activity and **Operations** metrics for request timings, connection waits, cache errors, and attachment cleanup.
 - **Offline CSV import and export:** Administrators can import an offline Jira CSV after reviewing field mappings and validation messages. Members and administrators can export matching issues from **All issues**. See the [CSV guide and example](docs/operations/csv.md).
 
+### GitHub
+
+- **Code on issues:** Connect a GitHub App to see branches, pull requests and checks on each issue, and create a branch from an issue. Put the issue key in a branch name or pull request title to link it.
+- **Automatic moves:** Each project can move issues when a branch is created or a pull request is opened, merged or closed. Rules are off by default. Works with or without webhooks. See the [GitHub guide](docs/operations/github.md).
+
 ### AI assistant and MCP
 
 - **AI assistant:** Off by default. An administrator tests and enables an allowed model, then sets limits for messages per person per day, tokens per month and token lifetime. Answers stream in a side panel, and every change waits for **Approve** or **Reject**. Conversations are private. See the [AI assistant and MCP guide](docs/operations/ai-and-mcp.md).
@@ -191,7 +196,7 @@ flowchart LR
 | `STILL_DB_PASSWORD`                                 | Password for the restricted `still` application database role                                                                 |
 | `STILL_S3_ACCESS_KEY` / `STILL_S3_SECRET_KEY`       | RustFS administrator credentials, used only for storage provisioning and bucket setup                                         |
 | `STILL_FILES_ACCESS_KEY` / `STILL_FILES_SECRET_KEY` | Application S3 identity restricted to get/put/delete on `still-files/attachments/*`                                           |
-| `STILL_TOTP_KEY`                                    | Independent 32-byte hex key that encrypts enrolled TOTP secrets; losing it breaks authenticators                              |
+| `STILL_TOTP_KEY`                                    | Independent 32-byte hex key that encrypts TOTP secrets and saved AI, GitHub and sandbox credentials; losing it breaks all of them |
 
 In `compose.yaml`, `APP_ORIGIN` defaults to `http://127.0.0.1:8787` and `HTTP_ADDR` is `:8080` inside the container.
 
@@ -202,6 +207,8 @@ The default local stack uses plain HTTP on loopback and is intended for developm
 ## Operations and backups
 
 - **Day-to-day administration:** [Administration guide](docs/operations/administration.md) covers roles, two-step sign-in policy, and account recovery safeguards.
+- **GitHub:** [GitHub guide](docs/operations/github.md) covers the App, permissions, rules, webhooks and troubleshooting.
+- **Coding agents:** [Agents guide](docs/operations/agents.md) covers agent profiles, delegation, sandboxes (InstaBox or your own [OpenSandbox](ops/opensandbox/README.md) server), limits, safety boundaries and runner modes.
 - **CSV workflows:** [CSV guide](docs/operations/csv.md) documents mappings, validation, and export behavior.
 - **Backups and point-in-time recovery:** Follow the [restore runbook](docs/operations/restore.md) for coordinated PostgreSQL and RustFS recovery and an empty cache after restore.
 - **Development limitation:** The local Compose stack **does not schedule backups**. Valkey is disposable and must never be treated as a source of truth.

@@ -1,4 +1,5 @@
 import type { BulkInput, Issue, IssueOptions, IssueRow, ScalarValue } from '$lib/api/client';
+import { sprintLabel } from '$lib/sprint-name';
 import type { Group } from './filters';
 
 export type Row = IssueRow & { kind: 'issue'; expandable: boolean };
@@ -67,7 +68,7 @@ export const fieldNames = {
 export function canPlan(issue: Issue) {
   return issue.type === 'story' || issue.type === 'task' || issue.type === 'bug';
 }
-export type Picker = Field | 'more' | 'delete';
+export type Picker = Field | 'more' | 'delete' | 'delegate';
 export type Action = { kind: 'edit'; change: Change } | { kind: 'duplicate' | 'delete' };
 export type Target = { anchor: HTMLButtonElement; issues: Issue[]; picker: Picker; bulk: boolean };
 export function currentValue(issue: Issue, field: Field) {
@@ -86,6 +87,29 @@ export function reapplyProblem(issues: Issue[], change: Change, options: IssueOp
   if (field === 'assigneeId' && value !== null && !options.people.some((p) => p.id === value))
     return 'That assignee is no longer available.';
   return '';
+}
+export function describeChange(
+  issues: Issue[],
+  change: Change | undefined,
+  options: IssueOptions
+): string {
+  const subject = issues.length === 1 ? issues[0].key : `${issues.length} issues`;
+  if (!change) return `${subject} · duplicate`;
+  const { field, value } = change;
+  const sprint = field === 'sprintId' ? options.sprints.find((s) => s.id === value) : undefined;
+  const name =
+    field === 'columnId'
+      ? options.columns.find((c) => c.id === value)?.name
+      : field === 'sprintId'
+        ? value === null
+          ? 'Backlog'
+          : sprint
+            ? sprintLabel(sprint.name)
+            : 'Unavailable sprint'
+        : field === 'assigneeId'
+          ? options.people.find((p) => p.id === value)?.name
+          : value;
+  return `${subject} · ${fieldNames[field]} → ${name ?? value ?? 'Clear'}`;
 }
 export function batch(issues: Issue[], change?: Change): BulkInput {
   if (

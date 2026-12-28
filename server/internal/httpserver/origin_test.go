@@ -134,3 +134,31 @@ func TestMCPOriginRules(t *testing.T) {
 	h.ServeHTTP(w, other)
 	checkError(t, w, 403, "invalid_origin")
 }
+
+func TestGithubWebhookOriginExemptionIsExact(t *testing.T) {
+	h := testHandler(t, nil)
+	for _, origin := range []string{"", "https://still.test", "https://evil.example"} {
+		r := httptest.NewRequest("POST", "/api/v1/github/webhook", strings.NewReader(`{}`))
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		// Reaches the webhook handler, which rejects the missing signature.
+		checkError(t, w, 401, "invalid_signature")
+	}
+	for _, path := range []string{
+		"/api/v1/github/webhook/", "/api/v1/github/webhookx",
+		"/api/v1/github/webhook/extra", "/api/v1/github/other",
+	} {
+		for _, origin := range []string{"", "https://evil.example"} {
+			r := httptest.NewRequest("POST", path, strings.NewReader(`{}`))
+			if origin != "" {
+				r.Header.Set("Origin", origin)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			checkError(t, w, 403, "invalid_origin")
+		}
+	}
+}

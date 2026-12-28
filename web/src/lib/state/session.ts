@@ -8,6 +8,8 @@ export const [useSession, provideSession] = createContext<{
   readonly scope: readonly string[];
   readonly signingOut: boolean;
   readonly verified: boolean;
+  /** The page is hidden until this tab's identity is confirmed. */
+  readonly concealed: boolean;
   readonly verificationFailed: boolean;
   movesFor: (projectId: string) => ProjectMoves;
   deletionsFor: (projectId: string) => Deletions;

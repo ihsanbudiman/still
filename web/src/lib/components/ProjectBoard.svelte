@@ -20,6 +20,7 @@
   import RefreshWarning from './RefreshWarning.svelte';
   import { remember, useSession } from '$lib/state/session';
   import ProjectShell from './ProjectShell.svelte';
+  import ShellLoading from './ShellLoading.svelte';
   import Notice from './Notice.svelte';
 
   let {
@@ -129,6 +130,9 @@
       });
     }
   });
+  // These views have nothing to show without cards. Keep the shell in place
+  // and load only its content.
+  const awaitingCards = $derived((view === 'board' || view === 'backlog') && !query.data);
   const board = $derived.by((): Board | undefined => {
     if (needsBoard && query.data) {
       if (changed && selection && options.data) {
@@ -137,7 +141,13 @@
       }
       return query.data;
     }
-    if (view === 'board' || view === 'backlog' || !options.data) return;
+    if (!options.data) return;
+    if (awaitingCards) {
+      // Enough to draw the header and filters around the loading cards.
+      if (!selection) return;
+      const { project, columns, people, workflowVersion } = options.data;
+      return { ...selection, project, columns, people, workflowVersion, cards: [] };
+    }
     return defaultBoard(options.data);
   });
   $effect(() => {
@@ -237,6 +247,7 @@
     {newProject}
     {board}
     options={options.data}
+    loading={awaitingCards}
     boardReady={needsBoard && !!query.data && !changed}
     planningStale={query.isError || options.isError || query.isFetching || options.isFetching}
     {confirmed}
@@ -244,5 +255,5 @@
     refreshWarning={(needsBoard && query.isError) || options.isError ? warning : undefined}
   />
 {:else}
-  <Notice message="Loading project…" />
+  <ShellLoading {view} {project} {projects} {newProject} message="Loading project…" />
 {/if}

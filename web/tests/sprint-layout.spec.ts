@@ -107,10 +107,18 @@ test('a touch user with the viewer role can inspect but cannot replan or manage 
         'Start sprint',
         'Delete sprint',
         'Complete sprint',
-        'Move ' + issue.key,
-        'Add issue'
+        'New issue'
       ])
         await expect(button(phone, label)).toHaveCount(0);
+      await expect(
+        button(phone, 'Status: ' + p.options.columns[0].name + ' · ' + issue.key)
+      ).toHaveCount(0);
+      await button(phone, 'More actions for ' + issue.key).tap();
+      const menu = phone.getByRole('dialog');
+      await expect(button(menu, 'Copy link')).toBeVisible();
+      for (const label of ['Move', 'Status', 'Delete'])
+        await expect(button(menu, label)).toHaveCount(0);
+      await button(menu, 'Close').tap();
       await row.tap();
       const dialog = phone.getByRole('dialog');
       await expect(dialog).toContainText(issue.title);
@@ -122,4 +130,52 @@ test('a touch user with the viewer role can inspect but cannot replan or manage 
   } finally {
     await viewer.dispose();
   }
+});
+
+test('Backlog rows edit fields and share the All issues menu', async ({ page }) => {
+  const p = await newProject(page.request);
+  const story = await p.create('Edit in place', { type: 'story', points: 5 });
+  await p.create('Part', { type: 'subtask', parentId: story.id });
+  const [todo, doing] = p.options.columns;
+  await page.goto('/p/' + p.key + '/backlog');
+  await expect(card(page, story.key)).toContainText('0/1');
+  const popup = page.getByRole('dialog');
+  await button(page, `Status: ${todo.name} · ${story.key}`).click();
+  await button(popup, doing.name).click();
+  const status = button(page, `Status: ${doing.name} · ${story.key}`);
+  await expect(status).toBeEnabled();
+  await expect(status).toBeFocused();
+  await button(page, `Priority: Medium · ${story.key}`).click();
+  await button(popup, 'High').click();
+  await expect(button(page, `Priority: High · ${story.key}`)).toBeEnabled();
+  await button(page, `Assignee: Unassigned · ${story.key}`).click();
+  await popup.getByRole('button', { name: p.me.user.name }).click();
+  await expect(button(page, `Assignee: ${p.me.user.name} · ${story.key}`)).toBeEnabled();
+  expect(await p.get(story.number)).toMatchObject({
+    columnId: doing.id,
+    priority: 'high',
+    assignee: { id: p.me.user.id }
+  });
+
+  // A refused edit explains itself and keeps the saved value.
+  await page.route('**/issues/' + story.id, (route) =>
+    route.fulfill({ status: 409, json: { code: 'conflict', message: 'This issue changed.' } })
+  );
+  await status.click();
+  await button(popup, todo.name).click();
+  const alert = page.getByRole('alert').filter({ hasText: story.key });
+  await expect(alert).toBeVisible();
+  await button(alert, 'Refresh issues').click();
+  await expect(alert).toHaveCount(0);
+  await expect(status).toBeEnabled();
+  await page.unroute('**/issues/' + story.id);
+
+  const more = button(page, 'More actions for ' + story.key);
+  await more.click();
+  await button(popup, 'Duplicate').click();
+  await expect(page.getByRole('status').filter({ hasText: 'Created ' })).toBeVisible();
+  await more.click();
+  await button(popup, 'Delete').click();
+  await button(popup, 'Delete').click();
+  await expect(card(page, story.key)).toHaveCount(0);
 });

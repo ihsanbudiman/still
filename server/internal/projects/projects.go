@@ -75,12 +75,11 @@ func visible(ctx context.Context, tx *change.Tx, id *string) ([]api.Project, err
 		return nil, err
 	}
 	out := make([]api.Project, len(rows))
-	for j, row := range rows {
-		p := row.Project
+	for j, p := range rows {
 		out[j] = api.Project{
 			Id: p.ID, Key: p.Key, Name: p.Name, Color: p.Color,
-			Lead:       api.Person{Id: p.LeadID, Name: row.LeadName},
-			Visibility: api.Visibility(p.Visibility), Revision: p.Revision, DefaultBoardId: row.DefaultBoardID,
+			Lead:       api.Person{Id: p.LeadID, Name: p.LeadName},
+			Visibility: api.Visibility(p.Visibility), Revision: p.Revision, DefaultBoardId: p.DefaultBoardID,
 		}
 	}
 	return out, nil
