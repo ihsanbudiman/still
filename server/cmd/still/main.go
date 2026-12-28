@@ -131,6 +131,10 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("invalid agent configuration: %w", err)
 	}
+	mcpOrigin, err := runner.ResolveMCPOrigin(os.Getenv("AGENT_MCP_ORIGIN"), os.Getenv("APP_ORIGIN"))
+	if err != nil {
+		return fmt.Errorf("invalid agent MCP configuration: %w", err)
+	}
 	if agentOptions.Runner == agents.RunnerFake {
 		log.Print("agents use the fake test runner; no real work is done")
 	}
@@ -180,7 +184,10 @@ func run(ctx context.Context, args []string) error {
 	if agentOptions.Runner == agents.RunnerAuto {
 		worker, stop := context.WithCancel(ctx)
 		done := make(chan struct{})
-		go func() { defer close(done); runner.New(agentService, githubService, runner.Options{}).Run(worker) }()
+		go func() {
+			defer close(done)
+			runner.New(agentService, githubService, runner.Options{MCPOrigin: mcpOrigin}).Run(worker)
+		}()
 		defer func() { stop(); <-done }()
 	}
 	return listen(ctx, addr, handler)

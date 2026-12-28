@@ -4745,6 +4745,14 @@ components:
       type: string
       enum: [queued, working, needs_reply, done, stopped, failed]
       x-enum-varnames: [AgentSessionQueued, AgentSessionWorking, AgentSessionNeedsReply, AgentSessionDone, AgentSessionStopped, AgentSessionFailed]
+    AgentSessionRole:
+      type: string
+      enum: [worker, review]
+      x-enum-varnames: [AgentSessionRoleWorker, AgentSessionRoleReview]
+    AgentReviewVerdict:
+      type: string
+      enum: [approved, changes_requested]
+      x-enum-varnames: [AgentReviewApproved, AgentReviewChangesRequested]
     AgentUsage:
       type: object
       additionalProperties: false
@@ -4768,12 +4776,55 @@ components:
     ProjectAgentSettings:
       type: object
       additionalProperties: false
-      required: [instructions, version, githubConnected, repositories]
+      required: [instructions, version, githubConnected, repositories, available, agents, columns, autoPickup]
       properties:
         instructions: { type: string, description: What every agent is told when it starts on an issue in this project. }
         version: { type: integer, format: int64, minimum: 1 }
         githubConnected: { type: boolean }
         repositories: { type: array, items: { $ref: '#/components/schemas/ProjectAgentRepository' }, description: Every linked repository in the order agents see them. }
+        available: { type: boolean, description: False when this server has nothing that can run agents. }
+        agents: { type: array, items: { $ref: '#/components/schemas/ProjectAgent' }, description: Agents allowed in this project. }
+        columns: { type: array, items: { $ref: '#/components/schemas/Column' }, description: The board columns in their order. }
+        autoPickup: { $ref: '#/components/schemas/ProjectAgentAutoPickup' }
+    AutoPickupBlockerMode:
+      type: string
+      description: When a blocking issue counts as resolved. done_column means it is in a done column. session_done also accepts that its latest agent session is done.
+      enum: [done_column, session_done]
+      x-enum-varnames: [AutoPickupBlockerDoneColumn, AutoPickupBlockerSessionDone]
+    ProjectAgentAutoPickup:
+      type: object
+      additionalProperties: false
+      required: [enabled, agentId, columnId, maxConcurrent, blockerMode, maxReviewRounds, mergeOnApprove]
+      properties:
+        enabled: { type: boolean }
+        agentId: { type: string, nullable: true }
+        columnId: { type: string, nullable: true, description: The column that is watched for issues to start on. }
+        inProgressColumnId: { type: string, nullable: true, description: Optional column to move issues into when picked up and when a reviewer requests changes. }
+        reviewColumnId: { type: string, nullable: true, description: Optional column to move issues into once a worker session opens its pull request. }
+        doneColumnId: { type: string, nullable: true, description: Optional done column to move issues into when the reviewer approves. }
+        reviewerAgentId: { type: string, nullable: true, description: Optional agent that reviews pull requests in the review column. }
+        maxConcurrent: { type: integer, minimum: 1, maximum: 5, description: Auto-pickup waits while this many sessions in the project are unfinished. }
+        blockerMode: { $ref: '#/components/schemas/AutoPickupBlockerMode' }
+        maxReviewRounds: { type: integer, minimum: 1, maximum: 10, description: Maximum automatic review rounds before stopping rework. }
+        mergeOnApprove: { type: boolean, description: When true, mark draft pull requests ready and merge them on GitHub when the reviewer approves. }
+        enabledBy: { $ref: '#/components/schemas/Person' }
+        updatedAt: { type: string, format: date-time }
+    ProjectAgentAutoPickupInput:
+      type: object
+      additionalProperties: false
+      required: [enabled, agentId, columnId, maxConcurrent, blockerMode]
+      properties:
+        enabled: { type: boolean }
+        agentId: { type: string, nullable: true, description: Required when enabled. }
+        columnId: { type: string, nullable: true, description: Required when enabled. Never a done column. }
+        inProgressColumnId: { type: string, nullable: true, description: Optional column to move issues into when picked up and when changes are requested. Never a done column. }
+        reviewColumnId: { type: string, nullable: true, description: Optional column to move issues into once a worker opens its pull request. Never a done column. }
+        doneColumnId: { type: string, nullable: true, description: Done column to move issues into when approved by the reviewer. }
+        reviewerAgentId: { type: string, nullable: true, description: Optional reviewer agent for issues in the review column. }
+        maxConcurrent: { type: integer, minimum: 1, maximum: 5 }
+        blockerMode: { $ref: '#/components/schemas/AutoPickupBlockerMode' }
+        maxReviewRounds: { type: integer, minimum: 1, maximum: 10 }
+        mergeOnApprove: { type: boolean }
     ProjectAgentNotesInput:
       type: object
       additionalProperties: false
@@ -4788,6 +4839,7 @@ components:
       properties:
         instructions: { type: string, maxLength: 10000 }
         repositories: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/ProjectAgentNotesInput' }, description: A linked repository that is left out keeps its notes. }
+        autoPickup: { $ref: '#/components/schemas/ProjectAgentAutoPickupInput' }
         expectedVersion: { type: integer, format: int64, minimum: 1 }
     AgentPull:
       type: object
@@ -4799,7 +4851,7 @@ components:
     AgentSession:
       type: object
       additionalProperties: false
-      required: [id, issueId, issueKey, agent, delegatedBy, state, tool, provider, model, maxMinutes, maxCostCents, usage, pulls, version, createdAt, updatedAt]
+      required: [id, issueId, issueKey, agent, delegatedBy, state, role, reviewRound, tool, provider, model, maxMinutes, maxCostCents, usage, pulls, version, createdAt, updatedAt]
       properties:
         id: { type: string }
         issueId: { type: string }
@@ -4807,6 +4859,9 @@ components:
         agent: { $ref: '#/components/schemas/Agent' }
         delegatedBy: { $ref: '#/components/schemas/Person' }
         state: { $ref: '#/components/schemas/AgentSessionState' }
+        role: { $ref: '#/components/schemas/AgentSessionRole' }
+        reviewVerdict: { $ref: '#/components/schemas/AgentReviewVerdict' }
+        reviewRound: { type: integer, minimum: 0 }
         tool: { $ref: '#/components/schemas/AgentTool' }
         provider: { type: string }
         model: { type: string }
@@ -4853,6 +4908,34 @@ components:
         delegate: { $ref: '#/components/schemas/Agent' }
         agents: { type: array, items: { $ref: '#/components/schemas/AgentOption' }, description: Agents allowed in this project. }
         session: { $ref: '#/components/schemas/AgentSession' }
+        autoPickup: { $ref: '#/components/schemas/IssueAutoPickup' }
+    IssueAutoPickupState:
+      type: string
+      enum: [waiting_on_blockers, ready, at_capacity, paused, unavailable]
+      x-enum-varnames: [AutoPickupWaitingOnBlockers, AutoPickupReady, AutoPickupAtCapacity, AutoPickupPaused, AutoPickupUnavailable]
+    IssueAutoPickupBlocker:
+      type: object
+      additionalProperties: false
+      required: [id, key, title, columnName]
+      properties:
+        id: { type: string }
+        key: { type: string }
+        title: { type: string }
+        columnName: { type: string }
+        sessionState: { $ref: '#/components/schemas/AgentSessionState' }
+    IssueAutoPickup:
+      type: object
+      description: Why an issue in the pickup column has no session yet. Missing when the project's auto-pickup does not concern the issue, or the issue already had a session.
+      additionalProperties: false
+      required: [state, blockerMode, blockers, activeSessions, maxConcurrent]
+      properties:
+        state: { $ref: '#/components/schemas/IssueAutoPickupState' }
+        agent: { $ref: '#/components/schemas/Agent' }
+        blockerMode: { $ref: '#/components/schemas/AutoPickupBlockerMode' }
+        blockers: { type: array, maxItems: 25, items: { $ref: '#/components/schemas/IssueAutoPickupBlocker' }, description: The first unresolved blockers. }
+        activeSessions: { type: integer, minimum: 0, description: Unfinished sessions in the project. }
+        maxConcurrent: { type: integer, minimum: 1, maximum: 5 }
+        reason: { type: string, description: What to fix when the state is unavailable. }
     DelegateIssueInput:
       type: object
       additionalProperties: false

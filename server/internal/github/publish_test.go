@@ -226,3 +226,84 @@ func TestTarballWithRevokedAccessEnds(t *testing.T) {
 		t.Fatalf("%d requests", n)
 	}
 }
+
+func TestPublishDraftPullStacksCommitOnExistingOpenPull(t *testing.T) {
+	fake, client, r := publisher(t)
+	first, err := client.PublishDraftPull(t.Context(), r, "main", "WR-1-agent-11111111", "WR-1 Fix add", "body",
+		[]Change{{Path: "src/calc.mjs", Content: []byte("step 1\n")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	head1, exists, err := client.branchRef(t.Context(), r, "WR-1-agent-11111111")
+	if err != nil || !exists {
+		t.Fatal(exists, err)
+	}
+
+	// Next loop starts from head1 and pushes a new commit onto the SAME branch & PR.
+	second, err := client.PublishDraftPullFrom(t.Context(), r, "main", head1, "WR-1-agent-11111111", "WR-1 Fix add", "body",
+		[]Change{{Path: "src/calc.mjs", Content: []byte("step 2\n")}, {Path: "src/test.mjs", Content: []byte("test\n")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Number != first.Number || second.URL != first.URL {
+		t.Fatalf("expected same PR, got %+v vs %+v", second, first)
+	}
+	if len(fake.PullsFor(r.FullName)) != 1 {
+		t.Fatalf("expected 1 PR, got %+v", fake.PullsFor(r.FullName))
+	}
+	head2, _, err := client.branchRef(t.Context(), r, "WR-1-agent-11111111")
+	if err != nil || head2 == head1 {
+		t.Fatalf("expected branch tip to advance from %s, got %s (%v)", head1, head2, err)
+	}
+	files, parents := fake.Commit(r.FullName, "WR-1-agent-11111111")
+	if !slices.Equal(parents, []string{head1}) || string(files["src/calc.mjs"].Content) != "step 2\n" || string(files["src/test.mjs"].Content) != "test\n" {
+		t.Fatalf("unexpected commit2: parents=%v files=%+v", parents, files)
+	}
+
+	// Retrying loop 2 with the same commit base and changes must not stack a duplicate commit.
+	updatesBefore := fake.Calls(githubtest.RouteUpdateRef)
+	retry, err := client.PublishDraftPullFrom(t.Context(), r, "main", head1, "WR-1-agent-11111111", "WR-1 Fix add", "body",
+		[]Change{{Path: "src/calc.mjs", Content: []byte("step 2\n")}, {Path: "src/test.mjs", Content: []byte("test\n")}})
+	if err != nil || retry.Number != first.Number {
+		t.Fatalf("retry=%+v err=%v", retry, err)
+	}
+	if fake.Calls(githubtest.RouteUpdateRef) != updatesBefore {
+		t.Fatalf("retry updated ref unnecessarily")
+	}
+}
+
+func TestContinuationBranchEligibility(t *testing.T) {
+	fake, client, r := publisher(t)
+
+	// Missing branch -> not continuable.
+	if sha, ok, err := client.ContinuationBranch(t.Context(), r, "missing-branch"); err != nil || ok || sha != "" {
+		t.Fatalf("missing: sha=%q ok=%v err=%v", sha, ok, err)
+	}
+
+	// Existing branch with no PR -> continuable.
+	fake.AddBranch(r.FullName, "WR-1-no-pr", strings.Repeat("a1", 20))
+	if sha, ok, err := client.ContinuationBranch(t.Context(), r, "WR-1-no-pr"); err != nil || !ok || sha != strings.Repeat("a1", 20) {
+		t.Fatalf("no-pr: sha=%q ok=%v err=%v", sha, ok, err)
+	}
+
+	// Existing branch with open draft PR -> continuable.
+	fake.AddBranch(r.FullName, "WR-1-open", strings.Repeat("b2", 20))
+	fake.UpsertPull(r.FullName, githubtest.Pull{Number: 1, State: "open", Draft: true, HeadBranch: "WR-1-open", BaseBranch: "main"})
+	if sha, ok, err := client.ContinuationBranch(t.Context(), r, "WR-1-open"); err != nil || !ok || sha != strings.Repeat("b2", 20) {
+		t.Fatalf("open: sha=%q ok=%v err=%v", sha, ok, err)
+	}
+
+	// Existing branch with merged PR -> NOT continuable.
+	fake.AddBranch(r.FullName, "WR-1-merged", strings.Repeat("c3", 20))
+	fake.UpsertPull(r.FullName, githubtest.Pull{Number: 2, State: "merged", HeadBranch: "WR-1-merged", BaseBranch: "main"})
+	if sha, ok, err := client.ContinuationBranch(t.Context(), r, "WR-1-merged"); err != nil || ok || sha != "" {
+		t.Fatalf("merged: sha=%q ok=%v err=%v", sha, ok, err)
+	}
+
+	// Existing branch with closed PR -> NOT continuable.
+	fake.AddBranch(r.FullName, "WR-1-closed", strings.Repeat("d4", 20))
+	fake.UpsertPull(r.FullName, githubtest.Pull{Number: 3, State: "closed", HeadBranch: "WR-1-closed", BaseBranch: "main"})
+	if sha, ok, err := client.ContinuationBranch(t.Context(), r, "WR-1-closed"); err != nil || ok || sha != "" {
+		t.Fatalf("closed: sha=%q ok=%v err=%v", sha, ok, err)
+	}
+}

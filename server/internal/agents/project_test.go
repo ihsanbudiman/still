@@ -136,6 +136,77 @@ func TestProjectAgents(t *testing.T) {
 	}
 }
 
+func TestProjectAutoPickupSettings(t *testing.T) {
+	s := setupPickup(t, agents.RunnerFake)
+	const path = "/projects/AP/agents"
+	got := s.settings()
+	if a := got.AutoPickup; a.Enabled || a.AgentId != nil || a.ColumnId != nil || a.MaxConcurrent != 1 || a.BlockerMode != api.AutoPickupBlockerDoneColumn || a.EnabledBy != nil {
+		t.Fatalf("wrong defaults: %+v", a)
+	}
+	if !got.Available || len(got.Agents) != 1 || got.Agents[0].Id != s.calvin.Id || len(got.Columns) != 4 {
+		t.Fatalf("%+v", got)
+	}
+	s.refuse(s.send(s.viewer, "PUT", path, s.input(nil)), 403, "forbidden")
+
+	// Only auto-pickup changes here. The version still moves, so that another open
+	// form cannot save over it.
+	stale := s.input(nil)
+	saved := s.save(s.member, func(in *api.ProjectAgentAutoPickupInput) { in.MaxConcurrent = 5 })
+	if a := saved.AutoPickup; saved.Version != 2 || !a.Enabled || *a.AgentId != s.calvin.Id || *a.ColumnId != s.column["To do"] || a.MaxConcurrent != 5 ||
+		a.EnabledBy == nil || a.EnabledBy.Id != s.member || a.UpdatedAt == nil {
+		t.Fatalf("%+v", saved)
+	}
+	s.refuse(s.send(s.owner, "PUT", path, stale), 409, "version_conflict")
+	s.check(`SELECT detail='Auto-pickup: Calvin from To do, at most 5 at a time, blockers resolved by done_column' FROM audit_log WHERE action='project.agents.updated'`)
+
+	// Leaving it out changes nothing, not even who stands behind it.
+	in := s.input(nil)
+	in.AutoPickup, in.Instructions = nil, "Run make test."
+	if kept := decode[api.ProjectAgentSettings](s.site, s.send(s.owner, "PUT", path, in), 200); kept.Version != 3 || !kept.AutoPickup.Enabled || kept.AutoPickup.EnabledBy.Id != s.member {
+		t.Fatalf("%+v", kept)
+	}
+	if taken := s.save(s.owner, nil); taken.Version != 4 || taken.AutoPickup.EnabledBy.Id != s.owner || taken.Instructions != "Run make test." {
+		t.Fatalf("%+v", taken)
+	}
+
+	stranger := s.agent("Huang")
+	other := s.value(`SELECT id FROM columns WHERE project_id=$1 AND position=0`, s.project("OT", api.Workspace).Id)
+	done, nobody := s.column["Done"], "nobody"
+	for name, c := range map[string]struct {
+		edit func(*api.ProjectAgentAutoPickupInput)
+		says string
+	}{
+		"no sessions":   {func(in *api.ProjectAgentAutoPickupInput) { in.MaxConcurrent = 0 }, "Choose 1–5"},
+		"many sessions": {func(in *api.ProjectAgentAutoPickupInput) { in.MaxConcurrent = 6 }, "Choose 1–5"},
+		"mode":          {func(in *api.ProjectAgentAutoPickupInput) { in.BlockerMode = "merged" }, "counts as resolved"},
+		"no agent":      {func(in *api.ProjectAgentAutoPickupInput) { in.AgentId = nil }, "Choose an agent"},
+		"no column":     {func(in *api.ProjectAgentAutoPickupInput) { in.ColumnId = nil }, "Choose a column"},
+		"stranger":      {func(in *api.ProjectAgentAutoPickupInput) { in.AgentId = &stranger.Id }, "allowed in this project"},
+		"person":        {func(in *api.ProjectAgentAutoPickupInput) { in.AgentId = &s.member }, "allowed in this project"},
+		"no ID":         {func(in *api.ProjectAgentAutoPickupInput) { in.AgentId = &nobody }, "allowed in this project"},
+		"done column":   {func(in *api.ProjectAgentAutoPickupInput) { in.ColumnId = &done }, "does not mean done"},
+		"other project": {func(in *api.ProjectAgentAutoPickupInput) { in.ColumnId = &other }, "does not mean done"},
+		"off, done":     {func(in *api.ProjectAgentAutoPickupInput) { in.Enabled, in.ColumnId = false, &done }, "does not mean done"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := s.send(s.member, "PUT", path, s.input(c.edit))
+			s.refuse(got, 400, "invalid_request")
+			if !strings.Contains(got.body, c.says) {
+				t.Fatal(got.body)
+			}
+		})
+	}
+	if got := s.settings(); got.Version != 4 || !got.AutoPickup.Enabled {
+		t.Fatal("a refused change was saved")
+	}
+	off := s.save(s.member, func(in *api.ProjectAgentAutoPickupInput) {
+		in.Enabled, in.AgentId, in.ColumnId, in.BlockerMode = false, nil, nil, api.AutoPickupBlockerSessionDone
+	})
+	if a := off.AutoPickup; a.Enabled || a.AgentId != nil || a.ColumnId != nil || a.BlockerMode != api.AutoPickupBlockerSessionDone || off.Version != 5 {
+		t.Fatalf("%+v", off)
+	}
+}
+
 // A session keeps the project's instructions as they were, and only its runner
 // gets to see them there.
 func TestProjectInstructionsAreFrozen(t *testing.T) {

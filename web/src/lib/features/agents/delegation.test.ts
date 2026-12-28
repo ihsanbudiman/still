@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   activityKindLabel,
+  autoPickupHint,
+  autoPickupStateLabel,
+  autoPickupStateTone,
   delegateInput,
   delegationPollInterval,
   formatCents,
@@ -11,6 +14,8 @@ import {
   isNearBottom,
   loadSessionDetail,
   promptProblem,
+  reviewVerdictLabel,
+  reviewVerdictTone,
   sessionPulls,
   sessionStateLabel,
   sessionStateTone,
@@ -18,7 +23,7 @@ import {
   splitFinishedActivities,
   toolLabel
 } from './delegation';
-import type { AgentActivity, AgentSessionDetail } from './delegation';
+import type { AgentActivity, AgentSessionDetail, IssueAutoPickup } from './delegation';
 
 describe('delegation instructions', () => {
   it('sends trimmed instructions and omits empty ones', () => {
@@ -46,6 +51,10 @@ describe('delegation state', () => {
     expect(sessionStateTone('needs_reply')).toBe('amber');
     expect(sessionStateTone('working')).toBe('blue');
     expect(sessionStateTone('stopped')).toBe('gray');
+    expect(reviewVerdictLabel('approved')).toBe('Approved');
+    expect(reviewVerdictLabel('changes_requested')).toBe('Changes requested');
+    expect(reviewVerdictTone('approved')).toBe('green');
+    expect(reviewVerdictTone('changes_requested')).toBe('amber');
   });
 
   it('polls only unfinished sessions while the page is visible', () => {
@@ -58,6 +67,57 @@ describe('delegation state', () => {
     expect(delegationPollInterval(false, 'working')).toBe(false);
     expect(delegationPollInterval(true, 'done')).toBe(false);
     expect(delegationPollInterval(true)).toBe(false);
+  });
+
+  it('polls while auto-pickup is about to start a session', () => {
+    expect(delegationPollInterval(true, undefined, 'ready')).toBe(3000);
+    expect(delegationPollInterval(true, undefined, 'at_capacity')).toBe(3000);
+    expect(delegationPollInterval(false, undefined, 'ready')).toBe(false);
+    // These change with an issue or a setting, which the board already watches.
+    expect(delegationPollInterval(true, undefined, 'waiting_on_blockers')).toBe(false);
+    expect(delegationPollInterval(true, undefined, 'paused')).toBe(false);
+    expect(delegationPollInterval(true, undefined, 'unavailable')).toBe(false);
+    expect(delegationPollInterval(true, 'done', 'ready')).toBe(false);
+  });
+
+  it('labels, tones and explains every auto-pickup state', () => {
+    const base: IssueAutoPickup = {
+      state: 'ready',
+      agent: { id: 'a1', name: 'Calvin', avatarColor: '#808080' },
+      blockerMode: 'done_column',
+      blockers: [],
+      activeSessions: 2,
+      maxConcurrent: 2
+    };
+    const shown = (extra: Partial<IssueAutoPickup>) => {
+      const value = { ...base, ...extra };
+      return [
+        autoPickupStateLabel(value.state),
+        autoPickupStateTone(value.state),
+        autoPickupHint(value)
+      ];
+    };
+    expect(shown({})).toEqual(['Ready', 'green', 'Calvin starts on this issue shortly.']);
+    expect(shown({ state: 'waiting_on_blockers' })).toEqual([
+      'Waiting on blockers',
+      'amber',
+      'Calvin starts when every blocker is in a done column.'
+    ]);
+    expect(shown({ state: 'waiting_on_blockers', blockerMode: 'session_done' })[2]).toBe(
+      'Calvin starts when every blocker is in a done column or its agent session is done.'
+    );
+    expect(shown({ state: 'at_capacity' })).toEqual([
+      'At capacity',
+      'blue',
+      '2 of 2 sessions in this project are in use. Calvin starts when one is free.'
+    ]);
+    expect(shown({ state: 'paused' }).slice(0, 2)).toEqual(['Paused', 'gray']);
+    expect(shown({ state: 'unavailable', reason: 'GitHub is not connected.' })).toEqual([
+      'Unavailable',
+      'red',
+      'GitHub is not connected.'
+    ]);
+    expect(shown({ state: 'unavailable', agent: undefined })[2]).toContain('cannot start');
   });
 
   it('counts only the bottom 32px as near the bottom', () => {
@@ -106,14 +166,65 @@ describe('delegation state', () => {
     expect(sessionPulls({})).toEqual([]);
     // Older sessions only have the one address.
     const url = 'https://github.com/acme/still/pull/7';
-    const single = [{ url, label: 'PR #7', fullLabel: 'PR #7' }];
-    expect(sessionPulls({ pullUrl: url })).toEqual(single);
-    expect(sessionPulls({ pullUrl: url, pulls: [] })).toEqual(single);
-    expect(sessionPulls({ pullUrl: url, pulls: [pull('acme/still', 7)] })).toEqual(single);
+    expect(sessionPulls({ pullUrl: url })).toEqual([
+      { repository: '', url, label: 'PR #7', fullLabel: 'PR #7' }
+    ]);
+    expect(sessionPulls({ pullUrl: url, pulls: [] })).toEqual([
+      { repository: '', url, label: 'PR #7', fullLabel: 'PR #7' }
+    ]);
+    expect(sessionPulls({ pullUrl: url, pulls: [pull('acme/still', 7)] })).toEqual([
+      { repository: 'acme/still', url, label: 'PR #7', fullLabel: 'PR #7' }
+    ]);
+    // Multi-repository projects name the repository even when only one PR opened.
+    expect(
+      sessionPulls({ pullUrl: url, pulls: [pull('acme/still', 7)] }, { multiRepo: true })
+    ).toEqual([{ repository: 'acme/still', url, label: 'still #7', fullLabel: 'acme/still #7' }]);
     const several = [pull('acme/aether', 1), pull('acme/still', 42)];
-    expect(sessionPulls({ pullUrl: several[0].url, pulls: several })).toEqual([
-      { url: several[0].url, label: 'aether #1', fullLabel: 'acme/aether #1' },
-      { url: several[1].url, label: 'still #42', fullLabel: 'acme/still #42' }
+    expect(
+      sessionPulls(
+        { pullUrl: several[0].url, pulls: several },
+        {
+          developmentPulls: [
+            {
+              number: 1,
+              title: 'Aether change',
+              url: several[0].url,
+              repository: 'acme/aether',
+              branch: 'ORB-1-agent',
+              state: 'merged',
+              checks: 'passed',
+              updatedAt: '2026-12-20T08:00:00Z'
+            },
+            {
+              number: 42,
+              title: 'Still change',
+              url: several[1].url,
+              repository: 'acme/still',
+              branch: 'ORB-1-agent',
+              state: 'draft',
+              checks: 'running',
+              updatedAt: '2026-12-20T08:00:00Z'
+            }
+          ]
+        }
+      )
+    ).toEqual([
+      {
+        repository: 'acme/aether',
+        url: several[0].url,
+        label: 'aether #1',
+        fullLabel: 'acme/aether #1',
+        state: 'merged',
+        checks: 'passed'
+      },
+      {
+        repository: 'acme/still',
+        url: several[1].url,
+        label: 'still #42',
+        fullLabel: 'acme/still #42',
+        state: 'draft',
+        checks: 'running'
+      }
     ]);
     const same = [pull('acme/api', 1), pull('beta/API', 2), pull('acme/web', 3)];
     expect(sessionPulls({ pulls: same }).map((p) => p.label)).toEqual([

@@ -80,6 +80,16 @@ type CreateRequest struct {
 	// AllowDomains are the only sites that the machine may reach.
 	AllowDomains []string
 	Key          ModelKey
+	// MCP holds an optional session-scoped Still MCP credential for sandboxes
+	// whose Credential Vault injects Authorization headers on egress.
+	MCP *MCPKey
+}
+
+// MCPKey binds a short-lived Still MCP bearer token to Still's host in a
+// Credential Vault so the sandbox only holds a placeholder value.
+type MCPKey struct {
+	Token string
+	Host  string
 }
 
 // ModelKey is how a machine uses the AI key without having it: the service adds

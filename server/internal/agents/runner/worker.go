@@ -30,9 +30,13 @@ const (
 	cleanBatch  = 10
 )
 
-// Options are for tests. The zero value is what the server uses.
+// Options configures the worker. Most fields have production defaults.
 type Options struct {
 	InstaBoxURL string
+	// MCPOrigin is the Still origin (without /mcp) reachable from sandboxes.
+	MCPOrigin string
+	// WrapUpTimeout bounds the handoff turn after a time or cost limit.
+	WrapUpTimeout time.Duration
 	// home replaces the folder on an InstaBox machine.
 	home string
 	// tick looks for work, beat renews a claim, poll reads the tool's log and
@@ -42,6 +46,10 @@ type Options struct {
 	tick, beat, poll, sweep, backoff, silence, full, keyWait time.Duration
 	// ready is how long an OpenSandbox machine may take to answer.
 	ready time.Duration
+	// rateLimitBackoff is the initial wait after a provider HTTP 429 error.
+	rateLimitBackoff time.Duration
+	// maxRateLimitRetries bounds consecutive provider 429 retries per session.
+	maxRateLimitRetries int
 	// archives limits the size of all repositories of a session together.
 	archives int
 }
@@ -69,6 +77,11 @@ func New(a *agents.Service, g *github.Service, o Options) *Worker {
 	set(&o.silence, 20*time.Second)
 	set(&o.full, time.Minute)
 	set(&o.keyWait, 30*time.Second)
+	set(&o.WrapUpTimeout, 2*time.Minute)
+	set(&o.rateLimitBackoff, 15*time.Second)
+	if o.maxRateLimitRetries == 0 {
+		o.maxRateLimitRetries = 12
+	}
 	if o.archives == 0 {
 		o.archives = maxArchiveBytes
 	}
@@ -84,6 +97,10 @@ func (w *Worker) Run(ctx context.Context) {
 	group.Go(func() { every(ctx, w.o.tick, func() { w.deleteLeftovers(ctx) }) })
 	group.Go(func() { every(ctx, w.o.sweep, func() { w.sweep(ctx) }) })
 	every(ctx, w.o.tick, func() {
+		// First, so that what it starts is claimed in the same round.
+		if _, err := w.agents.TickAutoPickup(ctx); err != nil && ctx.Err() == nil {
+			w.logOnce("agents: auto-pickup could not start sessions: %s", describe(err))
+		}
 		for ctx.Err() == nil {
 			job, err := w.agents.Claim(ctx)
 			if err != nil && ctx.Err() == nil {
@@ -338,6 +355,9 @@ func (w *Worker) deleteMachine(ctx context.Context, box Backend, m agents.Machin
 // sweep looks for machines that no session needs, in every connected
 // workspace. It finds what a crash between two steps left behind.
 func (w *Worker) sweep(ctx context.Context) {
+	if err := w.agents.SweepSessionTokens(ctx); err != nil && ctx.Err() == nil {
+		w.logOnce("agents: expired session tokens could not be swept: %s", describe(err))
+	}
 	connections, err := w.agents.Connections(ctx)
 	if err != nil {
 		if ctx.Err() == nil {

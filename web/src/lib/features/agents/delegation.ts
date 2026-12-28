@@ -1,4 +1,5 @@
 import type { components } from '$lib/api/schema';
+import type { GithubChecks, GithubPullState, IssuePull } from '../issues/development';
 
 export type IssueDelegation = components['schemas']['IssueDelegation'];
 export type AgentSession = components['schemas']['AgentSession'];
@@ -7,6 +8,11 @@ export type AgentActivity = components['schemas']['AgentActivity'];
 export type AgentOption = components['schemas']['AgentOption'];
 export type DelegateIssueInput = components['schemas']['DelegateIssueInput'];
 export type AgentSessionState = components['schemas']['AgentSessionState'];
+export type AgentSessionRole = components['schemas']['AgentSessionRole'];
+export type AgentReviewVerdict = components['schemas']['AgentReviewVerdict'];
+export type IssueAutoPickup = components['schemas']['IssueAutoPickup'];
+export type IssueAutoPickupBlocker = components['schemas']['IssueAutoPickupBlocker'];
+export type IssueAutoPickupState = components['schemas']['IssueAutoPickupState'];
 
 export const SESSION_STATE_LABELS: Record<AgentSessionState, string> = {
   queued: 'Queued',
@@ -35,6 +41,14 @@ export function sessionStateLabel(state: AgentSessionState) {
   return SESSION_STATE_LABELS[state] ?? state;
 }
 
+export function reviewVerdictLabel(verdict: AgentReviewVerdict) {
+  return verdict === 'approved' ? 'Approved' : 'Changes requested';
+}
+
+export function reviewVerdictTone(verdict: AgentReviewVerdict) {
+  return verdict === 'approved' ? 'green' : 'amber';
+}
+
 export function sessionStateTone(state: AgentSessionState) {
   switch (state) {
     case 'done':
@@ -54,8 +68,72 @@ export function sessionUnfinished(state: AgentSessionState) {
   return state === 'queued' || state === 'working' || state === 'needs_reply';
 }
 
-export function delegationPollInterval(visible: boolean, state?: AgentSessionState) {
-  return visible && state && sessionUnfinished(state) ? 3000 : false;
+// Auto-pickup can start a session at any moment once nothing blocks the issue.
+export function delegationPollInterval(
+  visible: boolean,
+  state?: AgentSessionState,
+  autoPickupState?: IssueAutoPickupState
+) {
+  const expecting = state
+    ? sessionUnfinished(state)
+    : autoPickupState === 'ready' || autoPickupState === 'at_capacity';
+  return visible && expecting ? 3000 : false;
+}
+
+export function autoPickupStateLabel(state: IssueAutoPickupState) {
+  switch (state) {
+    case 'waiting_on_blockers':
+      return 'Waiting on blockers';
+    case 'ready':
+      return 'Ready';
+    case 'at_capacity':
+      return 'At capacity';
+    case 'paused':
+      return 'Paused';
+    case 'unavailable':
+      return 'Unavailable';
+  }
+}
+
+export function autoPickupStateTone(state: IssueAutoPickupState) {
+  switch (state) {
+    case 'waiting_on_blockers':
+      return 'amber';
+    case 'ready':
+      return 'green';
+    case 'at_capacity':
+      return 'blue';
+    case 'unavailable':
+      return 'red';
+    default:
+      return 'gray';
+  }
+}
+
+/** Why the agent has not started yet, in one sentence. */
+export function autoPickupHint({
+  state,
+  agent,
+  blockerMode,
+  activeSessions,
+  maxConcurrent,
+  reason
+}: IssueAutoPickup) {
+  const name = agent?.name ?? 'The agent';
+  switch (state) {
+    case 'waiting_on_blockers':
+      return blockerMode === 'done_column'
+        ? `${name} starts when every blocker is in a done column.`
+        : `${name} starts when every blocker is in a done column or its agent session is done.`;
+    case 'ready':
+      return `${name} starts on this issue shortly.`;
+    case 'at_capacity':
+      return `${activeSessions} of ${maxConcurrent} sessions in this project are in use. ${name} starts when one is free.`;
+    case 'paused':
+      return `${name} is paused and starts nothing until an administrator resumes it.`;
+    case 'unavailable':
+      return reason || 'Auto-pickup cannot start agents at the moment.';
+  }
 }
 
 export const NEAR_BOTTOM_PX = 32;
@@ -126,25 +204,84 @@ export function formatPullLabel(url: string) {
   return 'Pull request';
 }
 
-export type SessionPull = { url: string; label: string; fullLabel: string };
+export type SessionPull = {
+  repository: string;
+  url: string;
+  label: string;
+  fullLabel: string;
+  state?: GithubPullState;
+  checks?: GithubChecks;
+};
 
-// One pull request keeps its short label. Several say whose they are, in label
-// with the owner only where two repositories have the same short name.
-export function sessionPulls({
-  pulls,
-  pullUrl
-}: Pick<AgentSession, 'pullUrl'> & Partial<Pick<AgentSession, 'pulls'>>): SessionPull[] {
+function pullNumberFromUrl(url: string) {
+  try {
+    const match = new URL(url).pathname.match(/\/pull\/(\d+)(?:\/|$)/);
+    return match ? Number(match[1]) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function matchDevelopmentPull(
+  pull: { repository: string; url: string },
+  developmentPulls?: readonly IssuePull[]
+) {
+  if (!developmentPulls?.length) return undefined;
+  const byUrl = developmentPulls.find((item) => item.url === pull.url);
+  if (byUrl) return byUrl;
+  const number = pullNumberFromUrl(pull.url);
+  if (!number || !pull.repository) return undefined;
+  const target = pull.repository.toLowerCase();
+  return developmentPulls.find(
+    (item) => item.number === number && item.repository.toLowerCase() === target
+  );
+}
+
+// One pull request keeps its short label in single-repository projects.
+// Multiple pull requests (or a multi-repository project) name the repository,
+// adding the owner only when two repositories share the same short name.
+export function sessionPulls(
+  { pulls, pullUrl }: Pick<AgentSession, 'pullUrl'> & Partial<Pick<AgentSession, 'pulls'>>,
+  options?: {
+    multiRepo?: boolean;
+    developmentPulls?: readonly IssuePull[];
+  }
+): SessionPull[] {
   const known = pulls?.length ? pulls : pullUrl ? [{ repository: '', url: pullUrl }] : [];
   if (known.length === 1) {
-    const label = formatPullLabel(known[0].url);
-    return [{ url: known[0].url, label, fullLabel: label }];
+    const { repository, url } = known[0];
+    const matched = matchDevelopmentPull(known[0], options?.developmentPulls);
+    const repo = repository || matched?.repository || '';
+    const baseLabel = formatPullLabel(url);
+    const number = baseLabel.replace(/^PR /, '');
+    const showRepo = !!options?.multiRepo && !!repo;
+    const short = repo.slice(repo.lastIndexOf('/') + 1);
+    const label = showRepo ? `${short} ${number}` : baseLabel;
+    const fullLabel = showRepo ? `${repo} ${number}` : baseLabel;
+    return [
+      {
+        repository: repo,
+        url,
+        label,
+        fullLabel,
+        ...(matched ? { state: matched.state, checks: matched.checks } : {})
+      }
+    ];
   }
   const short = known.map(({ repository }) => repository.slice(repository.lastIndexOf('/') + 1));
-  return known.map(({ repository, url }, i) => {
+  return known.map((entry, i) => {
+    const { repository, url } = entry;
+    const matched = matchDevelopmentPull(entry, options?.developmentPulls);
     const number = formatPullLabel(url).replace(/^PR /, '');
     const shared = short.filter((s) => s.toLowerCase() === short[i].toLowerCase()).length > 1;
     const fullLabel = `${repository} ${number}`;
-    return { url, label: shared ? fullLabel : `${short[i]} ${number}`, fullLabel };
+    return {
+      repository,
+      url,
+      label: shared ? fullLabel : `${short[i]} ${number}`,
+      fullLabel,
+      ...(matched ? { state: matched.state, checks: matched.checks } : {})
+    };
   });
 }
 

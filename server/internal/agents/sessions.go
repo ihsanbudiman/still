@@ -57,7 +57,7 @@ func authorizeRead(ctx context.Context, tx *change.Tx, resolve func(context.Cont
 
 // Members see what runs and who receives the code. The instructions and the
 // key name stay with administrators.
-const sessionQuery = `SELECT s.id,s.issue_id,p.key||'-'||i.number,a.id,a.name,a.avatar_color,d.id,d.name,s.state,
+const sessionQuery = `SELECT s.id,s.issue_id,p.key||'-'||i.number,a.id,a.name,a.avatar_color,d.id,d.name,s.state,s.role,s.review_verdict,s.review_round,
 	s.settings->>'tool',s.settings->>'provider',s.settings->>'model',(s.settings->>'maxMinutes')::int,(s.settings->>'maxCostCents')::int,nullif(s.settings->>'prompt',''),
 	s.input_tokens,s.output_tokens,s.cost_cents,s.active_seconds,s.pull_url,
 	coalesce((SELECT jsonb_agg(jsonb_build_object('repository',r.full_name,'url',r.pull_url) ORDER BY r.position) FROM agent_session_repositories r
@@ -68,6 +68,7 @@ const sessionQuery = `SELECT s.id,s.issue_id,p.key||'-'||i.number,a.id,a.name,a.
 func scanSession(row pgx.Row) (api.AgentSession, error) {
 	var s api.AgentSession
 	err := row.Scan(&s.Id, &s.IssueId, &s.IssueKey, &s.Agent.Id, &s.Agent.Name, &s.Agent.AvatarColor, &s.DelegatedBy.Id, &s.DelegatedBy.Name, &s.State,
+		&s.Role, &s.ReviewVerdict, &s.ReviewRound,
 		&s.Tool, &s.Provider, &s.Model, &s.MaxMinutes, &s.MaxCostCents, &s.Prompt,
 		&s.Usage.InputTokens, &s.Usage.OutputTokens, &s.Usage.CostCents, &s.Usage.ActiveSeconds, &s.PullUrl, &s.Pulls, &s.Version,
 		&s.CreatedAt, &s.StartedAt, &s.UpdatedAt, &s.FinishedAt)
@@ -142,8 +143,8 @@ func ForProject(ctx context.Context, tx *change.Tx, project string) ([]api.Proje
 	})
 }
 
-func loadDelegation(ctx context.Context, tx *change.Tx, issue string, available bool) (api.IssueDelegation, error) {
-	out := api.IssueDelegation{Available: available}
+func (s *Service) loadDelegation(ctx context.Context, tx *change.Tx, issue string) (api.IssueDelegation, error) {
+	out := api.IssueDelegation{Available: s.available()}
 	var id, name, color *string
 	err := tx.DB().QueryRow(ctx, `SELECT u.id,u.name,u.avatar_color FROM issues i LEFT JOIN users u ON u.id=i.delegate_id
 		WHERE i.project_id=$1 AND i.id=$2 AND i.deleted_at IS NULL`, tx.ProjectID, issue).Scan(&id, &name, &color)
@@ -168,7 +169,8 @@ func loadDelegation(ctx context.Context, tx *change.Tx, issue string, available 
 	}
 	latest, err := scanSession(tx.DB().QueryRow(ctx, sessionQuery+`AND s.issue_id=$2 ORDER BY s.created_at DESC,s.id DESC LIMIT 1`, tx.ProjectID, issue))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return out, nil
+		out.AutoPickup, err = s.loadIssueAutoPickup(ctx, tx, issue)
+		return out, err
 	}
 	out.Session = &latest
 	return out, err
@@ -179,7 +181,7 @@ func (s *Service) issueDelegation(ctx context.Context, tx *change.Tx, r *http.Re
 	if err := authorizeRead(ctx, tx, resolveIssue(id)); err != nil {
 		return nil, err
 	}
-	return loadDelegation(ctx, tx, id, s.available())
+	return s.loadDelegation(ctx, tx, id)
 }
 
 func (s *Service) delegate(ctx context.Context, tx *change.Tx, in api.DelegateIssueInput, issue string) (any, error) {
@@ -193,11 +195,24 @@ func (s *Service) delegate(ctx context.Context, tx *change.Tx, in api.DelegateIs
 	return s.startSession(ctx, tx, issue, in.AgentId, prompt, "")
 }
 
-// startSession opens one session with a frozen copy of the agent's settings.
+// startSession opens a session that a person asked for.
+func (s *Service) startSession(ctx context.Context, tx *change.Tx, issue, agentID, prompt, from string) (api.IssueDelegation, error) {
+	return s.startSessionWith(ctx, tx, issue, agentID, prompt, startOptions{verb: "Delegated to", suffix: from, action: "agent.delegated"})
+}
+
+// startOptions say how a session came about. Its first entry reads verb, the
+// agent's name and suffix. action is for the audit log.
+type startOptions struct {
+	verb, suffix, action string
+	role                 api.AgentSessionRole
+	reviewRound          int
+}
+
+// startSessionWith opens one session with a frozen copy of the agent's settings.
 // The assignee does not change: a person still owns the result. The worker
 // looks for queued sessions by itself, so nothing has to wake it. A refusal
 // that change.Reason explains has written nothing.
-func (s *Service) startSession(ctx context.Context, tx *change.Tx, issue, agentID, prompt, from string) (api.IssueDelegation, error) {
+func (s *Service) startSessionWith(ctx context.Context, tx *change.Tx, issue, agentID, prompt string, o startOptions) (api.IssueDelegation, error) {
 	var none api.IssueDelegation
 	before, err := tx.Q.LiveIssue(ctx, store.LiveIssueParams{ProjectID: tx.ProjectID, ID: issue})
 	if err != nil {
@@ -239,12 +254,16 @@ func (s *Service) startSession(ctx context.Context, tx *change.Tx, issue, agentI
 	if frozen.Endpoint, err = loadEndpoint(ctx, tx, frozen.Provider, frozen.Model); err != nil {
 		return none, err
 	}
+	role := o.role
+	if role == "" {
+		role = api.AgentSessionRoleWorker
+	}
 	// The project lock already puts two delegations in order. The unique index
 	// holds even for code that forgets it.
 	var session string
-	err = tx.DB().QueryRow(ctx, `INSERT INTO agent_sessions(workspace_id,project_id,issue_id,agent_id,delegated_by,settings)
-		VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (issue_id) WHERE `+unfinished+` DO NOTHING RETURNING id`,
-		tx.Actor.WorkspaceID, tx.ProjectID, before.ID, agent, tx.Actor.UserID, frozen).Scan(&session)
+	err = tx.DB().QueryRow(ctx, `INSERT INTO agent_sessions(workspace_id,project_id,issue_id,agent_id,delegated_by,settings,role,review_round)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (issue_id) WHERE `+unfinished+` DO NOTHING RETURNING id`,
+		tx.Actor.WorkspaceID, tx.ProjectID, before.ID, agent, tx.Actor.UserID, frozen, role, o.reviewRound).Scan(&session)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return none, change.Conflict("session_active", "An agent is already working on this issue. Stop that session first.")
 	}
@@ -261,14 +280,14 @@ func (s *Service) startSession(ctx context.Context, tx *change.Tx, issue, agentI
 	if err := tx.Record(ctx, "api", "delegate", change.Transition{Before: &before, After: after}); err != nil {
 		return none, err
 	}
-	if err := addActivity(ctx, tx, session, api.AgentActivityNote, "Delegated to "+frozen.Name+from+"."); err != nil {
+	if err := addActivity(ctx, tx, session, api.AgentActivityNote, o.verb+" "+frozen.Name+o.suffix+"."); err != nil {
 		return none, err
 	}
-	out, err := loadDelegation(ctx, tx, before.ID, true)
+	out, err := s.loadDelegation(ctx, tx, before.ID)
 	if err != nil {
 		return none, err
 	}
-	if err := record(ctx, tx, "agent.delegated", out.Session.IssueKey, "Delegated to "+frozen.Name); err != nil {
+	if err := record(ctx, tx, o.action, out.Session.IssueKey, o.verb+" "+frozen.Name); err != nil {
 		return none, err
 	}
 	// The assignee still owns the result, so tell them as well as the watchers.
@@ -349,6 +368,9 @@ func stopWhere(ctx context.Context, tx *change.Tx, condition, reason string, arg
 				leased_until=NULL,due_at=statement_timestamp(),failures=0
 			WHERE s.workspace_id=$1 AND s.`+unfinished+` AND `+condition+`
 			RETURNING s.id,s.workspace_id,s.project_id,s.issue_id,s.delegated_by
+		), revoked AS (
+			UPDATE agent_session_tokens SET revoked_at=statement_timestamp()
+			WHERE session_id IN (SELECT id FROM stopped) AND revoked_at IS NULL
 		), noted AS (
 			INSERT INTO agent_activities(workspace_id,project_id,session_id,seq,kind,body,author_id)
 			SELECT workspace_id,project_id,id,(SELECT coalesce(max(seq),0)+1 FROM agent_activities a WHERE a.session_id=stopped.id),'note',$2,$3 FROM stopped

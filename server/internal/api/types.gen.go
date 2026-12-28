@@ -58,6 +58,24 @@ func (e AgentProtocol) Valid() bool {
 	}
 }
 
+// Defines values for AgentReviewVerdict.
+const (
+	AgentReviewApproved         AgentReviewVerdict = "approved"
+	AgentReviewChangesRequested AgentReviewVerdict = "changes_requested"
+)
+
+// Valid indicates whether the value is a known member of the AgentReviewVerdict enum.
+func (e AgentReviewVerdict) Valid() bool {
+	switch e {
+	case AgentReviewApproved:
+		return true
+	case AgentReviewChangesRequested:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AgentSandboxProvider.
 const (
 	SandboxInstaBox    AgentSandboxProvider = "instabox"
@@ -70,6 +88,24 @@ func (e AgentSandboxProvider) Valid() bool {
 	case SandboxInstaBox:
 		return true
 	case SandboxOpenSandbox:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentSessionRole.
+const (
+	AgentSessionRoleReview AgentSessionRole = "review"
+	AgentSessionRoleWorker AgentSessionRole = "worker"
+)
+
+// Valid indicates whether the value is a known member of the AgentSessionRole enum.
+func (e AgentSessionRole) Valid() bool {
+	switch e {
+	case AgentSessionRoleReview:
+		return true
+	case AgentSessionRoleWorker:
 		return true
 	default:
 		return false
@@ -322,6 +358,24 @@ func (e AssistantStepStatus) Valid() bool {
 	case AssistantStepStatusFailed:
 		return true
 	case AssistantStepStatusRunning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AutoPickupBlockerMode.
+const (
+	AutoPickupBlockerDoneColumn  AutoPickupBlockerMode = "done_column"
+	AutoPickupBlockerSessionDone AutoPickupBlockerMode = "session_done"
+)
+
+// Valid indicates whether the value is a known member of the AutoPickupBlockerMode enum.
+func (e AutoPickupBlockerMode) Valid() bool {
+	switch e {
+	case AutoPickupBlockerDoneColumn:
+		return true
+	case AutoPickupBlockerSessionDone:
 		return true
 	default:
 		return false
@@ -643,6 +697,33 @@ func (e GithubRuleEvent) Valid() bool {
 	case GithubPullMerged:
 		return true
 	case GithubPullOpened:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IssueAutoPickupState.
+const (
+	AutoPickupAtCapacity        IssueAutoPickupState = "at_capacity"
+	AutoPickupPaused            IssueAutoPickupState = "paused"
+	AutoPickupReady             IssueAutoPickupState = "ready"
+	AutoPickupUnavailable       IssueAutoPickupState = "unavailable"
+	AutoPickupWaitingOnBlockers IssueAutoPickupState = "waiting_on_blockers"
+)
+
+// Valid indicates whether the value is a known member of the IssueAutoPickupState enum.
+func (e IssueAutoPickupState) Valid() bool {
+	switch e {
+	case AutoPickupAtCapacity:
+		return true
+	case AutoPickupPaused:
+		return true
+	case AutoPickupReady:
+		return true
+	case AutoPickupUnavailable:
+		return true
+	case AutoPickupWaitingOnBlockers:
 		return true
 	default:
 		return false
@@ -1177,6 +1258,9 @@ type AgentPull struct {
 	Url        string `json:"url"`
 }
 
+// AgentReviewVerdict defines model for AgentReviewVerdict.
+type AgentReviewVerdict string
+
 // AgentSandboxProvider The service that runs the machines of agents.
 type AgentSandboxProvider string
 
@@ -1201,13 +1285,16 @@ type AgentSession struct {
 	PullUrl *string `json:"pullUrl,omitempty"`
 
 	// Pulls One draft pull request for each repository that the agent changed.
-	Pulls     []AgentPull       `json:"pulls"`
-	StartedAt *time.Time        `json:"startedAt,omitempty"`
-	State     AgentSessionState `json:"state"`
-	Tool      AgentTool         `json:"tool"`
-	UpdatedAt time.Time         `json:"updatedAt"`
-	Usage     AgentUsage        `json:"usage"`
-	Version   int64             `json:"version"`
+	Pulls         []AgentPull         `json:"pulls"`
+	ReviewRound   int                 `json:"reviewRound"`
+	ReviewVerdict *AgentReviewVerdict `json:"reviewVerdict,omitempty"`
+	Role          AgentSessionRole    `json:"role"`
+	StartedAt     *time.Time          `json:"startedAt,omitempty"`
+	State         AgentSessionState   `json:"state"`
+	Tool          AgentTool           `json:"tool"`
+	UpdatedAt     time.Time           `json:"updatedAt"`
+	Usage         AgentUsage          `json:"usage"`
+	Version       int64               `json:"version"`
 }
 
 // AgentSessionDetail defines model for AgentSessionDetail.
@@ -1219,6 +1306,9 @@ type AgentSessionDetail struct {
 	NextAfter *int         `json:"nextAfter,omitempty"`
 	Session   AgentSession `json:"session"`
 }
+
+// AgentSessionRole defines model for AgentSessionRole.
+type AgentSessionRole string
 
 // AgentSessionState defines model for AgentSessionState.
 type AgentSessionState string
@@ -1419,6 +1509,9 @@ type AuditPage struct {
 	Items      []AuditEntry `json:"items"`
 	NextBefore *string      `json:"nextBefore,omitempty"`
 }
+
+// AutoPickupBlockerMode When a blocking issue counts as resolved. done_column means it is in a done column. session_done also accepts that its latest agent session is done.
+type AutoPickupBlockerMode string
 
 // BatchResult defines model for BatchResult.
 type BatchResult struct {
@@ -2302,6 +2395,36 @@ type Issue struct {
 	UpdatedAt       time.Time   `json:"updatedAt"`
 }
 
+// IssueAutoPickup Why an issue in the pickup column has no session yet. Missing when the project's auto-pickup does not concern the issue, or the issue already had a session.
+type IssueAutoPickup struct {
+	// ActiveSessions Unfinished sessions in the project.
+	ActiveSessions int    `json:"activeSessions"`
+	Agent          *Agent `json:"agent,omitempty"`
+
+	// BlockerMode When a blocking issue counts as resolved. done_column means it is in a done column. session_done also accepts that its latest agent session is done.
+	BlockerMode AutoPickupBlockerMode `json:"blockerMode"`
+
+	// Blockers The first unresolved blockers.
+	Blockers      []IssueAutoPickupBlocker `json:"blockers"`
+	MaxConcurrent int                      `json:"maxConcurrent"`
+
+	// Reason What to fix when the state is unavailable.
+	Reason *string              `json:"reason,omitempty"`
+	State  IssueAutoPickupState `json:"state"`
+}
+
+// IssueAutoPickupBlocker defines model for IssueAutoPickupBlocker.
+type IssueAutoPickupBlocker struct {
+	ColumnName   string             `json:"columnName"`
+	Id           string             `json:"id"`
+	Key          string             `json:"key"`
+	SessionState *AgentSessionState `json:"sessionState,omitempty"`
+	Title        string             `json:"title"`
+}
+
+// IssueAutoPickupState defines model for IssueAutoPickupState.
+type IssueAutoPickupState string
+
 // IssueBranch defines model for IssueBranch.
 type IssueBranch struct {
 	Name       string `json:"name"`
@@ -2334,6 +2457,9 @@ type IssueComment struct {
 type IssueDelegation struct {
 	// Agents Agents allowed in this project.
 	Agents []AgentOption `json:"agents"`
+
+	// AutoPickup Why an issue in the pickup column has no session yet. Missing when the project's auto-pickup does not concern the issue, or the issue already had a session.
+	AutoPickup *IssueAutoPickup `json:"autoPickup,omitempty"`
 
 	// Available False when this server has nothing that can run agents.
 	Available bool          `json:"available"`
@@ -2602,6 +2728,69 @@ type ProjectAgent struct {
 	Paused      bool   `json:"paused"`
 }
 
+// ProjectAgentAutoPickup defines model for ProjectAgentAutoPickup.
+type ProjectAgentAutoPickup struct {
+	AgentId *string `json:"agentId"`
+
+	// BlockerMode When a blocking issue counts as resolved. done_column means it is in a done column. session_done also accepts that its latest agent session is done.
+	BlockerMode AutoPickupBlockerMode `json:"blockerMode"`
+
+	// ColumnId The column that is watched for issues to start on.
+	ColumnId *string `json:"columnId"`
+
+	// DoneColumnId Optional done column to move issues into when the reviewer approves.
+	DoneColumnId *string `json:"doneColumnId"`
+	Enabled      bool    `json:"enabled"`
+	EnabledBy    *Person `json:"enabledBy,omitempty"`
+
+	// InProgressColumnId Optional column to move issues into when picked up and when a reviewer requests changes.
+	InProgressColumnId *string `json:"inProgressColumnId"`
+
+	// MaxConcurrent Auto-pickup waits while this many sessions in the project are unfinished.
+	MaxConcurrent int `json:"maxConcurrent"`
+
+	// MaxReviewRounds Maximum automatic review rounds before stopping rework.
+	MaxReviewRounds int `json:"maxReviewRounds"`
+
+	// MergeOnApprove When true
+	MergeOnApprove bool `json:"mergeOnApprove"`
+
+	// ReviewColumnId Optional column to move issues into once a worker session opens its pull request.
+	ReviewColumnId *string `json:"reviewColumnId"`
+
+	// ReviewerAgentId Optional agent that reviews pull requests in the review column.
+	ReviewerAgentId *string    `json:"reviewerAgentId"`
+	UpdatedAt       *time.Time `json:"updatedAt,omitempty"`
+}
+
+// ProjectAgentAutoPickupInput defines model for ProjectAgentAutoPickupInput.
+type ProjectAgentAutoPickupInput struct {
+	// AgentId Required when enabled.
+	AgentId *string `json:"agentId"`
+
+	// BlockerMode When a blocking issue counts as resolved. done_column means it is in a done column. session_done also accepts that its latest agent session is done.
+	BlockerMode AutoPickupBlockerMode `json:"blockerMode"`
+
+	// ColumnId Required when enabled. Never a done column.
+	ColumnId *string `json:"columnId"`
+
+	// DoneColumnId Done column to move issues into when approved by the reviewer.
+	DoneColumnId *string `json:"doneColumnId"`
+	Enabled      bool    `json:"enabled"`
+
+	// InProgressColumnId Optional column to move issues into when picked up and when changes are requested. Never a done column.
+	InProgressColumnId *string `json:"inProgressColumnId"`
+	MaxConcurrent      int     `json:"maxConcurrent"`
+	MaxReviewRounds    *int    `json:"maxReviewRounds,omitempty"`
+	MergeOnApprove     *bool   `json:"mergeOnApprove,omitempty"`
+
+	// ReviewColumnId Optional column to move issues into once a worker opens its pull request. Never a done column.
+	ReviewColumnId *string `json:"reviewColumnId"`
+
+	// ReviewerAgentId Optional reviewer agent for issues in the review column.
+	ReviewerAgentId *string `json:"reviewerAgentId"`
+}
+
 // ProjectAgentNotesInput defines model for ProjectAgentNotesInput.
 type ProjectAgentNotesInput struct {
 	Id string `json:"id"`
@@ -2626,7 +2815,16 @@ type ProjectAgentRepository struct {
 
 // ProjectAgentSettings defines model for ProjectAgentSettings.
 type ProjectAgentSettings struct {
-	GithubConnected bool `json:"githubConnected"`
+	// Agents Agents allowed in this project.
+	Agents     []ProjectAgent         `json:"agents"`
+	AutoPickup ProjectAgentAutoPickup `json:"autoPickup"`
+
+	// Available False when this server has nothing that can run agents.
+	Available bool `json:"available"`
+
+	// Columns The board columns in their order.
+	Columns         []Column `json:"columns"`
+	GithubConnected bool     `json:"githubConnected"`
 
 	// Instructions What every agent is told when it starts on an issue in this project.
 	Instructions string `json:"instructions"`
@@ -3012,8 +3210,9 @@ type UpdateMemberInput struct {
 
 // UpdateProjectAgentsInput defines model for UpdateProjectAgentsInput.
 type UpdateProjectAgentsInput struct {
-	ExpectedVersion int64  `json:"expectedVersion"`
-	Instructions    string `json:"instructions"`
+	AutoPickup      *ProjectAgentAutoPickupInput `json:"autoPickup,omitempty"`
+	ExpectedVersion int64                        `json:"expectedVersion"`
+	Instructions    string                       `json:"instructions"`
 
 	// Repositories A linked repository that is left out keeps its notes.
 	Repositories []ProjectAgentNotesInput `json:"repositories"`

@@ -268,7 +268,8 @@ cp "$PI_CODING_AGENT_DIR/models.json" "$STILL_DIR/models"
 		t.Fatalf("wrong progress: %+v", note)
 	}
 	dir := instaboxtest.Home + "/" + id
-	if args := string(s.box.Read(machine, dir+"/args")); args != "--mode\njson\n--provider\nstill\n--model\n"+piModel+"\n--no-session\n--no-approve\n--no-extensions\n" {
+	if args := string(s.box.Read(machine, dir+"/args")); !strings.HasPrefix(args, "--mode\njson\n--provider\nstill\n--model\n"+piModel+"\n--session-dir\n") ||
+		!strings.HasSuffix(args, "/"+id+"/pi-sessions\n--no-approve\n--no-extensions\n") {
 		t.Fatalf("wrong command: %q", args)
 	}
 	if received := string(s.box.Read(machine, dir+"/received")); !strings.Contains(received, "WR-1: Fix add") || !strings.Contains(received, "Always add a test.") {
@@ -321,7 +322,14 @@ func TestPiRestartKeepsTheCost(t *testing.T) {
 }
 
 func TestPiStopsAtTheCostLimit(t *testing.T) {
-	s := setupPi(t, `trap 'echo stopped > "$STILL_DIR/stopped"; exit 143' TERM
+	s := setupPi(t, `for arg in "$@"; do
+  if [ "$arg" = --continue ]; then
+    echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"Done: updated calc.mjs. Left: add tests."}],"usage":{"input":100,"output":20,"cost":{"total":0.01}},"stopReason":"stop"}}'
+    echo '{"type":"agent_settled","aborted":false}'
+    exit 0
+  fi
+done
+trap 'echo stopped > "$STILL_DIR/stopped"; exit 143' TERM
 `+piWorks+fix+hold+piDone)
 	s.exec(`UPDATE agent_profiles SET max_cost_cents=9`)
 	id := s.delegate()
@@ -330,8 +338,15 @@ func TestPiStopsAtTheCostLimit(t *testing.T) {
 	s.start()
 	machine := s.running(id)
 	failed := s.reaches(id, api.AgentSessionFailed)
-	if text := s.last(id).Text; text != "Stopped at the cost limit of $0.09." || failed.Usage.CostCents != 10 || failed.PullUrl != nil {
-		t.Fatal(text, failed.Usage)
+	if text := s.last(id).Text; !strings.Contains(text, "Stopped at the cost limit of $0.09.") || failed.Usage.CostCents < 10 || failed.PullUrl == nil {
+		t.Fatal(text, failed.Usage, failed.PullUrl)
+	}
+	if len(s.hub.PullsFor(repoName)) != 1 {
+		t.Fatalf("expected work pushed on cost limit, got pulls=%+v", s.hub.PullsFor(repoName))
+	}
+	desc := s.value(`SELECT description FROM issues WHERE id=(SELECT issue_id FROM agent_sessions WHERE id=$1)`, id)
+	if !strings.Contains(desc, "Agent handoff") || !strings.Contains(desc, "WR-1-agent-"+id[:8]) {
+		t.Fatalf("ticket description missing handoff: %q", desc)
 	}
 	dir := instaboxtest.Home + "/" + id
 	s.until("Pi has stopped", func() bool { return s.box.Read(machine, dir+"/status") != nil })
@@ -369,10 +384,10 @@ func TestPiRunsThatEndWithoutAPull(t *testing.T) {
 		"provider error": {fix + `echo '{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"401: upstream apiKey=s3cr3tvalue refused"}}'
 echo '{"type":"agent_settled","aborted":false}'
 `, "Pi ended with an error."},
-		"crash":     {piWorks + fix + piDone + "exit 1\n", "Pi ended with an error."},
-		"killed":    {piWorks + "kill -9 $$\n", "Pi was killed"},
-		"time":      {piWorks + "exit 124\n", "time limit of 60 minutes"},
-		"overspent": {fix + strings.Replace(piDone, "0.0234", "5.01", 1), "cost limit of $5.00"},
+		"crash":                     {piWorks + fix + piDone + "exit 1\n", "Pi ended with an error."},
+		"killed":                    {piWorks + "kill -9 $$\n", "Pi was killed"},
+		"time":                      {piWorks + "exit 124\n", "time limit of 60 minutes"},
+		"overspent without changes": {strings.Replace(piDone, "0.0234", "5.01", 1), "cost limit of $5.00"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := setupPi(t, c.pi)

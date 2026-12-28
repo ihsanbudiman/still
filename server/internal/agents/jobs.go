@@ -2,15 +2,20 @@ package agents
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"regexp"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
 	"still/internal/api"
 	"still/internal/change"
 	"still/internal/richtext"
+	"still/internal/store"
+	"still/internal/tokens"
 )
 
 const (
@@ -49,13 +54,67 @@ type Source struct {
 	Notes string
 	// PullURL is empty until this attempt has opened a pull request there.
 	PullURL string
+	// Branch is the Git head branch name for this repository in this session.
+	Branch string
+	// Continued reports whether this session continues an earlier session's branch.
+	Continued bool
+	// StackedOnKey is the issue whose unmerged branch Base is. It is empty if the
+	// code starts from the project's base branch.
+	StackedOnKey string
+	// MultipleUnmergedBlockers describe the branches that this copy lacks, because
+	// it could only have started from one of them.
+	MultipleUnmergedBlockers []string
+}
+
+// LinkedDoc is a page of the project that is linked to the issue.
+type LinkedDoc struct{ Title, Text string }
+
+// BlockerContext is an issue that blocks the one of the session.
+type BlockerContext struct {
+	Key, Title, Column string
+	// Done means that the issue is in a done column.
+	Done bool
+	// ReviewApprovedUnmerged is true when the blocker was approved by a reviewer
+	// while the project does not auto-merge PRs on approval, so its PR may still
+	// be open and unmerged even though the ticket is in Done.
+	ReviewApprovedUnmerged bool
+	// Branches are what its latest session published, if that session is done.
+	Branches []BlockerBranch
+}
+
+// ReviewRepo describes one repository from the latest finished worker session
+// that a review session inspects.
+type ReviewRepo struct {
+	Repository int64
+	FullName   string
+	Dir        string
+	Base       string
+	Commit     string
+	Notes      string
+	Branch     string
+	PullURL    string
+}
+
+// BlockerBranch is a branch with a pull request. It may be merged by now.
+type BlockerBranch struct {
+	Repository                int64
+	FullName, Branch, PullURL string
+}
+
+// PriorBranch is where an earlier session on the same issue left its work.
+type PriorBranch struct {
+	Branch string
+	// StackedBase is the other issue's branch that it started from, if any.
+	StackedBase string
 }
 
 // Job is one claimed session. Attempt and Lease identify the claim.
 type Job struct {
-	SessionID, WorkspaceID, ProjectID string
-	Attempt                           int
-	Lease                             int64
+	SessionID, WorkspaceID, ProjectID, IssueID string
+	Attempt                                    int
+	Lease                                      int64
+	Role                                       api.AgentSessionRole
+	ReviewRound                                int
 	// A queued session has no machine yet. MachineID and Started are zero.
 	MachineID string
 	Started   time.Time
@@ -72,6 +131,17 @@ type Job struct {
 	Sandbox api.AgentSandboxProvider
 	// The ticket as it is now, written by anyone who can edit it.
 	IssueKey, Title, Description string
+	LinkedDocs                   []LinkedDoc
+	Blockers                     []BlockerContext
+	// BlockerMode is the project's rule for when a blocker counts as resolved.
+	BlockerMode api.AutoPickupBlockerMode
+	// MergeOnApprove reports whether approving a review should merge open PRs on GitHub.
+	MergeOnApprove bool
+	// ReviewFeedback carries the latest requested-changes review for worker rework.
+	ReviewFeedback string
+	// WorkerSummary and ReviewRepos carry the latest worker PR context for review sessions.
+	WorkerSummary string
+	ReviewRepos   []ReviewRepo
 }
 
 // lockClaims makes other claims wait until the transaction ends.
@@ -104,11 +174,11 @@ func (s *Service) Claim(ctx context.Context) (*Job, error) {
 				UPDATE agent_sessions s SET leases=s.leases+1,leased_until=statement_timestamp()+$2
 				FROM candidate c WHERE s.id=c.id RETURNING s.*
 			)
-			SELECT s.id,s.workspace_id,s.project_id,s.attempt,s.leases,s.machine_id,s.attempt_started_at,s.failures,s.log_offset,
+			SELECT s.id,s.workspace_id,s.project_id,s.issue_id,s.attempt,s.leases,s.role,s.review_round,s.machine_id,s.attempt_started_at,s.failures,s.log_offset,
 				s.create_requested_at,s.settings,p.key||'-'||i.number,i.title,i.description,i.body
 			FROM claimed s JOIN issues i ON i.project_id=s.project_id AND i.id=s.issue_id JOIN projects p ON p.id=s.project_id`,
 			MaxRunning, LeaseTime).
-			Scan(&j.SessionID, &j.WorkspaceID, &j.ProjectID, &j.Attempt, &j.Lease, &machine, &started, &j.Failures, &j.LogOffset,
+			Scan(&j.SessionID, &j.WorkspaceID, &j.ProjectID, &j.IssueID, &j.Attempt, &j.Lease, &j.Role, &j.ReviewRound, &machine, &started, &j.Failures, &j.LogOffset,
 				&j.CreateRequested, &j.Settings, &j.IssueKey, &j.Title, &plain, &body)
 		if err != nil {
 			return err
@@ -119,19 +189,31 @@ func (s *Service) Claim(ctx context.Context) (*Job, error) {
 		if started != nil {
 			j.Started = *started
 		}
-		rows, err := tx.Query(ctx, `SELECT repository_id,full_name,dir_name,base_branch,base_commit,notes,coalesce(pull_url,'')
-			FROM agent_session_repositories WHERE project_id=$1 AND session_id=$2 ORDER BY position`, j.ProjectID, j.SessionID)
+		repoRows, err := store.New(tx).ListAgentSessionRepositories(ctx, store.ListAgentSessionRepositoriesParams{
+			ProjectID: j.ProjectID,
+			SessionID: j.SessionID,
+		})
 		if err != nil {
 			return err
 		}
-		if j.Sources, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Source]); err != nil {
-			return err
+		j.Sources = make([]Source, len(repoRows))
+		for i, r := range repoRows {
+			j.Sources[i] = Source{
+				Repository: r.RepositoryID,
+				FullName:   r.FullName,
+				Dir:        r.DirName,
+				Base:       r.BaseBranch,
+				Commit:     r.BaseCommit,
+				Notes:      r.Notes,
+				PullURL:    r.PullUrl,
+				Branch:     r.Branch,
+			}
 		}
 		// Markdown keeps code blocks and links, which the plain text loses.
 		if j.Description, err = richtext.ToMarkdown(body); err != nil {
 			j.Description = plain
 		}
-		return nil
+		return loadContext(ctx, tx, &j)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -140,6 +222,100 @@ func (s *Service) Claim(ctx context.Context) (*Job, error) {
 		return nil, err
 	}
 	return &j, nil
+}
+
+const (
+	// Together they leave most of the agent's context for its work.
+	linkedDocs      = 5
+	linkedDocRunes  = 20000
+	linkedDocsRunes = 40000
+)
+
+// loadContext adds the pages and blockers of the issue as they are now.
+func loadContext(ctx context.Context, tx pgx.Tx, j *Job) error {
+	q := store.New(tx)
+	docs, err := q.ListIssueLinkedDocs(ctx, store.ListIssueLinkedDocsParams{ProjectID: j.ProjectID, IssueID: j.IssueID, MaxDocs: linkedDocs})
+	if err != nil {
+		return err
+	}
+	left := linkedDocsRunes
+	for _, d := range docs {
+		var body api.RichText
+		text := d.PlainText
+		if json.Unmarshal(d.Body, &body) == nil {
+			if markdown, err := richtext.ToMarkdown(body); err == nil {
+				text = markdown
+			}
+		}
+		if text = strings.TrimSpace(text); text == "" {
+			continue
+		}
+		if runes := []rune(text); len(runes) > min(left, linkedDocRunes) {
+			text = string(runes[:min(left, linkedDocRunes)]) + "\n\n[The rest of this page was left out because of its length.]"
+		}
+		left = max(left-utf8.RuneCountInString(text), 0)
+		j.LinkedDocs = append(j.LinkedDocs, LinkedDoc{Title: d.Title, Text: text})
+	}
+
+	err = tx.QueryRow(ctx, `SELECT coalesce((SELECT blocker_mode FROM project_agent_auto_pickup WHERE project_id=$1),'done_column'),
+		coalesce((SELECT merge_on_approve FROM project_agent_auto_pickup WHERE project_id=$1),false)`, j.ProjectID).
+		Scan(&j.BlockerMode, &j.MergeOnApprove)
+	if err != nil {
+		return err
+	}
+	if j.Role == api.AgentSessionRoleReview {
+		repos, err := q.LatestWorkerSessionRepos(ctx, store.LatestWorkerSessionReposParams{ProjectID: j.ProjectID, IssueID: j.IssueID})
+		if err != nil {
+			return err
+		}
+		for _, r := range repos {
+			if j.WorkerSummary == "" && r.WorkerSummary != "" {
+				j.WorkerSummary = r.WorkerSummary
+			}
+			j.ReviewRepos = append(j.ReviewRepos, ReviewRepo{
+				Repository: r.RepositoryID,
+				FullName:   r.FullName,
+				Dir:        r.DirName,
+				Base:       r.BaseBranch,
+				Commit:     r.BaseCommit,
+				Notes:      r.Notes,
+				Branch:     r.Branch,
+				PullURL:    r.PullUrl,
+			})
+		}
+	} else {
+		feedback, err := q.LatestReviewFeedback(ctx, store.LatestReviewFeedbackParams{ProjectID: j.ProjectID, IssueID: j.IssueID})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if err == nil && feedback.ReviewVerdict == string(api.AgentReviewChangesRequested) && strings.TrimSpace(feedback.Feedback) != "" {
+			j.ReviewFeedback = strings.TrimSpace(feedback.Feedback)
+		}
+	}
+	blockers, err := q.ListIssueBlockers(ctx, store.ListIssueBlockersParams{ProjectID: j.ProjectID, IssueID: j.IssueID})
+	if err != nil || len(blockers) == 0 {
+		return err
+	}
+	branches, err := q.ListBlockerSessionBranches(ctx, store.ListBlockerSessionBranchesParams{ProjectID: j.ProjectID, IssueID: j.IssueID})
+	if err != nil {
+		return err
+	}
+	for _, b := range blockers {
+		blocker := BlockerContext{
+			Key:                    b.IssueKey,
+			Title:                  b.Title,
+			Column:                 b.ColumnName,
+			Done:                   b.Category == "done",
+			ReviewApprovedUnmerged: b.ReviewApproved && !j.MergeOnApprove,
+		}
+		for _, r := range branches {
+			if r.IssueID == b.ID {
+				blocker.Branches = append(blocker.Branches, BlockerBranch{Repository: r.RepositoryID, FullName: r.FullName, Branch: r.Branch, PullURL: r.PullUrl})
+			}
+		}
+		j.Blockers = append(j.Blockers, blocker)
+	}
+	return nil
 }
 
 func (s *Service) updateJob(ctx context.Context, j *Job, set string, args ...any) error {
@@ -209,8 +385,8 @@ func (s *Service) SetSources(ctx context.Context, j *Job, sources []Source) erro
 	}
 	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		first := sources[0]
-		tag, err := tx.Exec(ctx, `UPDATE agent_sessions SET repository_id=$4,base_branch=$5,base_commit=$6
-			WHERE id=$1 AND attempt=$2 AND leases=$3 AND `+unfinished, j.SessionID, j.Attempt, j.Lease, first.Repository, first.Base, first.Commit)
+		tag, err := tx.Exec(ctx, `UPDATE agent_sessions SET repository_id=$4,base_branch=$5,base_commit=$6,pull_url=coalesce(pull_url,nullif($7,''))
+			WHERE id=$1 AND attempt=$2 AND leases=$3 AND `+unfinished, j.SessionID, j.Attempt, j.Lease, first.Repository, first.Base, first.Commit, first.PullURL)
 		if err != nil {
 			return err
 		}
@@ -221,9 +397,9 @@ func (s *Service) SetSources(ctx context.Context, j *Job, sources []Source) erro
 			return err
 		}
 		for i, source := range sources {
-			if _, err := tx.Exec(ctx, `INSERT INTO agent_session_repositories(project_id,session_id,position,repository_id,full_name,dir_name,base_branch,base_commit,notes)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, j.ProjectID, j.SessionID, i, source.Repository, source.FullName, source.Dir,
-				source.Base, source.Commit, source.Notes); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO agent_session_repositories(project_id,session_id,position,repository_id,full_name,dir_name,base_branch,base_commit,notes,branch,pull_url)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,nullif($10,''),nullif($11,''))`, j.ProjectID, j.SessionID, i, source.Repository, source.FullName, source.Dir,
+				source.Base, source.Commit, source.Notes, source.Branch, source.PullURL); err != nil {
 				return err
 			}
 		}
@@ -233,6 +409,40 @@ func (s *Service) SetSources(ctx context.Context, j *Job, sources []Source) erro
 		j.Sources = sources
 	}
 	return err
+}
+
+// PriorBranches returns the latest branch used by a prior session on this
+// issue for each repository ID.
+func (s *Service) PriorBranches(ctx context.Context, projectID, issueID, excludeSessionID string) (map[int64]PriorBranch, error) {
+	rows, err := store.New(s.pool).LatestIssueSessionBranches(ctx, store.LatestIssueSessionBranchesParams{
+		ProjectID: projectID,
+		IssueID:   issueID,
+		ID:        excludeSessionID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]PriorBranch, len(rows))
+	for _, r := range rows {
+		out[r.RepositoryID] = PriorBranch{Branch: r.Branch, StackedBase: r.StackedBase}
+	}
+	return out, nil
+}
+
+// MintSessionToken issues a short-lived, issue-scoped MCP bearer token for an
+// active agent session.
+func (s *Service) MintSessionToken(ctx context.Context, sessionID string, ttl time.Duration) (string, error) {
+	return tokens.MintAgentSession(ctx, s.pool, sessionID, ttl)
+}
+
+// RevokeSessionTokens revokes all MCP session tokens belonging to sessionID.
+func (s *Service) RevokeSessionTokens(ctx context.Context, sessionID string) error {
+	return tokens.RevokeAgentSession(ctx, s.pool, sessionID)
+}
+
+// SweepSessionTokens cleans up long-expired or long-revoked agent session tokens.
+func (s *Service) SweepSessionTokens(ctx context.Context) error {
+	return tokens.SweepExpiredAgentSessions(ctx, s.pool)
 }
 
 // PullOpened records a pull request at once, so that it stays known whatever

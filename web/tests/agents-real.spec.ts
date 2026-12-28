@@ -147,7 +147,8 @@ test('switch the sandbox to OpenSandbox, save a provider key and delegate throug
   await button(dialog, 'Create agent').click();
   await expect(dialog).toBeHidden();
   const row = page.getByRole('row').filter({ hasText: name });
-  await button(row, 'Test').click();
+  await row.getByRole('button', { name: 'Actions for ' + name, exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Test', exact: true }).click();
   await expect(row.getByRole('status')).toHaveText(name + ' is ready.');
   const directory = await read<AgentDirectory>(page.request, '/admin/agents');
   expect(JSON.stringify(directory)).not.toContain(secret);
@@ -159,17 +160,20 @@ test('switch the sandbox to OpenSandbox, save a provider key and delegate throug
   await write(page.request, 'POST', `/agent-sessions/${delegation.session!.id}/stop`, {});
 
   // Without its key, the same agent cannot start.
-  await button(page, 'Edit Anthropic').click();
+  await page.getByRole('button', { name: 'Actions for Anthropic', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
   await expect(provider.getByText('API key saved', { exact: true })).toBeVisible();
   await expect(provider.getByLabel('Provider API key', { exact: true })).toHaveValue('');
   await button(provider, 'Remove saved key').click();
   await button(provider, 'Save provider').click();
   await expect(provider).toBeHidden();
   await expect(row).toContainText('Missing');
-  await button(row, 'Test').click();
+  await row.getByRole('button', { name: 'Actions for ' + name, exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Test', exact: true }).click();
   await expect(row.getByRole('status')).toContainText('API key');
 
-  await button(row, 'Remove').click();
+  await row.getByRole('button', { name: 'Actions for ' + name, exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Remove', exact: true }).click();
   await button(page.getByRole('dialog'), 'Remove agent').click();
   await expect(row).toHaveCount(0);
   await button(panel, 'Disconnect').click();

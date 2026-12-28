@@ -40,14 +40,15 @@ const (
 // ErrInvalid is returned for every unusable token, without saying why.
 var ErrInvalid = errors.New("invalid personal token")
 
-// Token is an authenticated personal token and the principal it acts for.
+// Token is an authenticated personal or agent-session token and the principal it acts for.
 type Token struct {
-	ID          string
-	WorkspaceID string
-	UserID      string
-	Role        string
-	Scopes      []tools.Scope
-	Principal   auth.Principal
+	ID           string
+	WorkspaceID  string
+	UserID       string
+	Role         string
+	Scopes       []tools.Scope
+	Principal    auth.Principal
+	AgentSession *AgentSessionScope
 }
 
 type authRow struct {
@@ -58,8 +59,11 @@ type authRow struct {
 	requireTotp, factor     bool
 }
 
-// Authenticate checks a personal token and returns the principal it acts for.
+// Authenticate checks a personal or agent session token and returns the principal it acts for.
 func Authenticate(ctx context.Context, pool *pgxpool.Pool, secret string) (Token, error) {
+	if strings.HasPrefix(secret, AgentSecretPrefix) {
+		return authenticateAgentSession(ctx, pool, secret)
+	}
 	if !validSecret(secret) {
 		return Token{}, ErrInvalid
 	}

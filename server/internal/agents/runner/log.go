@@ -152,6 +152,12 @@ func privateText(j *agents.Job) []string {
 	for _, source := range j.Sources {
 		out = append(out, source.Notes)
 	}
+	for _, d := range j.LinkedDocs {
+		out = append(out, d.Title, d.Text)
+	}
+	for _, b := range j.Blockers {
+		out = append(out, b.Title)
+	}
 	return out
 }
 

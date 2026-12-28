@@ -22,7 +22,6 @@
     PULL_STATES,
     developmentPollInterval,
     safeExternalUrl,
-    type GithubChecks,
     type IssueBranch,
     type IssueDevelopment,
     type IssuePull
@@ -203,83 +202,87 @@
   {const state = $derived(PULL_STATES[pull.state])}
   {const PullIcon = $derived(pullIcons[pull.state])}
   {const href = $derived(safeExternalUrl(pull.url))}
-  <div class="ds-list-row flex-wrap gap-x-2 gap-y-1">
-    <PullIcon
-      class="size-3.5 shrink-0"
-      style={'color: var(--' + state.tone + ')'}
-      aria-hidden="true"
-    />
-    {#if href}
-      <a
-        class="flex min-w-0 grow items-center gap-2 rounded-[5px] hover:underline"
-        {href}
-        target="_blank"
-        rel="noopener noreferrer"
-        title={pull.title}
-      >
-        <span class="min-w-0 truncate font-medium">{pull.title}</span>
-        <span class="shrink-0 text-muted-foreground">#{pull.number}</span>
-      </a>
-    {:else}
-      <span class="flex min-w-0 grow items-center gap-2" title={pull.title}>
-        <span class="min-w-0 truncate font-medium">{pull.title}</span>
-        <span class="shrink-0 text-muted-foreground">#{pull.number}</span>
-      </span>
-    {/if}
-    <Badge variant="tinted" tone={state.tone} class="shrink-0">{state.label}</Badge>
-    <span class="ms-auto text-xs text-muted-foreground">{pull.repository}</span>
-  </div>
-  {#if pull.checks !== 'none'}
-    {@render checkRow(pull.checks)}
-  {/if}
-{/snippet}
-
-{#snippet checkRow(checks: Exclude<GithubChecks, 'none'>)}
-  {const check = $derived(CHECK_STATES[checks])}
-  {const CheckIcon = $derived(checkIcons[checks])}
-  <div class="ds-list-row">
-    <CheckIcon
-      class="size-3.5 shrink-0"
-      style={'color: var(--' + check.tone + ')'}
-      aria-hidden="true"
-    />
-    <span class="text-muted-foreground">{check.label}</span>
+  <div class="dev-item">
+    <div class="dev-row">
+      <PullIcon
+        class="size-3.5 shrink-0"
+        style={'color: var(--' + state.tone + ')'}
+        aria-hidden="true"
+      />
+      {#if href}
+        <a
+          class="flex min-w-0 grow items-center gap-1.5 rounded-[5px] hover:underline"
+          {href}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={pull.title}
+        >
+          <span class="min-w-0 truncate font-medium">{pull.title}</span>
+          <span class="shrink-0 text-muted-foreground">#{pull.number}</span>
+        </a>
+      {:else}
+        <span class="flex min-w-0 grow items-center gap-1.5" title={pull.title}>
+          <span class="min-w-0 truncate font-medium">{pull.title}</span>
+          <span class="shrink-0 text-muted-foreground">#{pull.number}</span>
+        </span>
+      {/if}
+      <Badge variant="tinted" tone={state.tone} class="shrink-0">{state.label}</Badge>
+    </div>
+    <div class="dev-meta">
+      {#if pull.checks !== 'none'}
+        {const check = $derived(CHECK_STATES[pull.checks])}
+        {const CheckIcon = $derived(checkIcons[pull.checks])}
+        <span class="inline-flex shrink-0 items-center gap-1">
+          <CheckIcon
+            class="size-3 shrink-0"
+            style={'color: var(--' + check.tone + ')'}
+            aria-hidden="true"
+          />
+          <span>{check.label}</span>
+        </span>
+        <span aria-hidden="true">·</span>
+      {/if}
+      <span class="min-w-0 truncate" title={pull.repository}>{pull.repository}</span>
+    </div>
   </div>
 {/snippet}
 
 {#snippet branchRow(branch: IssueBranch)}
   {const href = $derived(safeExternalUrl(branch.url))}
-  <div class="ds-list-row">
-    <GitBranch class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-    {#if href}
-      <a
-        class="min-w-0 truncate rounded-[5px] hover:underline"
-        {href}
-        target="_blank"
-        rel="noopener noreferrer"
-        title={branch.name}
+  <div class="dev-item">
+    <div class="dev-row">
+      <GitBranch class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      {#if href}
+        <a
+          class="min-w-0 grow truncate rounded-[5px] hover:underline"
+          {href}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={branch.name}
+        >
+          <code>{branch.name}</code>
+        </a>
+      {:else}
+        <code class="min-w-0 grow truncate" title={branch.name}>{branch.name}</code>
+      {/if}
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        title="Copy branch name"
+        aria-label="Copy branch name"
+        onclick={() => copy(branch.name)}
       >
-        <code>{branch.name}</code>
-      </a>
-    {:else}
-      <code class="min-w-0 truncate" title={branch.name}>{branch.name}</code>
-    {/if}
-    <span class="grow"></span>
-    <span class="hidden text-xs text-muted-foreground sm:inline">{branch.repository}</span>
-    <Button
-      size="icon-sm"
-      variant="ghost"
-      title="Copy branch name"
-      aria-label="Copy branch name"
-      onclick={() => copy(branch.name)}
-    >
-      <Copy />
-    </Button>
+        <Copy />
+      </Button>
+    </div>
+    <div class="dev-meta">
+      <span class="min-w-0 truncate" title={branch.repository}>{branch.repository}</span>
+    </div>
   </div>
 {/snippet}
 
 {#if data?.connected || admin || (development.isError && !data)}
-  <section aria-label="Development" class="grid gap-2 wrap-anywhere my-[22px]">
+  <section aria-label="Development" class="development-panel grid gap-2 wrap-anywhere">
     <div class="flex items-center gap-2">
       <h3 class="font-semibold grow">Development</h3>
       {#if data?.connected && writable && repositories.length}
@@ -380,12 +383,10 @@
     {:else if data}
       {#if !data.connected}
         {#if admin}
-          <div class="ds-box">
-            <a class="ds-list-row text-muted-foreground hover:bg-hover" href="/admin/github">
-              {@render githubMark()}
-              Connect GitHub or link a repository to see code activity
-            </a>
-          </div>
+          <a class="dev-connect" href="/admin/github">
+            {@render githubMark()}
+            <span>Connect GitHub or link a repository to see code activity</span>
+          </a>
         {/if}
       {:else}
         {#if development.isError}
@@ -401,9 +402,9 @@
             </Button>
           </p>
         {/if}
-        <div class="ds-box">
+        <div class="dev-list">
           {#if !data.pulls.length && !data.branches.length}
-            <p class="px-3 py-2 text-muted-foreground">No branch or pull request yet.</p>
+            <p class="py-1 text-xs text-muted-foreground">No branch or pull request yet.</p>
           {/if}
           {#each data.pulls as pull (pull.repository + '#' + pull.number)}
             {@render pullRow(pull)}
@@ -412,22 +413,25 @@
             {@render branchRow(branch)}
           {/each}
           {#if !data.branches.length && data.suggestedBranch}
-            <div class={['ds-list-row', !data.pulls.length && 'border-t border-border-subtle']}>
-              <GitBranch class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span class="shrink-0 text-xs text-muted-foreground">Suggested branch</span>
-              <code class="min-w-0 truncate" title={data.suggestedBranch}>
-                {data.suggestedBranch}
-              </code>
-              <span class="grow"></span>
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                title="Copy branch name"
-                aria-label="Copy branch name"
-                onclick={() => copy(data.suggestedBranch)}
-              >
-                <Copy />
-              </Button>
+            <div class="dev-item">
+              <div class="dev-row">
+                <GitBranch class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span class="min-w-0 grow text-xs text-muted-foreground">Suggested branch</span>
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  title="Copy branch name"
+                  aria-label="Copy branch name"
+                  onclick={() => copy(data.suggestedBranch)}
+                >
+                  <Copy />
+                </Button>
+              </div>
+              <div class="dev-meta">
+                <code class="min-w-0 truncate text-foreground" title={data.suggestedBranch}>
+                  {data.suggestedBranch}
+                </code>
+              </div>
             </div>
           {/if}
         </div>
@@ -438,3 +442,58 @@
     {/if}
   </section>
 {/if}
+
+<style>
+  .development-panel {
+    padding-top: 12px;
+    border-top: 1px solid var(--border-subtle);
+  }
+  .dev-list {
+    display: grid;
+  }
+  .dev-item {
+    display: grid;
+    gap: 3px;
+    padding-block: 8px;
+  }
+  .dev-item + .dev-item {
+    border-top: 1px solid var(--border-subtle);
+  }
+  .dev-item:first-child {
+    padding-top: 2px;
+  }
+  .dev-item:last-child {
+    padding-bottom: 2px;
+  }
+  .dev-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-size: 13px;
+  }
+  .dev-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding-left: 22px;
+    font-size: 12px;
+    color: var(--muted-foreground);
+  }
+  .dev-connect {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    color: var(--muted-foreground);
+    background: color-mix(in oklab, var(--muted) 55%, transparent);
+    transition: background-color 0.12s;
+  }
+  .dev-connect:hover {
+    background: var(--hover);
+    color: var(--foreground);
+  }
+</style>

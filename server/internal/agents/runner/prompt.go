@@ -10,6 +10,10 @@ import (
 // The rules come first and last. They help an honest run. What the machine can
 // reach is what limits a ticket that tries to misuse the agent.
 func prompt(j *agents.Job) []byte {
+	return promptWithOptions(j, false)
+}
+
+func promptWithOptions(j *agents.Job, mcpEnabled bool) []byte {
 	var b strings.Builder
 	section := func(title, text string) {
 		if text = strings.TrimSpace(text); text != "" {
@@ -30,6 +34,11 @@ func prompt(j *agents.Job) []byte {
 		description = "The ticket has no description."
 	}
 	section("Ticket "+j.IssueKey+": "+j.Title, description)
+	if feedback := strings.TrimSpace(j.ReviewFeedback); feedback != "" {
+		section("Review feedback to address", "Your previous pull request was reviewed and changes were requested. Address every issue below on this branch, verify with tests, and summarize what you fixed:\n\n"+feedback)
+	}
+	section("Linked documents", linkedDocuments(j.LinkedDocs))
+	section("Upstream dependencies", dependencies(j.Blockers))
 	section("Additional instructions for this run", j.Settings.Prompt)
 
 	where, result, workflows, summary := "Change the files in this directory. Everything you change goes into a draft pull request that a person reviews.",
@@ -44,9 +53,92 @@ func prompt(j *agents.Job) []byte {
 - You have no access to GitHub. Do not push, and do not change files in .github/workflows or .github/actions` + workflows + `.
 - Nobody can answer questions while you work. If something is unclear, choose the smallest reasonable change and say what you assumed.
 - Run the project's tests when you can. Leave out build output, dependencies and temporary files.
-- End with a short summary of ` + summary + `.
-`)
+- End with a short summary of ` + summary + ".\n")
+
+	if branchInfo := branchInstructions(j.Sources); branchInfo != "" {
+		b.WriteString(branchInfo)
+	}
+	if mcpEnabled {
+		b.WriteString("- You are connected to the `still` MCP server (`get_issue`, `update_issue`, `save_comment`, etc.) scoped to this ticket (`" + j.IssueKey + "`). Still handles GitHub pushes and draft pull requests automatically.\n")
+	}
 	return []byte(b.String())
+}
+
+func branchInstructions(sources []agents.Source) string {
+	var b strings.Builder
+	var continued []agents.Source
+	var fresh []agents.Source
+	for _, s := range sources {
+		if s.Branch == "" {
+			continue
+		}
+		if s.Continued {
+			continued = append(continued, s)
+		} else {
+			fresh = append(fresh, s)
+		}
+	}
+	if len(continued) > 0 {
+		if len(continued) == 1 {
+			s := continued[0]
+			fmt.Fprintf(&b, "- You are continuing previous work on branch `%s` for %s (targeting `%s`). Review the `## Agent handoff` section in the ticket description and continue from where the previous session left off without redoing finished work.\n", s.Branch, s.FullName, s.Base)
+		} else {
+			var parts []string
+			for _, s := range continued {
+				parts = append(parts, fmt.Sprintf("%s -> `%s`", s.FullName, s.Branch))
+			}
+			fmt.Fprintf(&b, "- You are continuing previous work on existing branches (%s). Review the `## Agent handoff` section in the ticket description and continue from where the previous session left off without redoing finished work.\n", strings.Join(parts, ", "))
+		}
+	}
+	if len(fresh) > 0 {
+		if len(fresh) == 1 {
+			s := fresh[0]
+			fmt.Fprintf(&b, "- Still will publish your changes on branch `%s` for %s (targeting `%s`).\n", s.Branch, s.FullName, s.Base)
+		} else {
+			var parts []string
+			for _, s := range fresh {
+				parts = append(parts, fmt.Sprintf("%s -> `%s`", s.FullName, s.Branch))
+			}
+			fmt.Fprintf(&b, "- Still will publish your changes on branches (%s).\n", strings.Join(parts, ", "))
+		}
+	}
+	for _, s := range sources {
+		if s.StackedOnKey != "" && !s.Continued {
+			fmt.Fprintf(&b, "- Your copy of %s starts from the branch `%s` of %s, which is not merged yet. That work is already there: build on it, and do not redo or undo it. Your pull request goes on top of it.\n", s.FullName, s.Base, s.StackedOnKey)
+		}
+		if len(s.MultipleUnmergedBlockers) > 0 {
+			fmt.Fprintf(&b, "- WARNING: several tickets that block this one have unmerged work in %s: %s. Your copy starts from `%s` and contains none of it. Do not rebuild that work. Do what is possible without it, and name in your summary what still depends on it.\n", s.FullName, strings.Join(s.MultipleUnmergedBlockers, ", "), s.Base)
+		}
+	}
+	return b.String()
+}
+
+func linkedDocuments(docs []agents.LinkedDoc) string {
+	if len(docs) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("These pages are linked to the ticket. They give the context, such as the requirements it is a part of. Do only what the ticket asks for.\n\n")
+	for _, d := range docs {
+		fmt.Fprintf(&b, "## %s\n\n%s\n\n", d.Title, d.Text)
+	}
+	return b.String()
+}
+
+func dependencies(blockers []agents.BlockerContext) string {
+	if len(blockers) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("This ticket builds on these tickets:\n\n")
+	for _, blocker := range blockers {
+		fmt.Fprintf(&b, "- %s: %s (%s)", blocker.Key, blocker.Title, blocker.Column)
+		for _, r := range blocker.Branches {
+			fmt.Fprintf(&b, "\n  - %s branch `%s`, pull request %s", r.FullName, r.Branch, r.PullURL)
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
 }
 
 // repositories says what is where, and what the project uses it for.
@@ -72,5 +164,74 @@ func repositories(sources []agents.Source) string {
 		b.WriteString("\n")
 	}
 	b.WriteString("\nYou may read all of them for context. Change only the ones that the ticket needs. Run Git commands and tests inside a repository's directory, and follow the instructions for agents that it contains, such as AGENTS.md or CLAUDE.md.")
+	return b.String()
+}
+
+func reviewPrompt(j *agents.Job, mcpEnabled bool, diffPaths map[string]string) []byte {
+	var b strings.Builder
+	section := func(title, text string) {
+		if text = strings.TrimSpace(text); text != "" {
+			b.WriteString("# " + title + "\n\n" + text + "\n\n")
+		}
+	}
+	several := len(j.Sources) > 1
+	if several {
+		b.WriteString("You are reviewing pull requests for one ticket, in copies of the project's repositories below the current directory checked out at the pull request branch(es).\n\n")
+	} else {
+		b.WriteString("You are reviewing a pull request for one ticket, in a copy of the repository in the current directory checked out at the pull request branch.\n\n")
+	}
+	section("Instructions from the administrator", j.Settings.Instructions)
+	section("Project instructions", j.Settings.ProjectInstructions)
+	section("Pull requests to review", reviewRepositories(j.Sources, diffPaths))
+	description := strings.TrimSpace(j.Description)
+	if description == "" {
+		description = "The ticket has no description."
+	}
+	section("Ticket "+j.IssueKey+": "+j.Title, description)
+	section("Linked documents", linkedDocuments(j.LinkedDocs))
+	section("Worker summary", j.WorkerSummary)
+	section("Additional instructions for this run", j.Settings.Prompt)
+
+	b.WriteString(`# How to review
+
+- You are a code reviewer, not an implementer. Do NOT modify repository files or try to push code.
+- Inspect the unified diff file(s) listed above and read the surrounding files in the workspace.
+- Run the project's tests, build, or linters when possible to verify the implementation actually works and passes.
+- Verify the changes satisfy every requirement in the ticket and linked documents, and check for bugs, edge cases, regressions, security issues, and stray temporary files.
+- Approve if the implementation is solid and meets the requirements (do not reject over trivial style nitpicks).
+- Request changes if there are bugs, missing requirements, broken tests/builds, or blocking issues, and list the exact file paths and concrete fixes required so the worker agent can fix them immediately.
+- End your final response with a verdict line on its own line, using ONE of these exact markers:
+  VERDICT: APPROVE
+  VERDICT: REQUEST_CHANGES
+`)
+	if mcpEnabled {
+		b.WriteString("- You have read access to the `still` MCP server (`get_issue`, `get_issue_activity`, `list_docs`, `get_doc`, etc.). Still automatically posts your review comment and moves the ticket based on your VERDICT line.\n")
+	}
+	return []byte(b.String())
+}
+
+func reviewRepositories(sources []agents.Source, diffPaths map[string]string) string {
+	if len(sources) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, s := range sources {
+		where := "Current directory"
+		if len(sources) > 1 {
+			where = "./" + s.Dir
+		}
+		if s.PullURL != "" {
+			fmt.Fprintf(&b, "- %s is %s, PR branch `%s` targeting `%s` (%s).", where, s.FullName, s.Branch, s.Base, s.PullURL)
+			if path := diffPaths[s.FullName]; path != "" {
+				fmt.Fprintf(&b, " Unified diff: `%s`.", path)
+			}
+		} else {
+			fmt.Fprintf(&b, "- %s is %s, base branch `%s` (no changes in this repository).", where, s.FullName, s.Base)
+		}
+		if s.Notes != "" {
+			b.WriteString(" What it is for: " + s.Notes)
+		}
+		b.WriteByte('\n')
+	}
 	return b.String()
 }

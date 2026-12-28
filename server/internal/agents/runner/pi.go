@@ -147,6 +147,9 @@ func (p *progress) feedPi(lines []byte) {
 			// Pi tries again after some errors, so only the last answer counts.
 			stop := e.Message.StopReason
 			failed := e.Message.Error != "" || stop != "stop" && stop != "toolUse"
+			if !failed && text != "" {
+				p.worked = true
+			}
 			// A failed try may cost nothing. A cut-off (length) answer is still paid,
 			// so only errors and aborts are exempt from the cost check.
 			exempt := e.Message.Error != "" || stop == "error" || stop == "aborted"
@@ -187,6 +190,7 @@ func piText(content json.RawMessage) string {
 }
 
 func (p *progress) piTool(name string, args json.RawMessage) {
+	p.worked = true
 	switch name {
 	case "bash":
 		p.commands++

@@ -121,6 +121,19 @@ func TestSystemPromptCoversRules(t *testing.T) {
 	}
 }
 
+func TestSystemPromptExplainsPRDBreakdown(t *testing.T) {
+	prompt := chatBuildSystemPrompt(chatPromptInfo{Role: "member", Today: "2026-12-24"})
+	for _, want := range []string{
+		"an epic is the root", "a story, task or bug may have an epic as parent", "a subtask needs a story, task or bug as parent",
+		"Never make a story the parent of a task", "link_issues action link_doc", "docId", "link_issues action link_issue", "blocks or blocked_by",
+		"backlog or planning column", "only when the user asks to queue them now",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("prompt lacks %q", want)
+		}
+	}
+}
+
 func TestSanitizeControlAndBidi(t *testing.T) {
 	got := chatSanitize("a\x00b\u202ec\r\nd")
 	if strings.ContainsRune(got, '\u202e') || strings.ContainsRune(got, '\x00') {

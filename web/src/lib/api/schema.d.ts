@@ -3731,6 +3731,10 @@ export interface components {
         };
         /** @enum {string} */
         AgentSessionState: "queued" | "working" | "needs_reply" | "done" | "stopped" | "failed";
+        /** @enum {string} */
+        AgentSessionRole: "worker" | "review";
+        /** @enum {string} */
+        AgentReviewVerdict: "approved" | "changes_requested";
         AgentUsage: {
             /** Format: int64 */
             inputTokens: number;
@@ -3757,6 +3761,61 @@ export interface components {
             githubConnected: boolean;
             /** @description Every linked repository in the order agents see them. */
             repositories: components["schemas"]["ProjectAgentRepository"][];
+            /** @description False when this server has nothing that can run agents. */
+            available: boolean;
+            /** @description Agents allowed in this project. */
+            agents: components["schemas"]["ProjectAgent"][];
+            /** @description The board columns in their order. */
+            columns: components["schemas"]["Column"][];
+            autoPickup: components["schemas"]["ProjectAgentAutoPickup"];
+        };
+        /**
+         * @description When a blocking issue counts as resolved. done_column means it is in a done column. session_done also accepts that its latest agent session is done.
+         * @enum {string}
+         */
+        AutoPickupBlockerMode: "done_column" | "session_done";
+        ProjectAgentAutoPickup: {
+            enabled: boolean;
+            agentId: string | null;
+            /** @description The column that is watched for issues to start on. */
+            columnId: string | null;
+            /** @description Optional column to move issues into when picked up and when a reviewer requests changes. */
+            inProgressColumnId?: string | null;
+            /** @description Optional column to move issues into once a worker session opens its pull request. */
+            reviewColumnId?: string | null;
+            /** @description Optional done column to move issues into when the reviewer approves. */
+            doneColumnId?: string | null;
+            /** @description Optional agent that reviews pull requests in the review column. */
+            reviewerAgentId?: string | null;
+            /** @description Auto-pickup waits while this many sessions in the project are unfinished. */
+            maxConcurrent: number;
+            blockerMode: components["schemas"]["AutoPickupBlockerMode"];
+            /** @description Maximum automatic review rounds before stopping rework. */
+            maxReviewRounds: number;
+            /** @description When true */
+            mergeOnApprove: boolean;
+            enabledBy?: components["schemas"]["Person"];
+            /** Format: date-time */
+            updatedAt?: string;
+        };
+        ProjectAgentAutoPickupInput: {
+            enabled: boolean;
+            /** @description Required when enabled. */
+            agentId: string | null;
+            /** @description Required when enabled. Never a done column. */
+            columnId: string | null;
+            /** @description Optional column to move issues into when picked up and when changes are requested. Never a done column. */
+            inProgressColumnId?: string | null;
+            /** @description Optional column to move issues into once a worker opens its pull request. Never a done column. */
+            reviewColumnId?: string | null;
+            /** @description Done column to move issues into when approved by the reviewer. */
+            doneColumnId?: string | null;
+            /** @description Optional reviewer agent for issues in the review column. */
+            reviewerAgentId?: string | null;
+            maxConcurrent: number;
+            blockerMode: components["schemas"]["AutoPickupBlockerMode"];
+            maxReviewRounds?: number;
+            mergeOnApprove?: boolean;
         };
         ProjectAgentNotesInput: {
             id: string;
@@ -3767,6 +3826,7 @@ export interface components {
             instructions: string;
             /** @description A linked repository that is left out keeps its notes. */
             repositories: components["schemas"]["ProjectAgentNotesInput"][];
+            autoPickup?: components["schemas"]["ProjectAgentAutoPickupInput"];
             /** Format: int64 */
             expectedVersion: number;
         };
@@ -3782,6 +3842,9 @@ export interface components {
             agent: components["schemas"]["Agent"];
             delegatedBy: components["schemas"]["Person"];
             state: components["schemas"]["AgentSessionState"];
+            role: components["schemas"]["AgentSessionRole"];
+            reviewVerdict?: components["schemas"]["AgentReviewVerdict"];
+            reviewRound: number;
             tool: components["schemas"]["AgentTool"];
             provider: string;
             model: string;
@@ -3831,6 +3894,29 @@ export interface components {
             /** @description Agents allowed in this project. */
             agents: components["schemas"]["AgentOption"][];
             session?: components["schemas"]["AgentSession"];
+            autoPickup?: components["schemas"]["IssueAutoPickup"];
+        };
+        /** @enum {string} */
+        IssueAutoPickupState: "waiting_on_blockers" | "ready" | "at_capacity" | "paused" | "unavailable";
+        IssueAutoPickupBlocker: {
+            id: string;
+            key: string;
+            title: string;
+            columnName: string;
+            sessionState?: components["schemas"]["AgentSessionState"];
+        };
+        /** @description Why an issue in the pickup column has no session yet. Missing when the project's auto-pickup does not concern the issue, or the issue already had a session. */
+        IssueAutoPickup: {
+            state: components["schemas"]["IssueAutoPickupState"];
+            agent?: components["schemas"]["Agent"];
+            blockerMode: components["schemas"]["AutoPickupBlockerMode"];
+            /** @description The first unresolved blockers. */
+            blockers: components["schemas"]["IssueAutoPickupBlocker"][];
+            /** @description Unfinished sessions in the project. */
+            activeSessions: number;
+            maxConcurrent: number;
+            /** @description What to fix when the state is unavailable. */
+            reason?: string;
         };
         DelegateIssueInput: {
             agentId: string;

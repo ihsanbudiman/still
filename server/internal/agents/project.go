@@ -83,22 +83,30 @@ func registerProject(mux *http.ServeMux, s *Service) {
 			if err := authorizeRead(ctx, tx, projects.ResolveByKey(r.PathValue("key"))); err != nil {
 				return nil, err
 			}
-			return loadProjectAgents(ctx, tx)
+			return s.loadProjectAgents(ctx, tx)
 		})
 	}))
 	mux.HandleFunc("PUT "+path, auth.RequireBrowser(s.pool, func(w http.ResponseWriter, r *http.Request) {
 		var in api.UpdateProjectAgentsInput
 		change.Write(w, r, s.pool, change.Mutation{
 			Input: &in, Permission: issueWrite, Status: http.StatusOK, Resolve: projects.ResolveByKey(r.PathValue("key")),
-			Apply: func(ctx context.Context, tx *change.Tx) (any, error) { return updateProjectAgents(ctx, tx, in) },
+			Nullable: []string{
+				"autoPickup.agentId",
+				"autoPickup.columnId",
+				"autoPickup.inProgressColumnId",
+				"autoPickup.reviewColumnId",
+				"autoPickup.doneColumnId",
+				"autoPickup.reviewerAgentId",
+			},
+			Apply: func(ctx context.Context, tx *change.Tx) (any, error) { return s.updateProjectAgents(ctx, tx, in) },
 		})
 	}))
 }
 
 // loadProjectAgents is for everyone in the project. The administrators' own
 // instructions, limits and keys are in the agent profiles and never part of it.
-func loadProjectAgents(ctx context.Context, tx *change.Tx) (api.ProjectAgentSettings, error) {
-	var out api.ProjectAgentSettings
+func (s *Service) loadProjectAgents(ctx context.Context, tx *change.Tx) (api.ProjectAgentSettings, error) {
+	out := api.ProjectAgentSettings{Available: s.available()}
 	err := tx.DB().QueryRow(ctx, `SELECT agent_instructions,agent_instructions_version,
 		EXISTS(SELECT FROM github_connections WHERE workspace_id=$1 AND app_id IS NOT NULL) FROM projects WHERE workspace_id=$1 AND id=$2`,
 		tx.Actor.WorkspaceID, tx.ProjectID).Scan(&out.Instructions, &out.Version, &out.GithubConnected)
@@ -131,10 +139,26 @@ func loadProjectAgents(ctx context.Context, tx *change.Tx) (api.ProjectAgentSett
 			out.Repositories[i].DirName, dirs = dirs[0], dirs[1:]
 		}
 	}
-	return out, nil
+	if out.Agents, err = ForProject(ctx, tx, tx.ProjectID); err != nil {
+		return out, err
+	}
+	columns, err := tx.Q.Columns(ctx, tx.ProjectID)
+	if err != nil {
+		return out, err
+	}
+	out.Columns = make([]api.Column, len(columns))
+	for i, c := range columns {
+		out.Columns[i] = api.Column{Id: c.ID, Name: c.Name, Category: api.ColumnCategory(c.Category), Color: c.Color, Position: int(c.Position)}
+		if c.WipLimit.Valid {
+			limit := int(c.WipLimit.Int32)
+			out.Columns[i].WipLimit = &limit
+		}
+	}
+	out.AutoPickup, err = loadAutoPickup(ctx, tx)
+	return out, err
 }
 
-func updateProjectAgents(ctx context.Context, tx *change.Tx, in api.UpdateProjectAgentsInput) (any, error) {
+func (s *Service) updateProjectAgents(ctx context.Context, tx *change.Tx, in api.UpdateProjectAgentsInput) (any, error) {
 	instructions := strings.TrimSpace(in.Instructions)
 	switch {
 	case in.ExpectedVersion < 1:
@@ -157,7 +181,7 @@ func updateProjectAgents(ctx context.Context, tx *change.Tx, in api.UpdateProjec
 		}
 		notes[id] = text
 	}
-	before, err := loadProjectAgents(ctx, tx)
+	before, err := s.loadProjectAgents(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
@@ -180,6 +204,13 @@ func updateProjectAgents(ctx context.Context, tx *change.Tx, in api.UpdateProjec
 	if len(notes) > 0 {
 		return nil, change.Conflict("repositories_changed", "The linked repositories have changed. Refresh and try again.")
 	}
+	pickup := ""
+	if in.AutoPickup != nil {
+		if pickup, err = saveAutoPickup(ctx, tx, *in.AutoPickup, before); err != nil {
+			return nil, err
+		}
+	}
+	// The version covers everything on this page, so it moves with each save.
 	if _, err := tx.DB().Exec(ctx, `UPDATE projects SET agent_instructions=$2,agent_instructions_version=agent_instructions_version+1 WHERE id=$1`,
 		tx.ProjectID, instructions); err != nil {
 		return nil, err
@@ -192,11 +223,14 @@ func updateProjectAgents(ctx context.Context, tx *change.Tx, in api.UpdateProjec
 	if described > 0 {
 		parts = append(parts, fmt.Sprintf("Repository descriptions changed: %d", described))
 	}
+	if pickup != "" {
+		parts = append(parts, pickup)
+	}
 	if len(parts) == 0 {
 		parts = []string{"Saved without changes"}
 	}
 	if err := record(ctx, tx, "project.agents.updated", "Agent instructions", strings.Join(parts, ". ")); err != nil {
 		return nil, err
 	}
-	return loadProjectAgents(ctx, tx)
+	return s.loadProjectAgents(ctx, tx)
 }

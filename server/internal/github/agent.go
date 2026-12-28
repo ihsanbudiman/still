@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"net/url"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -43,4 +44,40 @@ func (c *Client) PublishBase(ctx context.Context, r Repo, branch string) (string
 		err = &Error{Code: "not_found"}
 	}
 	return sha, err
+}
+
+// ContinuationBranch checks whether a prior session's branch still exists on
+// GitHub and is eligible for another loop (it has an open PR or no PR yet, and
+// has not already been merged or closed). Returns the branch HEAD SHA when
+// continuable.
+func (c *Client) ContinuationBranch(ctx context.Context, r Repo, branch string) (string, bool, error) {
+	if !routeValidGitRef(branch) {
+		return "", false, nil
+	}
+	owner, _, ok := splitRepo(r)
+	if !ok {
+		return "", false, &Error{Code: "not_found"}
+	}
+	sha, found, err := c.branchRef(ctx, r, branch)
+	if err != nil || !found {
+		return "", false, err
+	}
+	var pulls []struct {
+		State    string  `json:"state"`
+		MergedAt *string `json:"merged_at"`
+	}
+	query := url.Values{"state": {"all"}, "head": {owner + ":" + branch}, "per_page": {"20"}}
+	if _, _, err := c.repoPullsRead(ctx, r, "/pulls?"+query.Encode(), &pulls); err != nil {
+		return "", false, err
+	}
+	if len(pulls) == 0 {
+		return sha, true, nil
+	}
+	for _, pull := range pulls {
+		if pull.State == "open" {
+			return sha, true, nil
+		}
+	}
+	// Only closed/merged pull requests exist for this branch.
+	return "", false, nil
 }

@@ -152,12 +152,19 @@ func (c *Client) repoWrite(ctx context.Context, r Repo, method, suffix string, p
 }
 
 func (c *Client) repoRead(ctx context.Context, r Repo, suffix string, out any) (int, []byte, error) {
+	return c.repoReadWithPerm(ctx, r, map[string]string{"contents": "read", "metadata": "read"}, suffix, out)
+}
+
+func (c *Client) repoPullsRead(ctx context.Context, r Repo, suffix string, out any) (int, []byte, error) {
+	return c.repoReadWithPerm(ctx, r, map[string]string{"contents": "read", "pull_requests": "read", "metadata": "read"}, suffix, out)
+}
+
+func (c *Client) repoReadWithPerm(ctx context.Context, r Repo, perm map[string]string, suffix string, out any) (int, []byte, error) {
 	owner, repoName, ok := splitRepo(r)
 	if !ok {
 		return 0, nil, &Error{Code: "not_found"}
 	}
-	readPerm := map[string]string{"contents": "read", "metadata": "read"}
-	resp, err := c.installationRequest(ctx, r.InstallationID, r.ExternalID, readPerm, http.MethodGet,
+	resp, err := c.installationRequest(ctx, r.InstallationID, r.ExternalID, perm, http.MethodGet,
 		repoPrefix(owner, repoName)+suffix, nil, nil)
 	if err != nil {
 		return 0, nil, err
@@ -309,25 +316,7 @@ func (c *Client) PublishDraftPullFrom(ctx context.Context, r Repo, base, commit,
 		return DraftPull{}, &Error{Code: "not_found"}
 	}
 
-	// A restart may find the branch and pull request already created.
-	head := owner + ":" + branch
-	var existing []struct {
-		Number  int64  `json:"number"`
-		Title   string `json:"title"`
-		HTMLURL string `json:"html_url"`
-		Draft   bool   `json:"draft"`
-	}
-	query := url.Values{"state": {"open"}, "head": {head}, "base": {base}, "per_page": {"10"}}
-	_, _, err := c.repoRead(ctx, r, "/pulls?"+query.Encode(), &existing)
-	if err != nil {
-		return DraftPull{}, err
-	}
-	for _, pull := range existing {
-		if pull.Number > 0 && pull.HTMLURL != "" {
-			return DraftPull{Number: pull.Number, URL: pull.HTMLURL, Title: pull.Title, Branch: branch, Base: base}, nil
-		}
-	}
-
+	var err error
 	baseSHA := commit
 	if baseSHA == "" {
 		if baseSHA, _, err = c.branchRef(ctx, r, base); err != nil {
@@ -352,16 +341,22 @@ func (c *Client) PublishDraftPullFrom(ctx context.Context, r Repo, base, commit,
 	parentSHA := baseSHA
 	if branchExists {
 		parentSHA = branchSHA
-		// An earlier try may have stopped after it made the branch. If the branch
-		// already holds these changes, only the pull request is missing.
+		// An earlier try may have stopped after it pushed this commit, or an open
+		// draft PR may already have these exact changes. Only create a new commit
+		// when the resulting tree differs from the branch tip.
 		published, err := c.commitTree(ctx, r, branchSHA)
 		if err != nil {
 			return DraftPull{}, err
 		}
 		if published == tree {
 			parentSHA = ""
-		} else if tree, err = c.createTree(ctx, r, branchSHA, entries); err != nil {
-			return DraftPull{}, err
+		} else if branchSHA != baseSHA {
+			if tree, err = c.createTree(ctx, r, branchSHA, entries); err != nil {
+				return DraftPull{}, err
+			}
+			if published == tree {
+				parentSHA = ""
+			}
 		}
 	}
 	if parentSHA != "" {
@@ -401,6 +396,26 @@ func (c *Client) PublishDraftPullFrom(ctx context.Context, r Repo, base, commit,
 		}
 	}
 
+	// Return an existing open PR for this branch (now updated with any new commit),
+	// or open a new draft pull request.
+	head := owner + ":" + branch
+	var existing []struct {
+		Number  int64  `json:"number"`
+		Title   string `json:"title"`
+		HTMLURL string `json:"html_url"`
+		Draft   bool   `json:"draft"`
+	}
+	query := url.Values{"state": {"open"}, "head": {head}, "base": {base}, "per_page": {"10"}}
+	_, _, err = c.repoPullsRead(ctx, r, "/pulls?"+query.Encode(), &existing)
+	if err != nil {
+		return DraftPull{}, err
+	}
+	for _, pull := range existing {
+		if pull.Number > 0 && pull.HTMLURL != "" {
+			return DraftPull{Number: pull.Number, URL: pull.HTMLURL, Title: pull.Title, Branch: branch, Base: base}, nil
+		}
+	}
+
 	var pull struct {
 		Number  int64  `json:"number"`
 		Title   string `json:"title"`
@@ -416,7 +431,7 @@ func (c *Client) PublishDraftPullFrom(ctx context.Context, r Repo, base, commit,
 			Title   string `json:"title"`
 			HTMLURL string `json:"html_url"`
 		}
-		_, _, readErr := c.repoRead(ctx, r, "/pulls?"+query.Encode(), &again)
+		_, _, readErr := c.repoPullsRead(ctx, r, "/pulls?"+query.Encode(), &again)
 		if readErr != nil && isRejected(err) {
 			return DraftPull{}, readErr
 		}

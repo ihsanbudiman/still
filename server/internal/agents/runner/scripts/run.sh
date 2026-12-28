@@ -6,6 +6,12 @@ finish() {
     cd "$STILL_DIR" && echo "$1" >status.tmp && mv status.tmp status
     exit 0
 }
+json_str() {
+    local s="$1"
+    s="${s//\\/\\\\}"
+    s="${s//\"/\\\"}"
+    printf '"%s"' "$s"
+}
 # KEY_NAME is the variable with a placeholder: the real key is only added on the
 # way to the provider. On InstaBox it is named after the key, and a new machine
 # may get it a moment late, which only a new login shell sees.
@@ -22,7 +28,20 @@ pi_ready() {
 if [ "${TOOL:-}" = pi ]; then
     # Its own settings folder, so nothing else on the machine changes the run.
     export PI_CODING_AGENT_DIR="$STILL_DIR/pi-agent" PI_OFFLINE=1
-    mkdir -p pi-agent && printf '%s\n' "$PI_MODELS" >pi-agent/models.json || finish no-tool
+    if [ -d "$STILL_DIR/tool/bin" ]; then
+        export PATH="$STILL_DIR/tool/bin:$PATH"
+    fi
+    mkdir -p pi-agent pi-sessions && printf '%s\n' "$PI_MODELS" >pi-agent/models.json || finish no-tool
+    if [ "${RETRY_FRESH:-}" = 1 ]; then
+        rm -rf "$STILL_DIR/pi-sessions"/*
+    fi
+    pi_args=(--mode json --provider "$PROVIDER" --model "$MODEL" --session-dir "$STILL_DIR/pi-sessions" --no-approve --no-extensions)
+    if [ -n "${STILL_MCP_URL:-}" ] && [ -n "${STILL_MCP_TOKEN:-}" ]; then
+        export STILL_MCP_TOKEN
+        (umask 077; printf '{"mcpServers":{"still":{"type":"http","url":%s,"headers":{"Authorization":"Bearer ${STILL_MCP_TOKEN}"},"exposure":"direct"}}}\n' \
+            "$(json_str "$STILL_MCP_URL")" >"$STILL_DIR/pi-agent/mcp.json") || finish no-tool
+        pi_args+=(-e builtin:mcp)
+    fi
     # From here and not from the repository, whose .npmrc could name another
     # registry. The own prefix needs no root.
     if ! pi_ready; then
@@ -89,22 +108,62 @@ process.stdin.on("data", (data) => {
   add(data.subarray(from));
 }).on("end", end);
 '
+    run_pi() {
+        local prompt_file="$1"
+        shift
+        # kill.sh needs the process ID of timeout.
+        sh -c 'echo "$$" >../tool.pid; exec "$@"' sh timeout -k 30 "${MAX_SECONDS}s" \
+            pi "$@" \
+            <"$prompt_file" 2>>../stderr.log | node -e "$filter" >>../log.jsonl 2>>../stderr.log
+        return "${PIPESTATUS[0]}"
+    }
     SECONDS=0
-    # kill.sh needs the process ID of timeout.
-    sh -c 'echo "$$" >../tool.pid; exec "$@"' sh timeout -k 30 "${MAX_SECONDS}s" \
-        pi --mode json --provider "$PROVIDER" --model "$MODEL" --no-session --no-approve --no-extensions \
-        <../prompt.md 2>>../stderr.log | node -e "$filter" >../log.jsonl 2>>../stderr.log
-    code=${PIPESTATUS[0]}
+    if [ "${RETRY_CONTINUE:-}" = 1 ] && [ -s ../retry_prompt.md ] && [ -n "$(ls -A "$STILL_DIR/pi-sessions" 2>/dev/null)" ]; then
+        before_log=$(wc -c <../log.jsonl 2>/dev/null || echo 0)
+        run_pi ../retry_prompt.md "${pi_args[@]}" --continue
+        code=$?
+        after_log=$(wc -c <../log.jsonl 2>/dev/null || echo 0)
+        if [ "$code" -ne 0 ] && [ "$code" -ne 124 ] && [ "$code" -ne 137 ] && [ "$after_log" -le "$before_log" ]; then
+            run_pi ../prompt.md "${pi_args[@]}"
+            code=$?
+        fi
+    else
+        run_pi ../prompt.md "${pi_args[@]}"
+        code=$?
+    fi
 else
     command -v claude >/dev/null || finish no-tool
     export ANTHROPIC_API_KEY="$key" DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+    claude_args=(-p --model "$MODEL" --output-format stream-json --verbose --max-budget-usd "$MAX_USD" --permission-mode bypassPermissions)
+    if [ -n "${STILL_MCP_URL:-}" ] && [ -n "${STILL_MCP_TOKEN:-}" ]; then
+        (umask 077; printf '{"mcpServers":{"still":{"type":"http","url":%s,"headers":{"Authorization":%s}}}}\n' \
+            "$(json_str "$STILL_MCP_URL")" "$(json_str "Bearer $STILL_MCP_TOKEN")" >"$STILL_DIR/mcp.json") || finish no-tool
+        claude_args+=(--mcp-config "$STILL_DIR/mcp.json" --strict-mcp-config)
+    fi
     cd repo || finish no-repo
+    run_claude() {
+        local prompt_file="$1"
+        shift
+        sh -c 'echo "$$" >../tool.pid; exec "$@"' sh timeout -k 30 "${MAX_SECONDS}s" \
+            claude "$@" \
+            <"$prompt_file" >>../log.jsonl 2>>../stderr.log
+        return $?
+    }
     # The limit also holds while Still is down.
     SECONDS=0
-    timeout -k 30 "${MAX_SECONDS}s" claude -p --model "$MODEL" --output-format stream-json --verbose \
-        --max-budget-usd "$MAX_USD" --permission-mode bypassPermissions \
-        <../prompt.md >../log.jsonl 2>../stderr.log
-    code=$?
+    if [ "${RETRY_CONTINUE:-}" = 1 ] && [ -n "${CLAUDE_RESUME_ID:-}" ] && [ -s ../retry_prompt.md ]; then
+        before_log=$(wc -c <../log.jsonl 2>/dev/null || echo 0)
+        run_claude ../retry_prompt.md "${claude_args[@]}" --resume "$CLAUDE_RESUME_ID"
+        code=$?
+        after_log=$(wc -c <../log.jsonl 2>/dev/null || echo 0)
+        if [ "$code" -ne 0 ] && [ "$code" -ne 124 ] && [ "$code" -ne 137 ] && [ "$after_log" -le "$before_log" ]; then
+            run_claude ../prompt.md "${claude_args[@]}"
+            code=$?
+        fi
+    else
+        run_claude ../prompt.md "${claude_args[@]}"
+        code=$?
+    fi
 fi
 # 137 means killed: by timeout when the agent ignored the limit, or before it by
 # the system, which does that when memory runs out.

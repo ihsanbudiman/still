@@ -2,7 +2,9 @@ package agents
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 	"time"
@@ -12,7 +14,11 @@ import (
 
 	"still/internal/api"
 	"still/internal/change"
+	"still/internal/collab"
 	"still/internal/notify"
+	"still/internal/richtext"
+	"still/internal/store"
+	"still/internal/tokens"
 )
 
 // ErrNotActive means the session no longer accepts this report: it finished,
@@ -116,6 +122,7 @@ func report(ctx context.Context, tx *change.Tx, session string, attempt int, r R
 	}
 	// Totals only grow, so a late or repeated report cannot lower them.
 	var issue, owner, key, name, assignee string
+	var role api.AgentSessionRole
 	err := tx.DB().QueryRow(ctx, `UPDATE agent_sessions s SET state=coalesce(nullif($5,''),s.state),
 			machine_id=coalesce(nullif($6,''),s.machine_id),pull_url=coalesce(nullif($7,''),s.pull_url),
 			input_tokens=greatest(s.input_tokens,$8),output_tokens=greatest(s.output_tokens,$9),
@@ -131,10 +138,10 @@ func report(ctx context.Context, tx *change.Tx, session string, attempt int, r R
 		FROM issues i JOIN projects p ON p.id=i.project_id
 		WHERE s.project_id=$1 AND s.id=$2 AND s.attempt=$3 AND s.state=ANY($4) AND ($13=0 OR s.leases=$13)
 			AND i.project_id=s.project_id AND i.id=s.issue_id
-		RETURNING s.issue_id,s.delegated_by,p.key||'-'||i.number,s.settings->>'name',coalesce(i.assignee_id::text,'')`,
+		RETURNING s.issue_id,s.delegated_by,p.key||'-'||i.number,s.settings->>'name',coalesce(i.assignee_id::text,''),s.role`,
 		tx.ProjectID, session, attempt, t.from, t.to, r.MachineID, r.PullURL,
 		usage.InputTokens, usage.OutputTokens, usage.CostCents, usage.ActiveSeconds,
-		r.LogOffset, r.Lease, r.StillOpen).Scan(&issue, &owner, &key, &name, &assignee)
+		r.LogOffset, r.Lease, r.StillOpen).Scan(&issue, &owner, &key, &name, &assignee, &role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotActive
 	}
@@ -145,6 +152,18 @@ func report(ctx context.Context, tx *change.Tx, session string, attempt int, r R
 		return err
 	}
 	if r.Step == StepResult || r.Step == StepError {
+		if err := tokens.RevokeAgentSession(ctx, tx.DB(), session); err != nil {
+			return err
+		}
+		if r.Step == StepResult && role == api.AgentSessionRoleWorker {
+			if c, err := loadAutoPickup(ctx, tx); err != nil {
+				return err
+			} else if c.Enabled && c.ReviewColumnId != nil {
+				if err := moveIssueColumn(ctx, tx, issue, *c.ReviewColumnId); err != nil {
+					return err
+				}
+			}
+		}
 		action, detail := "agent.finished", name+" finished"
 		if r.Step == StepError {
 			action, detail = "agent.failed", name+" failed"
@@ -157,6 +176,131 @@ func report(ctx context.Context, tx *change.Tx, session string, attempt int, r R
 		return nil
 	}
 	return notify.Send(ctx, tx.DB(), tx.Actor, tx.ProjectID, notify.Event{IssueID: issue, Kind: t.alert, OwnerID: owner, AlsoOwnerID: assignee, Watch: true})
+}
+
+// CompleteReview finishes a review session, posts the reviewer's feedback as a
+// comment on the issue, and moves the issue to Done or back to In progress.
+func (s *Service) CompleteReview(ctx context.Context, session string, attempt int, r Report, verdict api.AgentReviewVerdict, commentMD string) error {
+	if verdict != api.AgentReviewApproved && verdict != api.AgentReviewChangesRequested {
+		return errors.New("invalid review verdict")
+	}
+	return s.asAgent(ctx, session, func(ctx context.Context, tx *change.Tx) (bool, error) {
+		text := clean(r.Text)
+		if text == "" {
+			return false, errors.New("a review result needs a text")
+		}
+		usage := r.Usage
+		if usage == nil {
+			usage = &Usage{}
+		}
+		var issue, owner, key, name, assignee string
+		var reviewRound int
+		err := tx.DB().QueryRow(ctx, `UPDATE agent_sessions s SET state='done',review_verdict=$5,
+				input_tokens=greatest(s.input_tokens,$6),output_tokens=greatest(s.output_tokens,$7),
+				cost_cents=greatest(s.cost_cents,$8),active_seconds=greatest(s.active_seconds,$9),
+				finished_at=statement_timestamp(),leased_until=NULL,due_at=statement_timestamp(),
+				failures=0,log_offset=greatest(s.log_offset,$10),waiting_since=NULL,
+				updated_at=statement_timestamp(),version=s.version+1
+			FROM issues i JOIN projects p ON p.id=i.project_id
+			WHERE s.project_id=$1 AND s.id=$2 AND s.attempt=$3 AND s.role='review' AND s.state='working' AND ($4=0 OR s.leases=$4)
+				AND i.project_id=s.project_id AND i.id=s.issue_id
+			RETURNING s.issue_id,s.delegated_by,p.key||'-'||i.number,s.settings->>'name',coalesce(i.assignee_id::text,''),s.review_round`,
+			tx.ProjectID, session, attempt, r.Lease, verdict,
+			usage.InputTokens, usage.OutputTokens, usage.CostCents, usage.ActiveSeconds, r.LogOffset).
+			Scan(&issue, &owner, &key, &name, &assignee, &reviewRound)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, ErrNotActive
+		}
+		if err != nil {
+			return false, err
+		}
+		if err := addActivity(ctx, tx, session, api.AgentActivityResult, text); err != nil {
+			return false, err
+		}
+		if err := tokens.RevokeAgentSession(ctx, tx.DB(), session); err != nil {
+			return false, err
+		}
+		c, err := loadAutoPickup(ctx, tx)
+		if err != nil {
+			return false, err
+		}
+		bodyMD := strings.TrimSpace(commentMD)
+		if bodyMD == "" {
+			bodyMD = text
+		}
+		if verdict == api.AgentReviewChangesRequested && c.Enabled && reviewRound >= c.MaxReviewRounds {
+			bodyMD += fmt.Sprintf("\n\n---\nReached the limit of %d automatic review rounds. Fix manually or delegate again.", c.MaxReviewRounds)
+		}
+		if err := postReviewComment(ctx, tx, issue, bodyMD); err != nil {
+			return false, err
+		}
+		switch verdict {
+		case api.AgentReviewApproved:
+			if c.DoneColumnId != nil {
+				if err := moveIssueColumn(ctx, tx, issue, *c.DoneColumnId); err != nil {
+					return false, err
+				}
+			}
+			if err := record(ctx, tx, "agent.review_approved", key, name+" approved the pull request"); err != nil {
+				return false, err
+			}
+		case api.AgentReviewChangesRequested:
+			if c.InProgressColumnId != nil {
+				if err := moveIssueColumn(ctx, tx, issue, *c.InProgressColumnId); err != nil {
+					return false, err
+				}
+			}
+			if err := record(ctx, tx, "agent.review_changes_requested", key, name+" requested changes"); err != nil {
+				return false, err
+			}
+		}
+		return true, notify.Send(ctx, tx.DB(), tx.Actor, tx.ProjectID, notify.Event{
+			IssueID: issue, Kind: "agent_done", OwnerID: owner, AlsoOwnerID: assignee, Watch: true,
+		})
+	})
+}
+
+const reviewCommentLimit = 10000
+
+func postReviewComment(ctx context.Context, tx *change.Tx, issueID, markdown string) error {
+	markdown = strings.TrimSpace(strings.ReplaceAll(strings.ToValidUTF8(markdown, ""), "\x00", ""))
+	if markdown == "" {
+		return nil
+	}
+	if runes := []rune(markdown); len(runes) > reviewCommentLimit {
+		markdown = strings.TrimSpace(string(runes[:reviewCommentLimit-1])) + "…"
+	}
+	doc, err := richtext.FromMarkdown(markdown, false)
+	if err != nil {
+		doc = richtext.Plain(markdown)
+	}
+	if _, err := collab.Validate(ctx, tx, doc, reviewCommentLimit, collab.Target{IssueID: issueID}); err != nil {
+		doc = richtext.Plain(markdown)
+		if _, err2 := collab.Validate(ctx, tx, doc, reviewCommentLimit, collab.Target{IssueID: issueID}); err2 != nil {
+			return err2
+		}
+	}
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.DB().Exec(ctx, `INSERT INTO comments(workspace_id,project_id,issue_id,author_id,body) VALUES ($1,$2,$3,$4,$5)`,
+		tx.Actor.WorkspaceID, tx.ProjectID, issueID, tx.Actor.UserID, raw); err != nil {
+		return err
+	}
+	before, err := tx.Q.LiveIssue(ctx, store.LiveIssueParams{ProjectID: tx.ProjectID, ID: issueID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	after := before
+	if err := tx.DB().QueryRow(ctx, `UPDATE issues SET updated_at=statement_timestamp() WHERE project_id=$1 AND id=$2 RETURNING updated_at`,
+		tx.ProjectID, issueID).Scan(&after.UpdatedAt); err != nil {
+		return err
+	}
+	return tx.Record(ctx, "api", "comment.create", change.Transition{Before: &before, After: after})
 }
 
 // Text and links come from a machine that may be under the control of
@@ -194,6 +338,9 @@ func (s *Service) Retry(ctx context.Context, session string, attempt int, left b
 		}
 		if tag.RowsAffected() == 0 {
 			return false, ErrNotActive
+		}
+		if err := tokens.RevokeAgentSession(ctx, tx.DB(), session); err != nil {
+			return false, err
 		}
 		// The next attempt starts from new code, on its own branches. Pull requests
 		// of this one can only exist if it opened some of several.

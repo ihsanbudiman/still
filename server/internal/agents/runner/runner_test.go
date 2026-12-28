@@ -49,6 +49,9 @@ type site struct {
 	box                                 *instaboxtest.Fake
 	ws, owner, project, column, agentID string
 	issues                              int
+	mcpOrigin                           string
+	wrapUpTimeout                       time.Duration
+	maxRateLimitRetries                 int
 }
 
 // events prints lines like Claude Code does. The rest of a script edits files.
@@ -209,9 +212,15 @@ func (s *site) last(id string) api.AgentActivity {
 }
 
 func (s *site) worker() *Worker {
-	return New(s.service, s.github, Options{InstaBoxURL: s.box.URL(), home: instaboxtest.Home, tick: 20 * time.Millisecond,
+	wrapTimeout := s.wrapUpTimeout
+	if wrapTimeout == 0 {
+		wrapTimeout = 2 * time.Second
+	}
+	return New(s.service, s.github, Options{InstaBoxURL: s.box.URL(), MCPOrigin: s.mcpOrigin, WrapUpTimeout: wrapTimeout,
+		home: instaboxtest.Home, tick: 20 * time.Millisecond,
 		beat: 30 * time.Millisecond, poll: 20 * time.Millisecond, sweep: 50 * time.Millisecond, backoff: 5 * time.Millisecond, silence: 5 * time.Second,
-		full: 50 * time.Millisecond, keyWait: time.Second, ready: 3 * time.Second})
+		full: 50 * time.Millisecond, keyWait: time.Second, ready: 3 * time.Second,
+		rateLimitBackoff: 10 * time.Millisecond, maxRateLimitRetries: s.maxRateLimitRetries})
 }
 
 // start runs a worker until the returned function stops it, like a restart.
@@ -548,20 +557,20 @@ func TestClaimBelongsToOneWorker(t *testing.T) {
 
 func TestRunsThatEndWithoutAPull(t *testing.T) {
 	result := func(kind string, cost string) string {
-		return fix + `echo '{"type":"result","subtype":"` + kind + `","is_error":false,"result":"Nothing to do.","total_cost_usd":` + cost + `}'` + "\n"
+		return `echo '{"type":"result","subtype":"` + kind + `","is_error":false,"result":"Nothing to do.","total_cost_usd":` + cost + `}'` + "\n"
 	}
 	for name, c := range map[string]struct{ claude, want string }{
-		"time":       {thinking + fix + "exit 124", "time limit of 60 minutes"},
-		"budget":     {result("error_max_budget_usd", "5.01") + "exit 1", "cost limit of $5.00"},
-		"overspent":  {result("success", "7"), "cost limit of $5.00"},
-		"error":      {thinking + "echo upstream-secret-detail >&2; exit 1", "ended with an error"},
-		"no result":  {fix, "ended with an error"},
-		"no changes": {success, "without changing any files"},
-		"workflow":   {"mkdir -p .github/workflows; echo x > .github/workflows/x.yml\n" + success, "GitHub Actions file"},
-		"symlink":    {"ln -s /etc/passwd link\n" + success, "symbolic link"},
-		"too many":   {"for i in $(seq 301); do echo $i > f$i; done\n" + success, "changed 301 files"},
-		"too large":  {"head -c 9000000 /dev/zero > big\n" + success, "larger than 8 MB"},
-		"broken git": {"rm -rf .git\n" + success, "could not read the agent's changes"},
+		"time without changes":      {thinking + "exit 124", "time limit of 60 minutes"},
+		"budget without changes":    {result("error_max_budget_usd", "5.01") + "exit 1", "cost limit of $5.00"},
+		"overspent without changes": {result("success", "7"), "cost limit of $5.00"},
+		"error":                     {thinking + "echo upstream-secret-detail >&2; exit 1", "ended with an error"},
+		"no result":                 {fix, "ended with an error"},
+		"no changes":                {success, "without changing any files"},
+		"workflow":                  {"mkdir -p .github/workflows; echo x > .github/workflows/x.yml\n" + success, "GitHub Actions file"},
+		"symlink":                   {"ln -s /etc/passwd link\n" + success, "symbolic link"},
+		"too many":                  {"for i in $(seq 301); do echo $i > f$i; done\n" + success, "changed 301 files"},
+		"too large":                 {"head -c 9000000 /dev/zero > big\n" + success, "larger than 8 MB"},
+		"broken git":                {"rm -rf .git\n" + success, "could not read the agent's changes"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := setup(t, c.claude)

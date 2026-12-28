@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { Ellipsis, FlaskConical, Pause, Pencil, Play, Trash2 } from '@lucide/svelte';
   import { request, getAdminProjects } from '$lib/api/client';
-  import { Badge, Button, Callout, Dialog } from '$lib/design-system';
+  import { Badge, Button, buttonVariants, Callout, Dialog, DropdownMenu } from '$lib/design-system';
   import { failure, newRetryKey } from '$lib/state/requests';
   import AgentAvatar from '../agents/AgentAvatar.svelte';
   import AgentConnectionForm from './AgentConnectionForm.svelte';
@@ -306,61 +307,74 @@
                           {agent.unfinishedSessions} running
                         </Badge>
                       {/if}
-                    </div>
-                  </td>
-                  <td class="text-right">
-                    <div class="flex flex-wrap justify-end gap-1">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={changes.locked}
-                        onclick={() => void togglePaused(agent, changes)}
-                      >
-                        {agent.paused ? 'Resume' : 'Pause'}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={!!testing}
-                        onclick={() => void testAgent(agent)}
-                      >
-                        {testing === agent.id ? 'Testing…' : 'Test'}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={changes.locked}
-                        onclick={() => {
-                          clearChanges(changes);
-                          editDraft = undefined;
-                          editingId = agent.id;
-                        }}
-                      >
-                        Edit
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={changes.locked}
-                        onclick={() => {
-                          clearChanges(changes);
-                          deletingId = agent.id;
-                        }}
-                      >
-                        Remove
-                      </Button>
+                      {#if testing === agent.id}
+                        <Badge variant="outline">Testing…</Badge>
+                      {/if}
                     </div>
                     {#if testResult?.id === agent.id}
                       <p
-                        class={['mt-1 text-xs', { 'text-destructive': !testResult.ok }]}
+                        class={[
+                          'mt-1 max-w-[260px] whitespace-normal text-xs',
+                          { 'text-destructive': !testResult.ok }
+                        ]}
                         role="status"
                       >
                         {testResult.message}
                       </p>
                     {/if}
                     {#if testError?.id === agent.id}
-                      <p class="mt-1 text-xs text-destructive" role="alert">{testError.message}</p>
+                      <p
+                        class="mt-1 max-w-[260px] whitespace-normal text-xs text-destructive"
+                        role="alert"
+                      >
+                        {testError.message}
+                      </p>
                     {/if}
+                  </td>
+                  <td class="actions-cell">
+                    <DropdownMenu
+                      align="end"
+                      label={'Actions for ' + agent.name}
+                      class={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+                      disabled={changes.locked}
+                      items={[
+                        {
+                          name: 'Edit',
+                          icon: Pencil,
+                          disabled: changes.locked,
+                          run: () => {
+                            clearChanges(changes);
+                            editDraft = undefined;
+                            editingId = agent.id;
+                          }
+                        },
+                        {
+                          name: testing === agent.id ? 'Testing…' : 'Test',
+                          icon: FlaskConical,
+                          disabled: !!testing,
+                          run: () => void testAgent(agent)
+                        },
+                        {
+                          name: agent.paused ? 'Resume' : 'Pause',
+                          icon: agent.paused ? Play : Pause,
+                          disabled: changes.locked,
+                          run: () => void togglePaused(agent, changes)
+                        },
+                        {
+                          name: 'Remove',
+                          icon: Trash2,
+                          destructive: true,
+                          divider: true,
+                          disabled: changes.locked,
+                          run: () => {
+                            clearChanges(changes);
+                            deletingId = agent.id;
+                          }
+                        }
+                      ]}
+                    >
+                      <Ellipsis aria-hidden="true" />
+                    </DropdownMenu>
                   </td>
                 </tr>
               {/each}
@@ -427,30 +441,34 @@
                   <td class="text-muted-foreground">
                     {users ? `${users} ${users === 1 ? 'agent' : 'agents'}` : 'No agents'}
                   </td>
-                  <td class="text-right">
-                    <div class="flex flex-wrap justify-end gap-1">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={changes.locked}
-                        aria-label={'Edit ' + provider.name}
-                        onclick={() => openProvider(provider.id, changes)}
-                      >
-                        Edit
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={changes.locked}
-                        aria-label={'Remove ' + provider.name}
-                        onclick={() => {
-                          clearChanges(changes);
-                          deletingProviderId = provider.id;
-                        }}
-                      >
-                        Remove
-                      </Button>
-                    </div>
+                  <td class="actions-cell">
+                    <DropdownMenu
+                      align="end"
+                      label={'Actions for ' + provider.name}
+                      class={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+                      disabled={changes.locked}
+                      items={[
+                        {
+                          name: 'Edit',
+                          icon: Pencil,
+                          disabled: changes.locked,
+                          run: () => openProvider(provider.id, changes)
+                        },
+                        {
+                          name: 'Remove',
+                          icon: Trash2,
+                          destructive: true,
+                          divider: true,
+                          disabled: changes.locked,
+                          run: () => {
+                            clearChanges(changes);
+                            deletingProviderId = provider.id;
+                          }
+                        }
+                      ]}
+                    >
+                      <Ellipsis aria-hidden="true" />
+                    </DropdownMenu>
                   </td>
                 </tr>
               {/each}
@@ -578,13 +596,17 @@
     color: var(--muted-foreground);
   }
   table {
-    --table-min: 940px;
+    --table-min: 720px;
   }
   table.providers {
-    --table-min: 700px;
+    --table-min: 560px;
   }
   th,
   td {
     white-space: nowrap;
+  }
+  .actions-cell {
+    width: 1%;
+    text-align: right;
   }
 </style>

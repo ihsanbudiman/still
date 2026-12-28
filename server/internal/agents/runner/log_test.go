@@ -52,6 +52,7 @@ func TestErrorOutputIsRedacted(t *testing.T) {
 		"cloning https://user:" + secret + "@example.test/x.git",
 		"GET https://example.test/?access_token=" + secret,
 		"sk-ant-api03-" + secret, "ghp_" + secret + "0000", "ibsec_" + secret + "_KEY", "ibk_" + secret,
+		"still_agt_" + secret + "0000", "still_pat_" + secret + "0000",
 		"eyJhbGciOiJIUzI1NiJ9." + secret + "." + secret,
 		"value " + secret + strings.Repeat("Z9", 20),
 		"-----BEGIN RSA PRIVATE KEY-----\n" + secret + "\nabc/def\n-----END RSA PRIVATE KEY-----",

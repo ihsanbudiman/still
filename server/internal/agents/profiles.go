@@ -207,6 +207,9 @@ func setProjects(ctx context.Context, tx *change.Tx, agent string, ids []string)
 		tx.Actor.WorkspaceID, tx.Actor.UserID, agent, ids); err != nil {
 		return err
 	}
+	if err := releaseAutoPickup(ctx, tx, agent); err != nil {
+		return err
+	}
 	_, err = tx.DB().Exec(ctx, `INSERT INTO project_access(workspace_id,project_id,user_id)
 		SELECT $1,id,$2 FROM unnest($3::text[]::uuid[]) chosen(id) ON CONFLICT DO NOTHING`, tx.Actor.WorkspaceID, agent, ids)
 	return err
@@ -358,6 +361,9 @@ func (s *Service) remove(ctx context.Context, tx *change.Tx, in api.ExpectedVers
 		if _, err := tx.DB().Exec(ctx, sql, tx.Actor.WorkspaceID, id); err != nil {
 			return nil, err
 		}
+	}
+	if err := releaseAutoPickup(ctx, tx, id); err != nil {
+		return nil, err
 	}
 	if err := record(ctx, tx, "agent.deleted", before.Name, fmt.Sprintf("Sessions stopped: %d", stopped)); err != nil {
 		return nil, err

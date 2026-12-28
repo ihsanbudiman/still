@@ -84,7 +84,7 @@
   const showAssistant = $derived(!!assistant && canShowEntry(assistant.status, admin));
   let expanded = $state(untrack(() => direct));
   let viewportHeight = $state(0);
-  let propertiesHeight = $state(0);
+  let sideHeight = $state(0);
   let footer = $state<HTMLDivElement>();
   let timeCell = $state<HTMLDivElement>();
   let notice = $state('');
@@ -407,42 +407,47 @@
           <Title {issue} {direct} {projectId} writable={writable && !fallback} {refresh} {saved} />
         </div>
         <div
-          class={['properties', { pinned: propertiesHeight + 24 < viewportHeight }]}
-          bind:clientHeight={propertiesHeight}
+          class={['side', { pinned: sideHeight + 24 < viewportHeight }]}
+          bind:clientHeight={sideHeight}
         >
-          {#if issue.flagged}
-            <Callout tone="amber" compact class="mb-2">
-              {#snippet icon()}<Flag />{/snippet}
-              Flagged. This needs attention.
-            </Callout>
+          <div class="properties">
+            {#if issue.flagged}
+              <Callout tone="amber" compact class="mb-2">
+                {#snippet icon()}<Flag />{/snippet}
+                Flagged. This needs attention.
+              </Callout>
+            {/if}
+            <EditFields
+              {issue}
+              {board}
+              options={directory}
+              writable={writable && !fallback}
+              {pending}
+              {refresh}
+              {saved}
+              bind:expanded
+            >
+              {#snippet time()}
+                {#if !fallback}
+                  <div class="time-row">
+                    <span><Timer />Time</span>
+                    <div bind:this={timeCell}></div>
+                  </div>
+                {/if}
+              {/snippet}
+            </EditFields>
+            {#if move && card && types.includes(issue.type)}
+              <div hidden={!expanded && !fallback}>
+                {#key issue.positionVersion}
+                  <MoveIssue {board} {issue} {group} {pending} {move} {dismiss} />
+                {/key}
+              </div>
+            {/if}
+            {#if moveAlert}<div class="mt-3">{@render moveAlert()}</div>{/if}
+          </div>
+          {#if !fallback && issue.type !== 'epic'}
+            <Development {projectId} issueId={issue.id} {refresh} {suspended} />
           {/if}
-          <EditFields
-            {issue}
-            {board}
-            options={directory}
-            writable={writable && !fallback}
-            {pending}
-            {refresh}
-            {saved}
-            bind:expanded
-          >
-            {#snippet time()}
-              {#if !fallback}
-                <div class="time-row">
-                  <span><Timer />Time</span>
-                  <div bind:this={timeCell}></div>
-                </div>
-              {/if}
-            {/snippet}
-          </EditFields>
-          {#if move && card && types.includes(issue.type)}
-            <div hidden={!expanded && !fallback}>
-              {#key issue.positionVersion}
-                <MoveIssue {board} {issue} {group} {pending} {move} {dismiss} />
-              {/key}
-            </div>
-          {/if}
-          {#if moveAlert}<div class="mt-3">{@render moveAlert()}</div>{/if}
         </div>
         <div class="discussion">
           {#if fallback}
@@ -452,10 +457,7 @@
             {const target = $derived({ kind: 'issue' as const, id: issue.id })}
             <RichDraft options={directory} {target} description={issue} {refresh} {saved} />
             <Attachments options={directory} {target} {refresh} />
-            {#if issue.type !== 'epic'}
-              <Development {projectId} issueId={issue.id} {refresh} {suspended} />
-            {/if}
-            <Delegation {projectId} issueId={issue.id} {refresh} {suspended} />
+            <Delegation {projectId} issueId={issue.id} {refresh} {openIssue} {suspended} />
             <Children
               {issue}
               options={directory}
@@ -554,6 +556,10 @@
   .details {
     padding: 18px 20px 24px;
   }
+  .side {
+    display: grid;
+    gap: 12px;
+  }
   .discussion {
     margin-top: 22px;
   }
@@ -593,21 +599,31 @@
     .heading :global(h1) {
       margin-bottom: 10px;
     }
-    .properties {
+    .side {
       grid-column: 2;
       grid-row: 1/3;
       align-self: start;
+      gap: 14px;
+    }
+    .side.pinned {
+      position: sticky;
+      top: 12px;
+    }
+    .properties {
       border-radius: 11px;
       box-shadow: var(--raised);
       padding: 14px 16px;
     }
+    .side :global(.development-panel) {
+      margin-top: 0;
+      padding: 14px 16px;
+      border-top: 0;
+      border-radius: 11px;
+      box-shadow: var(--raised);
+    }
     .discussion {
       grid-column: 1;
       margin-top: 10px;
-    }
-    .properties.pinned {
-      position: sticky;
-      top: 12px;
     }
   }
   @media (max-width: 380px) {

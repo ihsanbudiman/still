@@ -1,7 +1,9 @@
 import { test, expect, loginAPI } from './fixtures';
 import { field, heading, link, visitor } from './account-fixtures';
-import { button } from './board-fixtures';
+import { button, choose, combo, openSelect } from './board-fixtures';
 import { newProject, read, write } from './issue-fixtures';
+import type { AgentInput, AgentProfile } from '../src/lib/features/admin/agents';
+import type { IssueDelegation } from '../src/lib/features/agents/delegation';
 import type {
   ProjectAgentSettings,
   UpdateProjectAgentsInput
@@ -152,7 +154,23 @@ test('describe each linked repository', async ({ page }) => {
         dirName: 'still',
         available: true
       }
-    ]
+    ],
+    available: true,
+    agents: [],
+    columns: [],
+    autoPickup: {
+      enabled: false,
+      agentId: null,
+      columnId: null,
+      inProgressColumnId: null,
+      reviewColumnId: null,
+      doneColumnId: null,
+      reviewerAgentId: null,
+      maxConcurrent: 1,
+      blockerMode: 'done_column',
+      maxReviewRounds: 3,
+      mergeOnApprove: false
+    }
   };
   const sent: UpdateProjectAgentsInput[] = [];
   await page.route(`**/api/v1/projects/${p.key}/agents`, async (route) => {
@@ -206,4 +224,117 @@ test('describe each linked repository', async ({ page }) => {
   await page.reload();
   await expect(page.getByText('No repositories are linked')).toBeVisible();
   await expect(link(page, 'Manage repositories')).toHaveAttribute('href', '/admin/github');
+});
+
+// Runs against the server with its fake runner, which never picks up by itself.
+test('set up auto-pickup and see on the ticket what it waits for', async ({ page, browser }) => {
+  test.setTimeout(60_000);
+  const p = await newProject(page.request);
+  const input: AgentInput = {
+    name: 'Calvin ' + p.key,
+    avatarColor: '#465BC9',
+    tool: 'claude-code',
+    provider: 'anthropic',
+    model: 'claude-opus-5-6',
+    keyName: 'CALVIN_KEY',
+    instructions: '',
+    maxMinutes: 60,
+    maxCostCents: 500,
+    projectIds: [p.project.id]
+  };
+  const calvin = await write<AgentProfile>(page.request, 'POST', '/admin/agents', input, 201);
+  const blocker = await p.create('Add the API');
+  const issue = await p.create('Add the page');
+  await write(
+    page.request,
+    'POST',
+    `/issues/${issue.id}/links`,
+    { targetId: blocker.id, kind: 'blocked_by' },
+    201
+  );
+  const settings = () => read<ProjectAgentSettings>(page.request, p.route + '/agents');
+  const [first] = p.options.columns;
+
+  await page.goto(`/p/${p.key}/settings/agents`);
+  const toggle = page.getByRole('switch', { name: 'Auto-pickup', exact: true });
+  const save = button(page, 'Save');
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  await expect(page.getByRole('alert')).toHaveText('Choose an agent for auto-pickup.');
+  await expect(save).toBeDisabled();
+  await choose(combo(page, 'Auto-pickup agent'), { label: calvin.name });
+  await expect(page.getByRole('alert')).toHaveText('Choose a column for auto-pickup.');
+  const columns = await openSelect(combo(page, 'Auto-pickup column'));
+  await expect(columns.getByRole('option')).toHaveText(
+    p.options.columns.filter((c) => c.category !== 'done').map((c) => c.name)
+  );
+  await page.keyboard.press('Escape');
+  await choose(combo(page, 'Auto-pickup column'), first.id);
+  await choose(combo(page, 'Sessions at a time'), '2');
+  await choose(combo(page, 'When a blocker is resolved'), 'session_done');
+  await expect(page.getByText('its pull request targets that branch')).toBeVisible();
+  await save.click();
+  await expect(page.getByRole('status').filter({ hasText: 'Agent settings saved.' })).toBeVisible();
+  await expect(save).toBeDisabled();
+  await expect(page.getByText(`under the name of ${p.me.user.name}`)).toBeVisible();
+  expect(await settings()).toMatchObject({
+    version: 2,
+    autoPickup: {
+      enabled: true,
+      agentId: calvin.id,
+      columnId: first.id,
+      maxConcurrent: 2,
+      blockerMode: 'session_done'
+    }
+  });
+  await page.screenshot({ path: test.info().outputPath('auto-pickup.png'), fullPage: true });
+  await page.setViewportSize({ width: 390, height: 900 });
+  const main = page.locator('#settings-content');
+  expect(await main.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+  await toggle.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('auto-pickup-mobile.png') });
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // The ticket names its blocker, which opens on click and is ready itself.
+  await page.goto('/issue/' + issue.key);
+  const status = page.getByRole('group', { name: 'Auto-pickup' });
+  await expect(status).toContainText('Waiting on blockers');
+  await expect(status).toContainText('or its agent session is done');
+  await page.screenshot({ path: test.info().outputPath('ticket.png') });
+  await status.getByRole('button', { name: blocker.key }).click();
+  await expect(page).toHaveURL(new RegExp(blocker.key));
+  await expect(status).toContainText('Ready');
+  await expect(status.getByRole('button')).toHaveCount(0);
+
+  // The card makes room for the session, which the page finds by itself.
+  await write<IssueDelegation>(
+    page.request,
+    'POST',
+    `/issues/${blocker.id}/delegation`,
+    { agentId: calvin.id },
+    201
+  );
+  await expect(page.getByRole('region', { name: 'Agent' }).getByText('Queued')).toBeVisible();
+  await expect(status).toHaveCount(0);
+
+  const viewer = await visitor(browser);
+  try {
+    await write(page.request, 'PATCH', p.route + '/settings', {
+      expectedRevision: (await read<{ revision: number }>(page.request, p.route)).revision,
+      name: p.project.name,
+      color: p.project.color,
+      leadId: p.project.lead.id,
+      visibility: 'workspace'
+    });
+    await loginAPI(viewer.request, 'viewer');
+    await viewer.goto(`/p/${p.key}/settings/agents`);
+    const panel = viewer.getByRole('region', { name: 'Auto-pickup' });
+    await expect(panel).toContainText(calvin.name);
+    await expect(panel).toContainText(first.name);
+    await expect(panel.getByRole('switch')).toHaveCount(0);
+    await expect(panel.getByRole('combobox')).toHaveCount(0);
+    await viewer.screenshot({ path: test.info().outputPath('auto-pickup-viewer.png') });
+  } finally {
+    await viewer.context().close();
+  }
 });

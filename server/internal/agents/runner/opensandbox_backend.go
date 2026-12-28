@@ -29,6 +29,9 @@ const (
 	openSandboxDir = "/tmp/still"
 	// keyPlaceholder is what the machine has instead of the AI key.
 	keyPlaceholder = "still-opensandbox-placeholder"
+	// mcpPlaceholder is what the machine has instead of the Still MCP token when
+	// Credential Vault injects Authorization on egress.
+	mcpPlaceholder = "still-mcp-placeholder"
 
 	strictProblem = `The OpenSandbox server cannot protect the AI key and limit the network. Set image and mode = "dns+nft" under [egress] in its configuration, restart it, and try again.`
 	imageProblem  = "Check the container image in the agent settings. It needs bash, git, tar and coreutils."
@@ -58,6 +61,10 @@ func (b *openSandbox) request(in CreateRequest) opensandbox.CreateRequest {
 	for i, domain := range in.AllowDomains {
 		rules[i] = opensandbox.Rule{Action: "allow", Target: domain}
 	}
+	env := map[string]string{in.Key.Name: keyPlaceholder, "IS_SANDBOX": "1"}
+	if in.MCP != nil {
+		env["STILL_MCP_TOKEN"] = mcpPlaceholder
+	}
 	return opensandbox.CreateRequest{
 		Image: opensandbox.Image{URI: b.config.Image},
 		// Commands come later, so the machine only has to stay.
@@ -67,7 +74,7 @@ func (b *openSandbox) request(in CreateRequest) opensandbox.CreateRequest {
 			"cpu": strconv.Itoa(b.config.Vcpus), "memory": strconv.Itoa(b.config.MemoryMiB) + "Mi"},
 		// Claude Code runs as root without questions only where it is told that it
 		// is in a sandbox.
-		Env:             map[string]string{in.Key.Name: keyPlaceholder, "IS_SANDBOX": "1"},
+		Env:             env,
 		Metadata:        in.Labels,
 		NetworkPolicy:   opensandbox.NetworkPolicy{DefaultAction: "deny", Egress: rules},
 		CredentialProxy: opensandbox.CredentialProxy{Enabled: true},
@@ -77,6 +84,12 @@ func (b *openSandbox) request(in CreateRequest) opensandbox.CreateRequest {
 // vault puts the key into requests to the AI provider, and only there. It
 // replaces whatever the tool sent, which is the placeholder.
 func vault(k ModelKey) opensandbox.Vault {
+	return vaultFor(k, nil)
+}
+
+// vaultFor builds the Credential Vault with the AI provider binding and, when
+// configured over HTTPS on a distinct host, a second binding for Still's MCP.
+func vaultFor(k ModelKey, mcp *MCPKey) opensandbox.Vault {
 	var out opensandbox.Vault
 	auth := opensandbox.Auth{Type: "customHeaders"}
 	add := func(name, header, value string) {
@@ -90,6 +103,17 @@ func vault(k ModelKey) opensandbox.Vault {
 		add("ai-bearer", "Authorization", "Bearer "+k.Value)
 	}
 	out.Bindings = []opensandbox.Binding{{Name: "ai-provider", Match: opensandbox.Match{Schemes: []string{"https"}, Hosts: []string{k.Host}}, Auth: auth}}
+	if mcp != nil && mcp.Token != "" && mcp.Host != "" {
+		out.Credentials = append(out.Credentials, opensandbox.Credential{
+			Name:   "still-mcp-bearer",
+			Source: opensandbox.CredentialSource{Type: "inline", Value: "Bearer " + mcp.Token},
+		})
+		out.Bindings = append(out.Bindings, opensandbox.Binding{
+			Name:  "still-mcp",
+			Match: opensandbox.Match{Schemes: []string{"https"}, Hosts: []string{mcp.Host}},
+			Auth:  opensandbox.Auth{Type: "customHeaders", Headers: []opensandbox.Header{{Name: "Authorization", Credential: "still-mcp-bearer"}}},
+		})
+	}
 	return out
 }
 
@@ -104,7 +128,7 @@ func (b *openSandbox) Create(ctx context.Context, in CreateRequest) (Sandbox, er
 	if err != nil {
 		return Sandbox{}, b.createError(err)
 	}
-	if err = b.prepare(ctx, box.ID, in.Key); err == nil {
+	if err = b.prepare(ctx, box.ID, in.Key, in.MCP); err == nil {
 		return Sandbox{ID: box.ID, State: stateRunning, Labels: in.Labels}, nil
 	}
 	end, stop := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
@@ -116,7 +140,7 @@ func (b *openSandbox) Create(ctx context.Context, in CreateRequest) (Sandbox, er
 	return Sandbox{}, err
 }
 
-func (b *openSandbox) prepare(ctx context.Context, id string, key ModelKey) error {
+func (b *openSandbox) prepare(ctx context.Context, id string, key ModelKey, mcp *MCPKey) error {
 	// The machine and its network guard start one after the other.
 	if err := b.until(ctx, id, func() error { return b.client.Ready(ctx, id) }); err != nil {
 		return err
@@ -130,7 +154,7 @@ func (b *openSandbox) prepare(ctx context.Context, id string, key ModelKey) erro
 		return notStrict("policy_not_enforced")
 	}
 	err = b.until(ctx, id, func() error {
-		err := b.client.CreateVault(ctx, id, vault(key))
+		err := b.client.CreateVault(ctx, id, vaultFor(key, mcp))
 		var e *opensandbox.Error
 		if errors.As(err, &e) && e.Status == http.StatusConflict {
 			return nil // An answer got lost: this very request made it before.

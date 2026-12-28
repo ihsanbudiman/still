@@ -103,11 +103,10 @@ test('Development shows pull requests, checks and branches with safe links and l
   const section = page.getByRole('region', { name: 'Development' });
   await expect(section).toBeVisible();
   await expect(section.getByText('No branch or pull request yet.')).toHaveCount(0);
-  const headings = (await page.locator('.discussion h3').allTextContents()).map((text) =>
-    text.trim()
-  );
-  expect(headings.indexOf('Attachments')).toBeLessThan(headings.indexOf('Development'));
-  expect(headings.indexOf('Development')).toBeLessThan(headings.indexOf('Sub-tasks'));
+  await expect(page.locator('.side').getByRole('region', { name: 'Development' })).toBeVisible();
+  await expect(
+    page.locator('.discussion').getByRole('region', { name: 'Development' })
+  ).toHaveCount(0);
 
   const pull = section.getByRole('link', { name: new RegExp(issue.key + ': add checkout') });
   await expect(pull).toHaveAttribute('href', 'https://github.com/acme/app/pull/12');

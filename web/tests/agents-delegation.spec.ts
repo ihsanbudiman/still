@@ -24,6 +24,8 @@ function sessionFrom(
     ...base,
     agent,
     state,
+    role: 'worker',
+    reviewRound: 0,
     tool: 'claude-code',
     provider: 'anthropic',
     model: 'claude-opus-5-6',
@@ -173,16 +175,17 @@ test('hide empty agent section, collapse finished runs, reply to questions and s
   await expect(section).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(section.getByText('Done', { exact: true })).toBeVisible();
-  const pull = section.getByRole('link', { name: 'PR #42' });
-  await expect(pull).toHaveAttribute('href', 'https://github.com/acme/app/pull/42');
-  await expect(pull).toHaveAttribute('target', '_blank');
+  await expect(section.getByText(/1 PR/)).toBeVisible();
   await expect(
     section.getByText('Added mobile checkout button and regression tests.')
   ).toBeHidden();
 
-  // Clicking the summary bar expands the outcome and collapsible earlier steps.
+  // Clicking the summary bar expands the pull request list, outcome and earlier steps.
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  const pull = section.getByRole('link', { name: 'PR #42' });
+  await expect(pull).toHaveAttribute('href', 'https://github.com/acme/app/pull/42');
+  await expect(pull).toHaveAttribute('target', '_blank');
   await expect(
     section.getByText('Added mobile checkout button and regression tests.')
   ).toBeVisible();
@@ -195,7 +198,7 @@ test('hide empty agent section, collapse finished runs, reply to questions and s
     section.getByText('Should the checkout button stay visible on mobile?')
   ).toBeVisible();
 
-  // Several repositories: a pull request for each one that changed, also while collapsed.
+  // Several repositories: a pull request pill for each one in the detail list.
   session = {
     ...session!,
     pullUrl: 'https://github.com/acme/aether/pull/1',
@@ -206,17 +209,17 @@ test('hide empty agent section, collapse finished runs, reply to questions and s
   };
   await page.reload();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await expect(section.getByRole('link')).toHaveText(['aether #1', 'still #42']);
-  await expect(section.getByRole('link', { name: 'still #42' })).toHaveAttribute(
-    'href',
-    'https://github.com/acme/still/pull/42'
-  );
+  await expect(section.getByText(/2 PRs/)).toBeVisible();
   await toggle.click();
   const list = section.getByRole('group', { name: 'Pull requests' });
   await expect(list.getByRole('link')).toHaveText(['acme/aether #1', 'acme/still #42']);
+  await expect(list.getByRole('link', { name: 'acme/still #42' })).toHaveAttribute(
+    'href',
+    'https://github.com/acme/still/pull/42'
+  );
   await section.screenshot({ path: test.info().outputPath('pulls.png') });
   await page.setViewportSize({ width: 390, height: 800 });
-  await expect(section.getByRole('link', { name: 'aether #1' }).first()).toBeVisible();
+  await expect(list.getByRole('link', { name: 'acme/aether #1' })).toBeVisible();
   await section.screenshot({ path: test.info().outputPath('pulls-mobile.png') });
   await page.setViewportSize({ width: 1280, height: 720 });
 

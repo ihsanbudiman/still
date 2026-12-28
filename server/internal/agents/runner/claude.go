@@ -18,8 +18,9 @@ import (
 // The agent can write to that file too, so nothing in it is trusted: text is
 // shortened and numbers are bounded.
 type claudeEvent struct {
-	Type    string `json:"type"`
-	Subtype string `json:"subtype"`
+	Type      string `json:"type"`
+	Subtype   string `json:"subtype"`
+	SessionID string `json:"session_id"`
 	// Set on the work of a subagent.
 	Parent  *string `json:"parent_tool_use_id"`
 	Message struct {
@@ -65,11 +66,13 @@ type outcome struct {
 // thousands of events, so it keeps the latest text and counts the rest.
 type progress struct {
 	pi                    bool // The events are Pi's, not Claude Code's.
+	sessionID             string
 	text                  string
 	edited                []string
 	commands, read, other int
 	message               string
 	in, out               int64
+	worked                bool
 	outcome               outcome
 }
 
@@ -88,6 +91,9 @@ func (p *progress) feed(lines []byte) {
 		if json.Unmarshal(line, &e) != nil {
 			continue
 		}
+		if id := strings.TrimSpace(e.SessionID); id != "" && len(id) <= 200 && !strings.ContainsAny(id, " \t\r\n") {
+			p.sessionID = id
+		}
 		switch e.Type {
 		case "assistant":
 			// Each block of one message repeats that message's usage.
@@ -104,8 +110,13 @@ func (p *progress) feed(lines []byte) {
 			if !(cost >= 0) { // also NaN
 				cost = 0
 			}
-			p.outcome = outcome{Text: e.Result, Err: e.IsError || e.Subtype != "success", Budget: e.Subtype == "error_max_budget_usd",
-				CostUSD: min(cost, 1e6), in: in, out: out, reported: true}
+			isErr := e.IsError || e.Subtype != "success"
+			detail := ""
+			if isErr {
+				detail = clip(e.Result, stderrText)
+			}
+			p.outcome = outcome{Text: e.Result, Err: isErr, Budget: e.Subtype == "error_max_budget_usd",
+				CostUSD: min(cost, 1e6), in: in, out: out, reported: true, detail: detail}
 		}
 	}
 }
@@ -128,8 +139,10 @@ func (p *progress) blocks(content json.RawMessage) {
 		case "text":
 			if text := strings.TrimSpace(b.Text); text != "" {
 				p.text = text
+				p.worked = true
 			}
 		case "tool_use":
+			p.worked = true
 			switch b.Name {
 			case "Bash":
 				p.commands++
@@ -204,7 +217,7 @@ func (p *progress) usage(started time.Time) *agents.Usage {
 
 // Keys do not belong on the machine, but a repository or a ticket may contain
 // one, and progress is shown to everyone in the project.
-var keyPattern = regexp.MustCompile(`\b(ibsec_|ibk_|sk-|gh[pousr]_|github_pat_)[A-Za-z0-9_-]{8,}`)
+var keyPattern = regexp.MustCompile(`\b(ibsec_|ibk_|sk-|gh[pousr]_|github_pat_|still_agt_|still_pat_)[A-Za-z0-9_-]{8,}`)
 
 func clip(text string, limit int) string {
 	text = keyPattern.ReplaceAllString(strings.TrimSpace(strings.ToValidUTF8(text, "�")), "[hidden]")

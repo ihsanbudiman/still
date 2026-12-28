@@ -12,6 +12,15 @@ import type {
 
 test.use({ trace: 'off', screenshot: 'off' });
 
+async function chooseAction(page: Page, scope: Locator, action: string) {
+  await scope.getByRole('button', { name: /^Actions for / }).click();
+  await page.getByRole('menuitem', { name: action, exact: true }).click();
+}
+
+function actionsButton(scope: Locator) {
+  return scope.getByRole('button', { name: /^Actions for / });
+}
+
 const project: AgentProject = {
   id: '11111111-1111-1111-1111-111111111111',
   key: 'DEMO',
@@ -208,16 +217,16 @@ test('admin connects InstaBox, creates an agent, tests, pauses and removes it', 
   await expect(row).toContainText('1 h · $5.00');
   await expect(row).toContainText('Active');
 
-  await button(row, 'Test').click();
+  await chooseAction(page, row, 'Test');
   await expect(row.getByRole('status')).toHaveText('Runner and key are ready.');
-  await button(row, 'Pause').click();
+  await chooseAction(page, row, 'Pause');
   await expect(page.getByRole('status').filter({ hasText: 'Calvin paused.' })).toBeVisible();
   await expect(row).toContainText('Paused');
-  await button(row, 'Resume').click();
+  await chooseAction(page, row, 'Resume');
   await expect(page.getByRole('status').filter({ hasText: 'Calvin resumed.' })).toBeVisible();
   await expect(row).toContainText('Active');
 
-  await button(row, 'Remove').click();
+  await chooseAction(page, row, 'Remove');
   const confirm = page.getByRole('dialog', { name: 'Remove Calvin?' });
   await button(confirm, 'Remove agent').click();
   await expect(confirm).toBeHidden();
@@ -378,7 +387,7 @@ test('edit conflict keeps the typed draft and saves with the refreshed version',
   await page.goto('/admin/agents');
   const row = page.getByRole('row').filter({ hasText: 'Calvin' });
   await expect(row).toBeVisible();
-  await button(row, 'Edit').click();
+  await chooseAction(page, row, 'Edit');
   const dialog = page.getByRole('dialog', { name: 'Edit Calvin' });
   await expect(dialog).toBeVisible();
   await dialog.getByLabel('Instructions', { exact: true }).fill('Keep my typed instructions.');
@@ -430,7 +439,7 @@ test('a newer profile version disables saving while the draft stays as-is', asyn
   await page.goto('/admin/agents');
   const row = page.getByRole('row').filter({ hasText: 'Calvin' });
   await expect(row).toBeVisible();
-  await button(row, 'Edit').click();
+  await chooseAction(page, row, 'Edit');
   const dialog = page.getByRole('dialog', { name: 'Edit Calvin' });
   await expect(dialog).toBeVisible();
   await dialog.getByLabel('Instructions', { exact: true }).fill('Keep my typed instructions.');
@@ -513,7 +522,7 @@ test('a pending retry disables starting or editing another agent until it is ret
   const secondRow = page.getByRole('row').filter({ hasText: 'Ada' });
   await expect(firstRow).toBeVisible();
   await expect(secondRow).toBeVisible();
-  await button(firstRow, 'Edit').click();
+  await chooseAction(page, firstRow, 'Edit');
   const dialog = page.getByRole('dialog', { name: 'Edit Calvin' });
   await expect(dialog).toBeVisible();
   await dialog.getByLabel('Instructions', { exact: true }).fill('Pending instructions.');
@@ -524,15 +533,15 @@ test('a pending retry disables starting or editing another agent until it is ret
   await expect(dialog).toBeHidden();
 
   await expect(button(page, 'New agent')).toBeDisabled();
-  await expect(button(secondRow, 'Edit')).toBeDisabled();
-  await expect(button(firstRow, 'Edit')).toBeDisabled();
+  await expect(actionsButton(secondRow)).toBeDisabled();
+  await expect(actionsButton(firstRow)).toBeDisabled();
   const feedback = page.getByRole('alert').filter({ hasText: 'Could not confirm the change.' });
   await expect(feedback).toBeVisible();
 
   await button(feedback, 'Retry').click();
   await expect(page.getByRole('status').filter({ hasText: 'Agent saved.' })).toBeVisible();
   await expect(button(page, 'New agent')).toBeEnabled();
-  await expect(button(secondRow, 'Edit')).toBeEnabled();
+  await expect(actionsButton(secondRow)).toBeEnabled();
   expect(puts).toHaveLength(2);
   expect(puts[1]).toEqual(puts[0]);
 });
@@ -578,7 +587,7 @@ test('remove conflict stays in the dialog and retries with the refreshed version
   await page.goto('/admin/agents');
   const row = page.getByRole('row').filter({ hasText: 'Calvin' });
   await expect(row).toBeVisible();
-  await button(row, 'Remove').click();
+  await chooseAction(page, row, 'Remove');
   const dialog = page.getByRole('dialog', { name: 'Remove Calvin?' });
   await expect(dialog).toBeVisible();
   await button(dialog, 'Remove agent').click();
@@ -620,7 +629,7 @@ test('agent dialog closes when the profile disappears', async ({ page }) => {
   await page.goto('/admin/agents');
   const row = page.getByRole('row').filter({ hasText: 'Calvin' });
   await expect(row).toBeVisible();
-  await button(row, 'Edit').click();
+  await chooseAction(page, row, 'Edit');
   const dialog = page.getByRole('dialog', { name: 'Edit Calvin' });
   await expect(dialog).toBeVisible();
   await dialog.getByLabel('Instructions', { exact: true }).fill('This should disappear.');
@@ -665,7 +674,7 @@ test('an old dialog error does not leak into the next dialog', async ({ page }) 
   await expect(page.getByText('Another agent already has this name.')).toHaveCount(0);
 
   const row = page.getByRole('row').filter({ hasText: 'Calvin' });
-  await button(row, 'Edit').click();
+  await chooseAction(page, row, 'Edit');
   const edit = page.getByRole('dialog', { name: 'Edit Calvin' });
   await expect(edit).toBeVisible();
   await expect(edit.getByRole('alert')).toHaveCount(0);
@@ -754,7 +763,7 @@ test('editing an agent name validates, enables saving and sends the new name', a
   });
 
   await page.goto('/admin/agents');
-  await button(page.getByRole('row').filter({ hasText: 'Calvin' }), 'Edit').click();
+  await chooseAction(page, page.getByRole('row').filter({ hasText: 'Calvin' }), 'Edit');
   const dialog = page.getByRole('dialog', { name: 'Edit Calvin' });
   const name = dialog.getByLabel('Agent name', { exact: true });
   const save = button(dialog, 'Save agent');
@@ -913,7 +922,7 @@ test('editing shows a saved provider and model that are gone', async ({ page }) 
     profileFrom(sampleInput({ tool: 'pi', provider: 'groq', model: 'custom-model' }))
   ]);
   await page.goto('/admin/agents');
-  await button(page.getByRole('row').filter({ hasText: 'Calvin' }), 'Edit').click();
+  await chooseAction(page, page.getByRole('row').filter({ hasText: 'Calvin' }), 'Edit');
   const dialog = page.getByRole('dialog', { name: 'Edit Calvin' });
   const { provider, model, name, choose } = agentFields(dialog);
   await expect(provider).toHaveText('groq (not available)');
@@ -1000,16 +1009,16 @@ test('a provider can be added while creating an agent, through the real server',
   const table = page.getByRole('region', { name: 'Model providers' }).last();
   const line = table.getByRole('row').filter({ hasText: title });
   await expect(line).toContainText('1 agent');
-  await button(line, 'Remove ' + title).click();
+  await chooseAction(page, line, 'Remove');
   const remove = page.getByRole('dialog', { name: `Remove ${title}?` });
   await button(remove, 'Remove provider').click();
   await expect(remove.getByRole('alert')).toContainText(`${agent} uses this provider.`);
   await button(remove, 'Cancel').click();
 
-  await button(row, 'Remove').click();
+  await chooseAction(page, row, 'Remove');
   await button(page.getByRole('dialog'), 'Remove agent').click();
   await expect(row).toHaveCount(0);
-  await button(line, 'Remove ' + title).click();
+  await chooseAction(page, line, 'Remove');
   await button(remove, 'Remove provider').click();
   await expect(remove).toBeHidden();
   await expect(line).toHaveCount(0);
@@ -1062,7 +1071,7 @@ test('a provider that changed elsewhere keeps the draft until the latest is load
     return route.fulfill({ status: 200, json: next });
   });
   await page.goto('/admin/agents');
-  await button(page, 'Edit Coralbricks').click();
+  await chooseAction(page, page.getByRole('row').filter({ hasText: 'Coralbricks' }), 'Edit');
   const dialog = page.getByRole('dialog', { name: 'Edit Coralbricks' });
   await expect(button(dialog, 'Save provider')).toBeDisabled();
   await dialog.getByLabel('Provider name', { exact: true }).fill('Bricks');
@@ -1215,7 +1224,7 @@ test('the agent dialog asks for what the active sandbox needs', async ({ page })
   await expect(row).toContainText('Missing');
 
   // A name from the time with InstaBox can still be seen and removed.
-  await button(row, 'Edit').click();
+  await chooseAction(page, row, 'Edit');
   const edit = page.getByRole('dialog', { name: 'Edit Calvin' });
   await expect(edit.getByLabel('InstaBox key name', { exact: true })).toHaveValue('CALVIN_KEY');
   await expect(edit.getByText('Only InstaBox uses this.')).toBeVisible();

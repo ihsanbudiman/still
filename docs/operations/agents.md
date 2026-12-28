@@ -103,7 +103,7 @@ An agent gets every repository that is linked to the project and that GitHub cur
 
 Members and administrators with write access to the project can delegate a ticket to an agent allowed in that project; Viewers cannot. Still checks that the agent is allowed in the project and not paused, stores a copy of the profile settings, and creates a `queued` session. The assignee does not change.
 
-There are two ways to start an agent:
+There are two ways to start an agent yourself. An agent can also [start by itself](#auto-pickup).
 
 - **From a comment,** type `@` and choose an agent. Posting a new comment or reply on a ticket starts the agent and passes the rest of the comment as its instructions (up to 5,000 characters). If that agent is waiting for an answer, the comment becomes the reply and the session continues. Editing a comment never starts an agent, and only the first agent mentioned in a comment starts.
 - **From the issue list,** open the `…` menu of a ticket and choose **Delegate to agent**, optionally adding **Additional instructions** (up to 5,000 characters).
@@ -113,6 +113,21 @@ Additional instructions apply to that session only, and the agent gets them afte
 Starting an agent from a comment needs the same permission as delegating. The comment is always posted; if the agent could not start, for example because it is paused or a session is already running, Still says why below the comment. Agents cannot be mentioned in Docs or descriptions. Comments posted by the assistant, MCP clients or tools never start an agent.
 
 Once a ticket has an agent session, a collapsible **Agent** card appears on the ticket. Active runs open automatically to show live progress, questions and controls; finished runs collapse into a compact summary bar with status, usage and pull request links, and expand on click to show the result, metadata and earlier steps. Watchers, the issue assignee and the person who delegated receive Inbox alerts for agent questions, results and failures. People can reply or stop the session from the ticket.
+
+## Auto-pickup
+
+With auto-pickup, an agent starts by itself on every ticket in one column as soon as nothing blocks the ticket. Members and administrators set it up for each project under **Project settings → Agents → Auto-pickup**. It is off until someone turns it on.
+
+- **Agent** — one of the agents allowed in the project. While it is paused, nothing starts.
+- **Column** — any column that does not mean done. Tickets start in their board order. Auto-pickup leaves them in the column; [GitHub rules](github.md) can move them when branches and pull requests appear.
+- **Sessions at a time** — 1–5. Auto-pickup waits while this many sessions in the project are unfinished, including those that people started.
+- **When a blocker is resolved** — a ticket waits for every ticket that blocks it.
+  - **In a done column** (recommended): the agent starts from the base branch.
+  - **Agent session is done**: a blocker also counts when its latest agent session is `done`, before its pull request is merged. If exactly one blocker has unmerged work in a repository, the agent starts from that branch, and its draft pull request targets it. If several do, the agent starts from the base branch, and both the agent and the ticket are told which work is missing. This choice also decides where sessions that people start on blocked tickets begin.
+
+Each ticket is picked up once. After a session has ended in any way, delegate the ticket again yourself. Epics are never picked up, and tickets that block each other in a loop wait until someone removes a link. Agents also get the text of Docs linked to the ticket and the state of its blockers.
+
+A ticket in the column shows what it waits for: its blockers, a free place, a paused agent, or what is missing before agents can run. Sessions are recorded under the name of the person who last saved auto-pickup. If that person can no longer edit issues in the project, nothing starts until someone else saves it. Deleting the column, making it a done column, or removing the agent from the project turns auto-pickup off.
 
 ## Session states and actions
 

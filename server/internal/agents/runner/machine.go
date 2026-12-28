@@ -5,6 +5,9 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +21,8 @@ var (
 	setupScript string
 	//go:embed scripts/launch.sh
 	launchScript string
+	//go:embed scripts/relaunch.sh
+	relaunchScript string
 	//go:embed scripts/run.sh
 	runScript []byte
 	//go:embed scripts/peek.sh
@@ -28,6 +33,14 @@ var (
 	stderrScript string
 	//go:embed scripts/kill.sh
 	killScript string
+	//go:embed scripts/wrapup.sh
+	wrapupScript []byte
+	//go:embed scripts/wrapup_launch.sh
+	wrapupLaunchScript string
+	//go:embed scripts/wrapup_peek.sh
+	wrapupPeekScript string
+	//go:embed scripts/wrapup_kill.sh
+	wrapupKillScript string
 	//go:embed scripts/domains.txt
 	domainList string
 )
@@ -65,15 +78,95 @@ func keyName(j *agents.Job) string {
 	return placeholderName
 }
 
+// ResolveMCPOrigin determines the Still origin sandboxes use to reach /mcp.
+// An explicit AGENT_MCP_ORIGIN is validated and used as-is; otherwise an
+// https:// APP_ORIGIN on a non-loopback host is used automatically.
+func ResolveMCPOrigin(explicit, appOrigin string) (string, error) {
+	explicit = strings.TrimSpace(explicit)
+	if explicit != "" {
+		u, err := url.Parse(explicit)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return "", errors.New("AGENT_MCP_ORIGIN must be an http:// or https:// origin")
+		}
+		if u.Path != "" && u.Path != "/" {
+			return "", errors.New("AGENT_MCP_ORIGIN must not contain a path")
+		}
+		return strings.TrimRight(explicit, "/"), nil
+	}
+	appOrigin = strings.TrimSpace(appOrigin)
+	if appOrigin == "" {
+		return "", nil
+	}
+	u, err := url.Parse(appOrigin)
+	if err != nil || u.Scheme != "https" || u.Host == "" || isLoopbackHost(u.Hostname()) {
+		return "", nil
+	}
+	return strings.TrimRight(appOrigin, "/"), nil
+}
+
+func mcpURL(origin string) string {
+	origin = strings.TrimRight(strings.TrimSpace(origin), "/")
+	if origin == "" {
+		return ""
+	}
+	return origin + "/mcp"
+}
+
+func mcpHost(origin string) string {
+	u, err := url.Parse(strings.TrimSpace(origin))
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return strings.ToLower(u.Hostname())
+}
+
+func isLoopbackHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if h == "localhost" {
+		return true
+	}
+	if ip := net.ParseIP(h); ip != nil {
+		return ip.IsLoopback()
+	}
+	return false
+}
+
+// mcpUsesVault reports whether the sandbox's Credential Vault can inject the
+// Still MCP bearer header on egress without placing the raw token inside the
+// container.
+func mcpUsesVault(sandbox api.AgentSandboxProvider, origin, aiHost string) bool {
+	if sandbox != api.SandboxOpenSandbox {
+		return false
+	}
+	u, err := url.Parse(strings.TrimSpace(origin))
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return host != "" && !isLoopbackHost(host) && !strings.EqualFold(host, strings.TrimSpace(aiHost))
+}
+
 func machineRequest(j *agents.Job, secret string) CreateRequest {
+	return machineRequestWithMCP(j, secret, "", "")
+}
+
+func machineRequestWithMCP(j *agents.Job, secret, mcpOrigin, mcpToken string) CreateRequest {
 	e := j.Settings.Endpoint
 	anthropic := e.Protocol == api.AgentProtocolAnthropic
-	return CreateRequest{
+	allow := append([]string{e.Host()}, packageDomains...)
+	if host := mcpHost(mcpOrigin); host != "" && !isLoopbackHost(host) && !slices.Contains(allow, host) {
+		allow = append(allow, host)
+	}
+	req := CreateRequest{
 		Labels:       map[string]string{labelSession: j.SessionID, labelAttempt: strconv.Itoa(j.Attempt), labelWorkspace: j.WorkspaceID},
 		Lifetime:     min(max(2*runLimit(j), time.Hour), maxLifetime),
-		AllowDomains: append([]string{e.Host()}, packageDomains...),
+		AllowDomains: allow,
 		Key:          ModelKey{Name: keyName(j), Value: secret, Host: e.Host(), APIKey: anthropic, Bearer: !anthropic || e.BearerAuth},
 	}
+	if mcpToken != "" && mcpUsesVault(j.Sandbox, mcpOrigin, e.Host()) {
+		req.MCP = &MCPKey{Token: mcpToken, Host: mcpHost(mcpOrigin)}
+	}
+	return req
 }
 
 // modelKey reads the AI key for a sandbox that gets it from Still.
@@ -130,7 +223,14 @@ func (w *Worker) machineFor(ctx context.Context, box Backend, j *agents.Job) (st
 			return "", nil, boxError(err)
 		}
 	}
-	m, earlier, err := w.create(ctx, box, j, secret)
+	var mcpToken string
+	if w.o.MCPOrigin != "" && mcpUsesVault(j.Sandbox, w.o.MCPOrigin, j.Settings.Endpoint.Host()) {
+		mcpToken, err = w.agents.MintSessionToken(ctx, j.SessionID, w.sessionTokenTTL(j))
+		if err != nil {
+			return "", nil, err
+		}
+	}
+	m, earlier, err := w.create(ctx, box, j, secret, mcpToken)
 	if err != nil {
 		return "", nil, capacity(err)
 	}
@@ -140,12 +240,12 @@ func (w *Worker) machineFor(ctx context.Context, box Backend, j *agents.Job) (st
 // create asks for a machine and keeps on record that one may exist, until its ID
 // is saved or the answer proves that there is none. The time is that of an
 // earlier request that is still open.
-func (w *Worker) create(ctx context.Context, box Backend, j *agents.Job, secret string) (Sandbox, *time.Time, error) {
+func (w *Worker) create(ctx context.Context, box Backend, j *agents.Job, secret, mcpToken string) (Sandbox, *time.Time, error) {
 	earlier, err := w.agents.CreateRequested(ctx, j)
 	if err != nil {
 		return Sandbox{}, nil, err
 	}
-	m, err := box.Create(ctx, machineRequest(j, secret))
+	m, err := box.Create(ctx, machineRequestWithMCP(j, secret, w.o.MCPOrigin, mcpToken))
 	var e *Error
 	if errors.As(err, &e) && e.Refused {
 		end, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)

@@ -147,6 +147,10 @@ type Fake struct {
 	commitSeq     int
 	tarball       []byte
 	tarballs      map[string][]byte
+	tarballsByRef map[string][]byte
+	tarballRefs   map[string][]string
+	pullComments  map[string][]string
+	mergeFail     map[string]int
 	rateRemaining int
 	rateReset     time.Time
 	tokenSequence int
@@ -296,6 +300,23 @@ func (f *Fake) SetTarballFor(fullName string, data []byte) {
 		f.tarballs = map[string][]byte{}
 	}
 	f.tarballs[fullName] = append([]byte(nil), data...)
+}
+
+// SetTarballForRef sets the tarball returned for a specific repository and ref.
+func (f *Fake) SetTarballForRef(fullName, ref string, data []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.tarballsByRef == nil {
+		f.tarballsByRef = map[string][]byte{}
+	}
+	f.tarballsByRef[fullName+"@"+ref] = append([]byte(nil), data...)
+}
+
+// TarballRefs returns the refs requested from the tarball endpoint for fullName.
+func (f *Fake) TarballRefs(fullName string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.tarballRefs[fullName]...)
 }
 
 // PullsFor returns a copy of the pulls stored for a repository.
@@ -644,6 +665,9 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 	case path == "/installation/repositories" && r.Method == http.MethodGet:
 		f.handleInstallationRepositories(w, r)
 		return
+	case path == "/graphql" && r.Method == http.MethodPost:
+		f.handleGraphQL(w, r)
+		return
 	case strings.HasPrefix(path, "/repos/"):
 		f.handleRepo(w, r)
 		return
@@ -840,6 +864,14 @@ func (f *Fake) handleRepo(w http.ResponseWriter, r *http.Request) {
 		f.handlePulls(w, r, fullName)
 	case remainder == "pulls" && r.Method == http.MethodPost:
 		f.handleCreatePull(w, r, fullName)
+	case strings.HasPrefix(remainder, "pulls/") && strings.HasSuffix(remainder, "/merge") && r.Method == http.MethodPut:
+		numText := strings.TrimSuffix(strings.TrimPrefix(remainder, "pulls/"), "/merge")
+		f.handleMergePull(w, r, fullName, numText)
+	case strings.HasPrefix(remainder, "pulls/") && !strings.Contains(strings.TrimPrefix(remainder, "pulls/"), "/") && r.Method == http.MethodGet:
+		f.handleGetPull(w, r, fullName, strings.TrimPrefix(remainder, "pulls/"))
+	case strings.HasPrefix(remainder, "issues/") && strings.HasSuffix(remainder, "/comments") && r.Method == http.MethodPost:
+		numText := strings.TrimSuffix(strings.TrimPrefix(remainder, "issues/"), "/comments")
+		f.handleCreatePullComment(w, r, fullName, numText)
 	case strings.HasPrefix(remainder, "tarball/") && r.Method == http.MethodGet:
 		f.handleTarball(w, r, fullName)
 	case strings.HasPrefix(remainder, "commits/") && strings.HasSuffix(remainder, "/check-runs") && r.Method == http.MethodGet:
@@ -1138,6 +1170,11 @@ func (f *Fake) handleUpdateRef(w http.ResponseWriter, r *http.Request, fullName,
 		return
 	}
 	f.branches[fullName][name] = body.SHA
+	for i := range f.pulls[fullName] {
+		if f.pulls[fullName][i].HeadBranch == name && (f.pulls[fullName][i].State == "" || f.pulls[fullName][i].State == "open") {
+			f.pulls[fullName][i].HeadSHA = body.SHA
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ref": "refs/heads/" + name, "object": map[string]any{"sha": body.SHA}})
 }
 
@@ -1149,10 +1186,19 @@ func (f *Fake) handleTarball(w http.ResponseWriter, r *http.Request, fullName st
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "Bad credentials"})
 		return
 	}
+	_, ref, _ := strings.Cut(r.URL.Path, "/tarball/")
 	f.mu.Lock()
-	data, own := f.tarballs[fullName]
-	if !own {
-		data = f.tarball
+	if f.tarballRefs == nil {
+		f.tarballRefs = map[string][]string{}
+	}
+	f.tarballRefs[fullName] = append(f.tarballRefs[fullName], ref)
+	data, byRef := f.tarballsByRef[fullName+"@"+ref]
+	if !byRef {
+		var own bool
+		data, own = f.tarballs[fullName]
+		if !own {
+			data = f.tarball
+		}
 	}
 	data = append([]byte(nil), data...)
 	f.mu.Unlock()
@@ -1255,13 +1301,196 @@ func normalizePull(p Pull, repo Repository) map[string]any {
 	}
 	return map[string]any{
 		"number": p.Number, "title": p.Title, "html_url": url,
-		"state": apiState, "draft": p.Draft, "merged_at": mergedAt,
+		"node_id": fmt.Sprintf("PR_%s_%d", repo.FullName, p.Number),
+		"state":   apiState, "draft": p.Draft, "merged": state == "merged", "merged_at": mergedAt,
 		"updated_at": updated.UTC().Format(time.RFC3339),
 		"head": map[string]any{
 			"ref": p.HeadBranch, "sha": p.HeadSHA, "repo": headRepo,
 		},
 		"base": map[string]any{"ref": baseBranch},
 	}
+}
+
+func (f *Fake) PullComments(fullName string, number int64) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	key := fmt.Sprintf("%s#%d", fullName, number)
+	return append([]string(nil), f.pullComments[key]...)
+}
+
+func (f *Fake) SetMergeStatus(fullName string, number int64, status int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.mergeFail == nil {
+		f.mergeFail = map[string]int{}
+	}
+	key := fmt.Sprintf("%s#%d", fullName, number)
+	if status == 0 {
+		delete(f.mergeFail, key)
+	} else {
+		f.mergeFail[key] = status
+	}
+}
+
+func (f *Fake) handleGetPull(w http.ResponseWriter, r *http.Request, fullName, numText string) {
+	repo, _, ok := f.authorizeRepo(r, fullName)
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "Bad credentials"})
+		return
+	}
+	num, err := strconv.ParseInt(numText, 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+		return
+	}
+	f.mu.Lock()
+	var found *Pull
+	for i := range f.pulls[fullName] {
+		if f.pulls[fullName][i].Number == num {
+			p := f.pulls[fullName][i]
+			found = &p
+			break
+		}
+	}
+	var diffText string
+	if found != nil && strings.Contains(r.Header.Get("Accept"), "diff") {
+		var b strings.Builder
+		commit := f.commits[found.HeadSHA]
+		for _, entry := range f.trees[commit.Tree] {
+			content := entry.Content
+			if len(content) == 0 && entry.SHA != nil {
+				content = f.blobs[*entry.SHA]
+			}
+			fmt.Fprintf(&b, "diff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n", entry.Path, entry.Path, entry.Path, entry.Path)
+			if entry.SHA == nil && entry.Text == nil {
+				b.WriteString("-deleted\n")
+			} else if len(content) > 0 {
+				for _, line := range strings.Split(strings.TrimRight(string(content), "\n"), "\n") {
+					b.WriteString("+" + line + "\n")
+				}
+			} else if entry.Text != nil {
+				for _, line := range strings.Split(strings.TrimRight(*entry.Text, "\n"), "\n") {
+					b.WriteString("+" + line + "\n")
+				}
+			}
+		}
+		diffText = b.String()
+	}
+	f.mu.Unlock()
+	if found == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+		return
+	}
+	if strings.Contains(r.Header.Get("Accept"), "diff") {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(diffText))
+		return
+	}
+	writeJSON(w, http.StatusOK, normalizePull(*found, repo))
+}
+
+func (f *Fake) handleCreatePullComment(w http.ResponseWriter, r *http.Request, fullName, numText string) {
+	if _, _, ok := f.authorizeRepo(r, fullName); !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "Bad credentials"})
+		return
+	}
+	num, err := strconv.ParseInt(numText, 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+		return
+	}
+	var body struct {
+		Body string `json:"body"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"message": "Invalid request"})
+		return
+	}
+	f.mu.Lock()
+	if f.pullComments == nil {
+		f.pullComments = map[string][]string{}
+	}
+	key := fmt.Sprintf("%s#%d", fullName, num)
+	f.pullComments[key] = append(f.pullComments[key], body.Body)
+	f.mu.Unlock()
+	writeJSON(w, http.StatusCreated, map[string]any{"id": len(f.pullComments[key]), "body": body.Body})
+}
+
+func (f *Fake) handleGraphQL(w http.ResponseWriter, r *http.Request) {
+	if _, ok := f.verifyToken(r); !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "Bad credentials"})
+		return
+	}
+	var body struct {
+		Variables struct {
+			ID string `json:"id"`
+		} `json:"variables"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid request"})
+		return
+	}
+	f.mu.Lock()
+	if strings.HasPrefix(body.Variables.ID, "PR_") {
+		rest := strings.TrimPrefix(body.Variables.ID, "PR_")
+		if idx := strings.LastIndex(rest, "_"); idx > 0 {
+			fullName := rest[:idx]
+			if num, err := strconv.ParseInt(rest[idx+1:], 10, 64); err == nil {
+				for i := range f.pulls[fullName] {
+					if f.pulls[fullName][i].Number == num {
+						f.pulls[fullName][i].Draft = false
+					}
+				}
+			}
+		}
+	}
+	f.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"markPullRequestReadyForReview": map[string]any{"pullRequest": map[string]any{"isDraft": false}}}})
+}
+
+func (f *Fake) handleMergePull(w http.ResponseWriter, r *http.Request, fullName, numText string) {
+	if _, _, ok := f.authorizeRepo(r, fullName); !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "Bad credentials"})
+		return
+	}
+	num, err := strconv.ParseInt(numText, 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+		return
+	}
+	f.mu.Lock()
+	key := fmt.Sprintf("%s#%d", fullName, num)
+	if code := f.mergeFail[key]; code != 0 {
+		f.mu.Unlock()
+		writeJSON(w, code, map[string]string{"message": "Pull Request is not mergeable"})
+		return
+	}
+	for i := range f.pulls[fullName] {
+		if f.pulls[fullName][i].Number == num {
+			p := &f.pulls[fullName][i]
+			if p.Draft {
+				f.mu.Unlock()
+				writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"message": "Pull Request is still a draft"})
+				return
+			}
+			now := time.Now().UTC()
+			p.State = "merged"
+			p.MergedAt = &now
+			if p.BaseBranch != "" && p.HeadSHA != "" {
+				if f.branches[fullName] == nil {
+					f.branches[fullName] = map[string]string{}
+				}
+				f.branches[fullName][p.BaseBranch] = p.HeadSHA
+			}
+			sha := p.HeadSHA
+			f.mu.Unlock()
+			writeJSON(w, http.StatusOK, map[string]any{"sha": sha, "merged": true, "message": "Pull Request successfully merged"})
+			return
+		}
+	}
+	f.mu.Unlock()
+	writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
 }
 
 func (f *Fake) handlePulls(w http.ResponseWriter, r *http.Request, fullName string) {

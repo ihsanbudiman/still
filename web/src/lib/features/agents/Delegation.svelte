@@ -1,23 +1,37 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { createQuery } from '@tanstack/svelte-query';
+  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import {
     Bot,
     ChevronRight,
+    CircleCheck,
     CircleStop,
     ExternalLink,
+    GitMerge,
     GitPullRequest,
-    Send
+    GitPullRequestClosed,
+    GitPullRequestDraft,
+    Loader,
+    Send,
+    TriangleAlert
   } from '@lucide/svelte';
   import { request } from '$lib/api/client';
   import { Badge, Button } from '$lib/design-system';
   import { failure, newRetryKey } from '$lib/state/requests';
   import { useSession } from '$lib/state/session';
   import { relativeTime } from '$lib/relative-time';
-  import { safeExternalUrl } from '../issues/development';
+  import {
+    CHECK_STATES,
+    PULL_STATES,
+    safeExternalUrl,
+    type IssueDevelopment
+  } from '../issues/development';
   import AgentAvatar from './AgentAvatar.svelte';
   import {
     activityKindLabel,
+    autoPickupHint,
+    autoPickupStateLabel,
+    autoPickupStateTone,
     delegationPollInterval,
     formatCents,
     formatCompactUsage,
@@ -25,6 +39,8 @@
     formatUsage,
     isNearBottom,
     loadSessionDetail,
+    reviewVerdictLabel,
+    reviewVerdictTone,
     sessionPulls,
     sessionStateLabel,
     sessionStateTone,
@@ -44,17 +60,32 @@
     projectId,
     issueId,
     refresh,
+    openIssue,
     suspended = false
   }: {
     projectId: string;
     issueId: string;
     refresh: () => Promise<void>;
+    openIssue: (key: string) => void;
     suspended?: boolean;
   } = $props();
 
   const session = useSession();
+  const client = useQueryClient();
   const writable = $derived(session.me.permissions.includes('issue.write'));
   const delegationKey = () => [...session.scope, 'delegation', projectId, issueId];
+  const developmentKey = () => [...session.scope, 'development', projectId, issueId];
+
+  // Observe the issue's Development cache entry without issuing extra requests.
+  const development = createQuery(() => ({
+    queryKey: developmentKey(),
+    queryFn: ({ signal }) =>
+      request<IssueDevelopment>('/api/v1/issues/{id}/development', {
+        path: { id: issueId },
+        signal
+      }),
+    enabled: false
+  }));
 
   let visible = $state(true);
   $effect(() => {
@@ -89,19 +120,44 @@
         return { delegation, detail };
       },
       refetchInterval: (query) =>
-        delegationPollInterval(canPoll, query.state.data?.delegation.session?.state),
+        delegationPollInterval(
+          canPoll,
+          query.state.data?.delegation.session?.state,
+          query.state.data?.delegation.autoPickup?.state
+        ),
       refetchOnWindowFocus: () => canPoll && !suspended && document.visibilityState !== 'hidden'
     };
   });
 
   const data = $derived(view.data);
   const active = $derived(data?.detail?.session ?? data?.delegation.session);
+  const autoPickup = $derived(active ? undefined : data?.delegation.autoPickup);
   const activities = $derived(data?.detail?.activities ?? []);
   const unfinished = $derived(!!active && sessionUnfinished(active.state));
-  const pulls = $derived(active ? sessionPulls(active) : []);
+  const multiRepo = $derived((development.data?.repositories.length ?? 0) > 1);
+  const pulls = $derived(
+    active
+      ? sessionPulls(active, {
+          multiRepo,
+          developmentPulls: development.data?.pulls
+        })
+      : []
+  );
   const compactUsage = $derived(active ? formatCompactUsage(active.usage) : '');
   const fullUsage = $derived(active ? formatUsage(active.usage) : '');
   const split = $derived(splitFinishedActivities(activities, unfinished));
+
+  const pullIcons = {
+    open: GitPullRequest,
+    draft: GitPullRequestDraft,
+    merged: GitMerge,
+    closed: GitPullRequestClosed
+  };
+  const checkIcons = {
+    passed: CircleCheck,
+    running: Loader,
+    failed: TriangleAlert
+  };
 
   let expanded = $state(false);
   let trackedSessionId = '';
@@ -136,7 +192,10 @@
     if (previous && previous !== current) {
       if (current === 'needs_reply') expanded = true;
       if (!sessionUnfinished(current)) {
-        untrack(() => void refresh().catch(() => {}));
+        untrack(() => {
+          void refresh().catch(() => {});
+          void client.invalidateQueries({ queryKey: developmentKey() });
+        });
       }
     }
   });
@@ -229,20 +288,49 @@
   </div>
 {/snippet}
 
-{#snippet pullPill(pull: SessionPull, label: string)}
+{#snippet pullPill(pull: SessionPull, label: string, showChecks = false)}
   {const url = $derived(safeExternalUrl(pull.url))}
-  {#if url}
-    <a href={url} target="_blank" rel="noopener noreferrer" title={pull.url} class="pull-pill">
-      <GitPullRequest class="size-3.5 shrink-0" aria-hidden="true" />
-      <span class="truncate">{label}</span>
-      <ExternalLink class="size-3 shrink-0 opacity-70" aria-hidden="true" />
-    </a>
-  {:else}
-    <span class="text-xs text-muted-foreground">{pull.url}</span>
-  {/if}
+  {const pullState = $derived(pull.state ? PULL_STATES[pull.state] : undefined)}
+  {const PullIcon = $derived(pull.state ? pullIcons[pull.state] : GitPullRequest)}
+  <span class="pull-item">
+    {#if url}
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={pullState ? `${pull.fullLabel} (${pullState.label})` : pull.url}
+        class="pull-pill"
+      >
+        <PullIcon
+          class="size-3.5 shrink-0"
+          style={pullState ? 'color: var(--' + pullState.tone + ')' : undefined}
+          aria-hidden="true"
+        />
+        <span class="truncate">{label}</span>
+        <ExternalLink class="size-3 shrink-0 opacity-70" aria-hidden="true" />
+      </a>
+    {:else}
+      <span class="text-xs text-muted-foreground">{pull.url}</span>
+    {/if}
+    {#if pullState}
+      <Badge variant="tinted" tone={pullState.tone} class="shrink-0">{pullState.label}</Badge>
+    {/if}
+    {#if showChecks && pull.checks && pull.checks !== 'none'}
+      {const check = $derived(CHECK_STATES[pull.checks])}
+      {const CheckIcon = $derived(checkIcons[pull.checks])}
+      <span class="inline-flex items-center gap-1 text-xs text-muted-foreground">
+        <CheckIcon
+          class="size-3 shrink-0"
+          style={'color: var(--' + check.tone + ')'}
+          aria-hidden="true"
+        />
+        <span>{check.label}</span>
+      </span>
+    {/if}
+  </span>
 {/snippet}
 
-{#if active || (view.isError && !data)}
+{#if active || autoPickup || (view.isError && !data)}
   <section class="delegation" aria-labelledby={`${uid}-title`}>
     <div class="flex items-center gap-2 mb-2">
       <h3 id={`${uid}-title`} class="flex items-center gap-1.5 font-semibold">
@@ -257,7 +345,7 @@
       <p class="text-destructive text-sm" role="alert">{failure(view.error)}</p>
     {:else if active}
       <div class="ds-box agent-card">
-        <div class={['summary-bar', { several: pulls.length > 1 }]}>
+        <div class="summary-bar">
           <button
             type="button"
             class="summary-toggle"
@@ -271,10 +359,30 @@
             />
             <AgentAvatar name={active.agent.name} color={active.agent.avatarColor} size={20} />
             <span class="font-medium truncate">{active.agent.name}</span>
-            <Badge variant="tinted" tone={sessionStateTone(active.state)} dot class="shrink-0">
-              {sessionStateLabel(active.state)}
-            </Badge>
+            {#if active.role === 'review'}
+              <Badge variant="tinted" tone="purple" class="shrink-0">
+                {active.reviewRound > 0 ? `Review #${active.reviewRound}` : 'Review'}
+              </Badge>
+            {/if}
+            {#if active.reviewVerdict}
+              <Badge
+                variant="tinted"
+                tone={reviewVerdictTone(active.reviewVerdict)}
+                dot
+                class="shrink-0"
+              >
+                {reviewVerdictLabel(active.reviewVerdict)}
+              </Badge>
+            {:else}
+              <Badge variant="tinted" tone={sessionStateTone(active.state)} dot class="shrink-0">
+                {sessionStateLabel(active.state)}
+              </Badge>
+            {/if}
             <span class="summary-meta">
+              {#if pulls.length}
+                {pulls.length === 1 ? '1 PR' : `${pulls.length} PRs`}
+              {/if}
+              {#if pulls.length && (compactUsage || active.startedAt)}·{/if}
               {#if compactUsage}{compactUsage}{/if}
               {#if compactUsage && active.startedAt}·{/if}
               {#if active.startedAt}
@@ -285,22 +393,17 @@
             </span>
           </button>
 
-          {#if pulls.length || (unfinished && writable)}
+          {#if unfinished && writable}
             <div class="summary-actions">
-              {#each pulls as pull (pull.url)}
-                {@render pullPill(pull, pull.label)}
-              {/each}
-              {#if unfinished && writable}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={pendingStop}
-                  onclick={() => void stop()}
-                >
-                  <CircleStop aria-hidden="true" />
-                  {pendingStop ? 'Stopping…' : 'Stop'}
-                </Button>
-              {/if}
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={pendingStop}
+                onclick={() => void stop()}
+              >
+                <CircleStop aria-hidden="true" />
+                {pendingStop ? 'Stopping…' : 'Stop'}
+              </Button>
             </div>
           {/if}
         </div>
@@ -329,12 +432,12 @@
               </div>
             </div>
 
-            {#if pulls.length > 1}
+            {#if pulls.length}
               <div role="group" aria-label="Pull requests">
                 <p class="prompt-label">Pull requests</p>
                 <div class="pull-list">
                   {#each pulls as pull (pull.url)}
-                    {@render pullPill(pull, pull.fullLabel)}
+                    {@render pullPill(pull, pull.fullLabel, true)}
                   {/each}
                 </div>
               </div>
@@ -422,6 +525,45 @@
           <p class="px-3 pb-2.5 text-destructive text-xs" role="alert">{localError}</p>
         {/if}
       </div>
+    {:else if autoPickup}
+      <div class="ds-box agent-card pickup-card" role="group" aria-label="Auto-pickup">
+        <div class="pickup-title">
+          {#if autoPickup.agent}
+            <AgentAvatar
+              name={autoPickup.agent.name}
+              color={autoPickup.agent.avatarColor}
+              size={20}
+            />
+            <span class="font-medium truncate">{autoPickup.agent.name}</span>
+          {/if}
+          <Badge variant="tinted" tone={autoPickupStateTone(autoPickup.state)} dot class="shrink-0">
+            {autoPickupStateLabel(autoPickup.state)}
+          </Badge>
+          <span class="summary-meta">Auto-pickup</span>
+        </div>
+        <p class="pickup-hint">{autoPickupHint(autoPickup)}</p>
+        {#if autoPickup.blockers.length}
+          <ul class="pickup-blockers" aria-label="Unresolved blockers">
+            {#each autoPickup.blockers as blocker (blocker.id)}
+              <li>
+                <button
+                  type="button"
+                  class="blocker-chip"
+                  title={blocker.title}
+                  onclick={() => openIssue(blocker.key)}
+                >
+                  <span class="font-medium">{blocker.key}</span>
+                  <span class="text-muted-foreground truncate">
+                    {blocker.columnName}{blocker.sessionState
+                      ? ` · Agent: ${sessionStateLabel(blocker.sessionState).toLowerCase()}`
+                      : ''}
+                  </span>
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
     {/if}
   </section>
 {/if}
@@ -432,6 +574,46 @@
   }
   .agent-card {
     background: var(--card);
+  }
+  .pickup-card {
+    display: grid;
+    gap: 6px;
+    padding: 9px 10px 10px;
+  }
+  .pickup-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .pickup-hint {
+    font-size: 12px;
+    color: var(--muted-foreground);
+    overflow-wrap: anywhere;
+  }
+  .pickup-blockers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .pickup-blockers li {
+    max-width: 100%;
+  }
+  .blocker-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    background: var(--muted);
+    cursor: pointer;
+    transition: background-color 0.12s;
+  }
+  .blocker-chip:hover {
+    background: var(--hover);
   }
   .summary-bar {
     display: flex;
@@ -479,26 +661,18 @@
     gap: 6px;
     flex: none;
   }
-  /* Several pull requests take their own lines where they do not fit. */
-  .several {
-    flex-wrap: wrap;
-    row-gap: 0;
-  }
-  .several .summary-toggle {
-    flex-basis: 260px;
-  }
-  .several .summary-actions {
-    flex: 0 1 auto;
-    flex-wrap: wrap;
-    padding-block: 7px;
-    padding-left: 10px;
-    min-width: 0;
-  }
   .pull-list {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 8px 12px;
     margin-top: 4px;
+  }
+  .pull-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    min-width: 0;
   }
   .pull-pill {
     max-width: 100%;

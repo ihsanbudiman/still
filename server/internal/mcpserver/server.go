@@ -130,19 +130,23 @@ func (h *handler) authenticateRequest(w http.ResponseWriter, r *http.Request) (t
 	return tok, true
 }
 
-// bearerSecret accepts exactly one Authorization header with a personal token.
-// Cookies and query parameters are never considered.
+// bearerSecret accepts exactly one Authorization header with a personal or
+// agent session token. Cookies and query parameters are never considered.
 func bearerSecret(header http.Header) (string, bool) {
 	values := header.Values("Authorization")
 	if len(values) != 1 {
 		return "", false
 	}
 	scheme, secret, found := strings.Cut(values[0], " ")
-	if !found || !strings.EqualFold(scheme, "Bearer") || !strings.HasPrefix(secret, "still_pat_") ||
-		len(secret) == len("still_pat_") || strings.ContainsAny(secret, " \t\r\n") {
+	if !found || !strings.EqualFold(scheme, "Bearer") || strings.ContainsAny(secret, " \t\r\n") {
 		return "", false
 	}
-	return secret, true
+	for _, prefix := range []string{"still_pat_", tokens.AgentSecretPrefix} {
+		if strings.HasPrefix(secret, prefix) && len(secret) > len(prefix) {
+			return secret, true
+		}
+	}
+	return "", false
 }
 
 func (h *handler) authFailed(w http.ResponseWriter, r *http.Request) {
@@ -213,12 +217,33 @@ func (h *handler) getServer(r *http.Request) *mcp.Server {
 	return h.serverFor(tok)
 }
 
+// agentAllowedTools lists the safe coding-agent MCP tool subset exposed to
+// session-scoped agent tokens.
+var agentAllowedTools = map[string]bool{
+	"get_context":           true,
+	"get_project":           true,
+	"get_issue":             true,
+	"get_issue_activity":    true,
+	"get_issue_development": true,
+	"search":                true,
+	"query_issues":          true,
+	"list_docs":             true,
+	"get_doc":               true,
+	"list_attachments":      true,
+	"read_attachment":       true,
+	"update_issue":          true,
+	"save_comment":          true,
+}
+
 func (h *handler) serverFor(tok tokens.Token) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "Still", Version: h.version}, &mcp.ServerOptions{
 		Instructions: instructions,
 		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 	})
 	for _, tool := range tools.Visible(tok.Role, tok.Scopes...) {
+		if tok.AgentSession != nil && !agentAllowedTools[tool.Name] {
+			continue
+		}
 		schema, err := json.Marshal(tool.Input)
 		if err != nil {
 			continue
@@ -241,6 +266,42 @@ func (h *handler) serverFor(tok tokens.Token) *mcp.Server {
 	return server
 }
 
+func checkAgentSessionTool(scope *tokens.AgentSessionScope, toolName string, arguments json.RawMessage) *mcp.CallToolResult {
+	if scope == nil {
+		return nil
+	}
+	if !agentAllowedTools[toolName] {
+		return toolError("forbidden", "This agent session token is not allowed to call "+toolName+".")
+	}
+	if toolName != "update_issue" && toolName != "save_comment" {
+		return nil
+	}
+	var args map[string]any
+	if err := json.Unmarshal(arguments, &args); err != nil {
+		return nil // Let the tool executor report invalid_arguments.
+	}
+	matchesIssue := func(raw any) bool {
+		value, ok := raw.(string)
+		if !ok {
+			return false
+		}
+		value = strings.TrimSpace(value)
+		return strings.EqualFold(value, scope.IssueID) || strings.EqualFold(value, scope.IssueKey)
+	}
+	switch toolName {
+	case "update_issue":
+		if !matchesIssue(args["issue"]) {
+			return toolError("forbidden", "This agent session token can only update its own issue ("+scope.IssueKey+").")
+		}
+	case "save_comment":
+		target, _ := args["target"].(string)
+		if target != "issue" || !matchesIssue(args["issue"]) {
+			return toolError("forbidden", "This agent session token can only comment on its own issue ("+scope.IssueKey+").")
+		}
+	}
+	return nil
+}
+
 func (h *handler) toolHandler(tool tools.Tool, tok tokens.Token) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (result *mcp.CallToolResult, err error) {
 		defer func() {
@@ -260,6 +321,9 @@ func (h *handler) toolHandler(tool tools.Tool, tok tokens.Token) mcp.ToolHandler
 		arguments := json.RawMessage(`{}`)
 		if req != nil && req.Params != nil && len(req.Params.Arguments) > 0 {
 			arguments = req.Params.Arguments
+		}
+		if denied := checkAgentSessionTool(tok.AgentSession, tool.Name, arguments); denied != nil {
+			return denied, nil
 		}
 		if h.run == nil {
 			return toolError("internal_error", "Request failed."), nil
