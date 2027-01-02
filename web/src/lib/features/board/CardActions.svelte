@@ -14,13 +14,23 @@
     Maximize2,
     MoveRight,
     PanelRight,
+    Pause,
+    Play,
     Plus,
     Signal,
     Trash2,
     User,
     Zap
   } from '@lucide/svelte';
-  import type { Issue, Board, IssueOptions, IssueRef, BatchResult } from '$lib/api/client';
+  import {
+    request,
+    type Issue,
+    type Board,
+    type IssueOptions,
+    type IssueRef,
+    type BatchResult
+  } from '$lib/api/client';
+  import { failure, newRetryKey } from '$lib/state/requests';
   import { buttonVariants } from '$lib/components/ui/button';
   import { useSession } from '$lib/state/session';
   import { inScope, type BoardGroup } from './filters';
@@ -65,6 +75,7 @@
   let fromCard = $state(false);
   let action = $state<CardAction | 'move'>();
   let message = $state('');
+  let holding = $state(false);
   let timer: ReturnType<typeof setTimeout>;
   let active = true;
   onDestroy(() => {
@@ -90,6 +101,28 @@
     await close();
     if (active) move?.(request);
   }
+  async function toggleHold() {
+    if (holding || pending) return;
+    holding = true;
+    try {
+      await request('/api/v1/issues/{id}/agent-hold', {
+        method: 'PUT',
+        path: { id: issue.id },
+        data: { held: !issue.agentHeld },
+        retryKey: newRetryKey()
+      });
+      await refresh();
+    } catch (error) {
+      if (active) {
+        message = failure(error);
+        clearTimeout(timer);
+        timer = setTimeout(() => (message = ''), 3000);
+      }
+    } finally {
+      holding = false;
+    }
+  }
+
   async function copy(value: string, notice: string) {
     try {
       await navigator.clipboard.writeText(value);
@@ -200,6 +233,12 @@
           icon: Flag,
           disabled: pending,
           run: () => (action = 'flagged')
+        },
+        {
+          name: issue.agentHeld ? 'Release agent hold' : 'Hold for agents',
+          icon: issue.agentHeld ? Play : Pause,
+          disabled: pending || holding,
+          run: () => void toggleHold()
         }
       );
       if (createRelated)

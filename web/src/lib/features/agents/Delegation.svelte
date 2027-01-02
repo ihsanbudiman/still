@@ -12,6 +12,9 @@
     GitPullRequestClosed,
     GitPullRequestDraft,
     Loader,
+    Pause,
+    Play,
+    RotateCcw,
     Send,
     TriangleAlert
   } from '@lucide/svelte';
@@ -41,15 +44,19 @@
     loadSessionDetail,
     reviewVerdictLabel,
     reviewVerdictTone,
+    sessionDisplayLabel,
+    sessionDisplayTone,
     sessionPulls,
     sessionStateLabel,
-    sessionStateTone,
     sessionUnfinished,
     splitFinishedActivities,
     toolLabel,
     type AgentActivity,
+    type AgentNextAction,
     type AgentSession,
     type AgentSessionDetail,
+    type IssueAutoPickup,
+    type IssueAutoPickupState,
     type IssueDelegation,
     type SessionPull
   } from './delegation';
@@ -58,12 +65,14 @@
 
   let {
     projectId,
+    projectKey,
     issueId,
     refresh,
     openIssue,
     suspended = false
   }: {
     projectId: string;
+    projectKey: string;
     issueId: string;
     refresh: () => Promise<void>;
     openIssue: (key: string) => void;
@@ -131,9 +140,46 @@
 
   const data = $derived(view.data);
   const active = $derived(data?.detail?.session ?? data?.delegation.session);
-  const autoPickup = $derived(active ? undefined : data?.delegation.autoPickup);
-  const activities = $derived(data?.detail?.activities ?? []);
   const unfinished = $derived(!!active && sessionUnfinished(active.state));
+  const autoPickup = $derived(data?.delegation.autoPickup);
+  const held = $derived(data?.delegation.held ?? false);
+  const nextAction = $derived(data?.delegation.nextAction);
+  const showStandalonePickup = $derived(
+    Boolean(!active && autoPickup && (held || autoPickup.state !== 'out_of_scope'))
+  );
+  const pausedPickupStates: ReadonlySet<IssueAutoPickupState> = new Set([
+    'project_paused',
+    'workspace_paused',
+    'flagged',
+    'agent_paused',
+    'reviewer_paused',
+    'daily_budget_reached',
+    'unavailable'
+  ]);
+  function pickupExplains(session: AgentSession, pickup: IssueAutoPickup | undefined) {
+    if (!pickup || pickup.state === 'out_of_scope') return false;
+    if (pickup.state === 'already_attempted') {
+      return Boolean(pickup.reason?.trim()) || session.outcome === 'blocked';
+    }
+    return true;
+  }
+  function queuedBlocked(session: AgentSession, pickup: IssueAutoPickup | undefined) {
+    if (!pickup || session.state !== 'queued') return false;
+    if (pickup.state === 'workspace_paused' || pickup.state === 'agent_paused') return true;
+    if (session.origin !== 'auto') return false;
+    return pausedPickupStates.has(pickup.state);
+  }
+  const showAutoPickupFooter = $derived(
+    Boolean(
+      active &&
+      (held ||
+        queuedBlocked(active, autoPickup) ||
+        (!unfinished && pickupExplains(active, autoPickup)))
+    )
+  );
+  let pickupPending = $state('');
+  let pickupError = $state('');
+  const activities = $derived(data?.detail?.activities ?? []);
   const multiRepo = $derived((development.data?.repositories.length ?? 0) > 1);
   const pulls = $derived(
     active
@@ -267,6 +313,82 @@
     }
   }
 
+  async function toggleHold() {
+    if (pickupPending) return;
+    pickupPending = 'hold';
+    pickupError = '';
+    try {
+      await request('/api/v1/issues/{id}/agent-hold', {
+        method: 'PUT',
+        path: { id: issueId },
+        data: { held: !held },
+        retryKey: newRetryKey()
+      });
+      await view.refetch();
+      await refresh();
+    } catch (error) {
+      pickupError = failure(error);
+    } finally {
+      pickupPending = '';
+    }
+  }
+
+  async function resumeAutoPickup() {
+    if (pickupPending) return;
+    pickupPending = 'resume';
+    pickupError = '';
+    try {
+      await request('/api/v1/projects/{key}/agents/paused', {
+        method: 'PUT',
+        path: { key: projectKey },
+        data: { paused: false, stopSessions: 'none' },
+        retryKey: newRetryKey()
+      });
+      await client.invalidateQueries({ queryKey: [...session.scope, 'agentActivity', projectId] });
+      await view.refetch();
+      await refresh();
+    } catch (error) {
+      pickupError = failure(error);
+    } finally {
+      pickupPending = '';
+    }
+  }
+
+  async function runNextAction(action: AgentNextAction, fallbackAgentId?: string) {
+    if (pickupPending || action.disabledReason) return;
+    if (action.kind === 'resume') {
+      await resumeAutoPickup();
+      return;
+    }
+    const agentId = action.agentId ?? active?.agent.id ?? fallbackAgentId;
+    if (!agentId) return;
+    pickupPending = action.kind;
+    pickupError = '';
+    try {
+      await request('/api/v1/issues/{id}/delegation', {
+        method: 'POST',
+        path: { id: issueId },
+        data: {
+          agentId,
+          ...(active ? { retryOf: active.id } : {}),
+          ...(action.kind === 'resume_and_retry' ? { resume: true } : {})
+        },
+        retryKey: newRetryKey()
+      });
+      if (action.kind === 'resume_and_retry') {
+        await client.invalidateQueries({
+          queryKey: [...session.scope, 'agentActivity', projectId]
+        });
+      }
+      await view.refetch();
+      await refresh();
+    } catch (error) {
+      pickupError = failure(error);
+    } finally {
+      pickupPending = '';
+    }
+  }
+
   function kindClass(kind: AgentActivity['kind']) {
     if (kind === 'error') return 'kind-error';
     if (kind === 'question') return 'kind-question';
@@ -330,7 +452,83 @@
   </span>
 {/snippet}
 
-{#if active || autoPickup || (view.isError && !data)}
+{#snippet pickupCard(item: IssueAutoPickup)}
+  <div class="ds-box agent-card pickup-card" role="group" aria-label="Auto-pickup">
+    <div class="pickup-title">
+      {#if item.agent}
+        <AgentAvatar name={item.agent.name} color={item.agent.avatarColor} size={20} />
+        <span class="font-medium truncate">{item.agent.name}</span>
+      {/if}
+      <Badge variant="tinted" tone={autoPickupStateTone(item.state)} dot class="shrink-0">
+        {autoPickupStateLabel(item.state)}
+      </Badge>
+      <span class="summary-meta">Auto-pickup</span>
+    </div>
+    <p class="pickup-hint">{autoPickupHint(item)}</p>
+    {#if item.blockers.length}
+      <ul class="pickup-blockers" aria-label="Unresolved blockers">
+        {#each item.blockers as blocker (blocker.id)}
+          <li>
+            <button
+              type="button"
+              class="blocker-chip"
+              title={blocker.title}
+              onclick={() => openIssue(blocker.key)}
+            >
+              <span class="font-medium">{blocker.key}</span>
+              <span class="text-muted-foreground truncate">
+                {blocker.columnName}{blocker.sessionState
+                  ? ` · Agent: ${sessionStateLabel(blocker.sessionState).toLowerCase()}`
+                  : ''}
+              </span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if writable}
+      <div class="pickup-actions">
+        {#if !held && item.state === 'project_paused'}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!!pickupPending}
+            onclick={() => void resumeAutoPickup()}
+          >
+            <Play aria-hidden="true" />
+            {pickupPending === 'resume' ? 'Resuming…' : 'Resume'}
+          </Button>
+        {/if}
+        {#if nextAction && !(nextAction.kind === 'resume' && !held && item.state === 'project_paused')}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!!nextAction.disabledReason || !!pickupPending}
+            title={nextAction.disabledReason}
+            onclick={() => void runNextAction(nextAction, item.agent?.id)}
+          >
+            {#if nextAction.kind === 'resume'}<Play aria-hidden="true" />{:else}<RotateCcw
+                aria-hidden="true"
+              />{/if}
+            {nextAction.label}
+          </Button>
+        {/if}
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={!!pickupPending}
+          onclick={() => void toggleHold()}
+        >
+          {#if held}<Play aria-hidden="true" />{:else}<Pause aria-hidden="true" />{/if}
+          {pickupPending === 'hold' ? 'Saving…' : held ? 'Release hold' : 'Hold for agents'}
+        </Button>
+      </div>
+    {/if}
+    {#if pickupError}<p class="text-destructive text-xs" role="alert">{pickupError}</p>{/if}
+  </div>
+{/snippet}
+
+{#if active || showStandalonePickup || (view.isError && !data)}
   <section class="delegation" aria-labelledby={`${uid}-title`}>
     <div class="flex items-center gap-2 mb-2">
       <h3 id={`${uid}-title`} class="flex items-center gap-1.5 font-semibold">
@@ -364,7 +562,16 @@
                 {active.reviewRound > 0 ? `Review #${active.reviewRound}` : 'Review'}
               </Badge>
             {/if}
-            {#if active.reviewVerdict}
+            {#if active.outcome}
+              <Badge
+                variant="tinted"
+                tone={sessionDisplayTone(active.state, active.outcome)}
+                dot
+                class="shrink-0"
+              >
+                {sessionDisplayLabel(active.state, active.outcome)}
+              </Badge>
+            {:else if active.reviewVerdict}
               <Badge
                 variant="tinted"
                 tone={reviewVerdictTone(active.reviewVerdict)}
@@ -374,39 +581,57 @@
                 {reviewVerdictLabel(active.reviewVerdict)}
               </Badge>
             {:else}
-              <Badge variant="tinted" tone={sessionStateTone(active.state)} dot class="shrink-0">
-                {sessionStateLabel(active.state)}
+              <Badge variant="tinted" tone={sessionDisplayTone(active.state)} dot class="shrink-0">
+                {sessionDisplayLabel(active.state)}
               </Badge>
             {/if}
             <span class="summary-meta">
               {#if pulls.length}
                 {pulls.length === 1 ? '1 PR' : `${pulls.length} PRs`}
               {/if}
-              {#if pulls.length && (compactUsage || active.startedAt)}·{/if}
+              {#if pulls.length && (compactUsage || active.startedAt || active.finishedAt || unfinished)}·{/if}
               {#if compactUsage}{compactUsage}{/if}
-              {#if compactUsage && active.startedAt}·{/if}
-              {#if active.startedAt}
-                {relativeTime(active.startedAt)}
+              {#if compactUsage && (active.startedAt || active.finishedAt || unfinished)}·{/if}
+              {#if unfinished}
+                {active.startedAt ? relativeTime(active.startedAt) : 'Waiting to start'}
               {:else}
-                Waiting to start
+                {relativeTime(active.finishedAt ?? active.startedAt ?? active.createdAt)}
               {/if}
             </span>
           </button>
 
-          {#if unfinished && writable}
+          {#if writable}
             <div class="summary-actions">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={pendingStop}
-                onclick={() => void stop()}
-              >
-                <CircleStop aria-hidden="true" />
-                {pendingStop ? 'Stopping…' : 'Stop'}
-              </Button>
+              {#if unfinished}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={pendingStop}
+                  onclick={() => void stop()}
+                >
+                  <CircleStop aria-hidden="true" />
+                  {pendingStop ? 'Stopping…' : 'Stop'}
+                </Button>
+              {:else if nextAction}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!!nextAction.disabledReason || !!pickupPending}
+                  title={nextAction.disabledReason}
+                  onclick={() => void runNextAction(nextAction)}
+                >
+                  {#if nextAction.kind === 'resume'}<Play aria-hidden="true" />{:else}<RotateCcw
+                      aria-hidden="true"
+                    />{/if}
+                  {nextAction.label}
+                </Button>
+              {/if}
             </div>
           {/if}
         </div>
+        {#if nextAction?.disabledReason && !showAutoPickupFooter}
+          <p class="next-action-reason" role="note">{nextAction.disabledReason}</p>
+        {/if}
 
         {#if expanded}
           <div id={`${uid}-body`} class="card-body">
@@ -416,11 +641,13 @@
               </div>
               <div class="meta-facts">
                 <span>By <strong>{active.delegatedBy.name}</strong></span>
-                <span>
-                  Started <strong>
-                    {active.startedAt ? relativeTime(active.startedAt) : 'Waiting to start'}
-                  </strong>
-                </span>
+                {#if active.startedAt}
+                  <span>Started <strong>{relativeTime(active.startedAt)}</strong></span>
+                {:else if unfinished}
+                  <span>Started <strong>Waiting to start</strong></span>
+                {:else if active.finishedAt}
+                  <span>Ended <strong>{relativeTime(active.finishedAt)}</strong></span>
+                {/if}
                 <span>
                   Limit <strong>
                     {formatDuration(active.maxMinutes * 60)} · {formatCents(active.maxCostCents)}
@@ -517,53 +744,94 @@
               </form>
             {/if}
 
-            {#if localError}
-              <p class="text-destructive text-xs" role="alert">{localError}</p>
+            {#if localError || pickupError}
+              <p class="text-destructive text-xs" role="alert">{localError || pickupError}</p>
             {/if}
           </div>
-        {:else if localError}
-          <p class="px-3 pb-2.5 text-destructive text-xs" role="alert">{localError}</p>
+        {:else if localError || pickupError}
+          <p class="px-3 pb-2.5 text-destructive text-xs" role="alert">
+            {localError || pickupError}
+          </p>
+        {/if}
+
+        {#if showAutoPickupFooter}
+          <div class="pickup-footer" role="group" aria-label="Auto-pickup">
+            <div class="pickup-footer-head">
+              <Badge
+                variant="tinted"
+                tone={held ? 'amber' : autoPickup ? autoPickupStateTone(autoPickup.state) : 'gray'}
+                dot
+                class="shrink-0"
+              >
+                {held
+                  ? 'On hold'
+                  : autoPickup
+                    ? autoPickupStateLabel(autoPickup.state)
+                    : 'Auto-pickup'}
+              </Badge>
+              {#if writable}
+                <div class="pickup-footer-actions">
+                  {#if !held && autoPickup?.state === 'project_paused'}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={!!pickupPending}
+                      onclick={() => void resumeAutoPickup()}
+                    >
+                      <Play aria-hidden="true" />
+                      {pickupPending === 'resume' ? 'Resuming…' : 'Resume'}
+                    </Button>
+                  {/if}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    class="shrink-0"
+                    disabled={!!pickupPending}
+                    onclick={() => void toggleHold()}
+                  >
+                    {#if held}<Play aria-hidden="true" />{:else}<Pause aria-hidden="true" />{/if}
+                    {pickupPending === 'hold'
+                      ? 'Saving…'
+                      : held
+                        ? 'Release hold'
+                        : 'Hold for agents'}
+                  </Button>
+                </div>
+              {/if}
+            </div>
+            <p class="pickup-strip-text">
+              {held
+                ? 'Auto-pickup is paused for this issue.'
+                : autoPickup
+                  ? autoPickupHint(autoPickup)
+                  : ''}
+            </p>
+            {#if autoPickup?.blockers.length}
+              <ul class="pickup-blockers" aria-label="Unresolved blockers">
+                {#each autoPickup.blockers as blocker (blocker.id)}
+                  <li>
+                    <button
+                      type="button"
+                      class="blocker-chip"
+                      title={blocker.title}
+                      onclick={() => openIssue(blocker.key)}
+                    >
+                      <span class="font-medium">{blocker.key}</span>
+                      <span class="text-muted-foreground truncate">
+                        {blocker.columnName}{blocker.sessionState
+                          ? ` · Agent: ${sessionStateLabel(blocker.sessionState).toLowerCase()}`
+                          : ''}
+                      </span>
+                    </button>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </div>
         {/if}
       </div>
-    {:else if autoPickup}
-      <div class="ds-box agent-card pickup-card" role="group" aria-label="Auto-pickup">
-        <div class="pickup-title">
-          {#if autoPickup.agent}
-            <AgentAvatar
-              name={autoPickup.agent.name}
-              color={autoPickup.agent.avatarColor}
-              size={20}
-            />
-            <span class="font-medium truncate">{autoPickup.agent.name}</span>
-          {/if}
-          <Badge variant="tinted" tone={autoPickupStateTone(autoPickup.state)} dot class="shrink-0">
-            {autoPickupStateLabel(autoPickup.state)}
-          </Badge>
-          <span class="summary-meta">Auto-pickup</span>
-        </div>
-        <p class="pickup-hint">{autoPickupHint(autoPickup)}</p>
-        {#if autoPickup.blockers.length}
-          <ul class="pickup-blockers" aria-label="Unresolved blockers">
-            {#each autoPickup.blockers as blocker (blocker.id)}
-              <li>
-                <button
-                  type="button"
-                  class="blocker-chip"
-                  title={blocker.title}
-                  onclick={() => openIssue(blocker.key)}
-                >
-                  <span class="font-medium">{blocker.key}</span>
-                  <span class="text-muted-foreground truncate">
-                    {blocker.columnName}{blocker.sessionState
-                      ? ` · Agent: ${sessionStateLabel(blocker.sessionState).toLowerCase()}`
-                      : ''}
-                  </span>
-                </button>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      </div>
+    {:else if showStandalonePickup && autoPickup}
+      {@render pickupCard(autoPickup)}
     {/if}
   </section>
 {/if}
@@ -579,6 +847,38 @@
     display: grid;
     gap: 6px;
     padding: 9px 10px 10px;
+  }
+  .pickup-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .pickup-footer {
+    display: grid;
+    gap: 6px;
+    padding: 8px 10px 10px;
+    border-top: 1px solid var(--border-subtle);
+    background: color-mix(in oklab, var(--muted) 35%, var(--card));
+  }
+  .pickup-footer-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .pickup-footer-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .pickup-strip-text {
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--muted-foreground);
+    overflow-wrap: anywhere;
   }
   .pickup-title {
     display: flex;
@@ -660,6 +960,12 @@
     align-items: center;
     gap: 6px;
     flex: none;
+  }
+  .next-action-reason {
+    padding: 0 12px 10px;
+    font-size: 12px;
+    color: var(--muted-foreground);
+    overflow-wrap: anywhere;
   }
   .pull-list {
     display: flex;

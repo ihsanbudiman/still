@@ -149,7 +149,9 @@ export function projectRefreshKeys(scope: readonly string[], projectId: string) 
       'issueLinks',
       'attachments',
       'development',
-      'delegation'
+      'delegation',
+      'agentActivity',
+      'agentSessions'
     ].map((kind) => [...scope, kind, projectId]),
     [...scope, 'inbox'],
     [...scope, 'search'],

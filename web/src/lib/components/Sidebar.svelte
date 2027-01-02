@@ -53,7 +53,9 @@
   const session = useSession();
   const assistant = useAssistant();
   const current = $derived(projects.find((p) => p.key === projectKey));
-  const inProject = $derived(!isMine && !['docs', 'inbox', 'admin', 'account'].includes(view));
+  const inProject = $derived(
+    !isMine && !['docs', 'agents', 'inbox', 'admin', 'account'].includes(view)
+  );
   const admin = $derived(session.me.permissions.includes('workspace.admin'));
   const showAssistant = $derived(!!assistant && canShowEntry(assistant.status, admin));
   function settings(path: string) {
@@ -101,6 +103,14 @@
         >
           {count}
         </span>{/if}
+    </a>
+    <a
+      class="entry"
+      href={viewPath(projectKey, 'agents')}
+      onclick={navigate}
+      aria-current={view === 'agents' ? 'page' : undefined}
+    >
+      <Bot />Agents
     </a>
   {/if}
   {#if assistant && showAssistant}

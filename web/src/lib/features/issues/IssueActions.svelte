@@ -1,13 +1,13 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
-  import { Copy, Ellipsis, Trash2 } from '@lucide/svelte';
+  import { Copy, Ellipsis, Pause, Play, Trash2 } from '@lucide/svelte';
   import ActionMenu from '../board/ActionMenu.svelte';
-  import { duplicateIssue, type BatchResult, type Issue } from '$lib/api/client';
+  import { duplicateIssue, request, type BatchResult, type Issue } from '$lib/api/client';
   import { useDeleteIssues } from '$lib/state/delete-issues';
   import { useSession } from '$lib/state/session';
   import { Button, buttonVariants } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { failure } from '$lib/state/requests';
+  import { failure, newRetryKey } from '$lib/state/requests';
   import { useWrite } from './write';
 
   let {
@@ -32,6 +32,8 @@
     useWrite<'duplicate', Issue>(projectId, issue.id, 'action')
   );
   let deleting = $state(false);
+  let holding = $state(false);
+  let holdError = $state('');
   const reserved = $derived(notices.attempts.some((entry) => entry.keys.includes(issue.key)));
   let active = true;
   onDestroy(() => (active = false));
@@ -40,6 +42,25 @@
     deleting = false;
     draft.reset();
   }
+  async function toggleHold() {
+    if (holding || pending) return;
+    holding = true;
+    holdError = '';
+    try {
+      await request('/api/v1/issues/{id}/agent-hold', {
+        method: 'PUT',
+        path: { id: issue.id },
+        data: { held: !issue.agentHeld },
+        retryKey: newRetryKey()
+      });
+      await refresh();
+    } catch (error) {
+      holdError = failure(error);
+    } finally {
+      holding = false;
+    }
+  }
+
   async function confirm() {
     if (pending || draft.pending) return;
     const { id, key } = issue;
@@ -61,6 +82,13 @@
   label="More actions"
   class={buttonVariants({ variant: 'ghost', size: 'icon' })}
   items={[
+    {
+      name: issue.agentHeld ? 'Release agent hold' : 'Hold for agents',
+      icon: issue.agentHeld ? Play : Pause,
+      disabled: pending || holding,
+      divider: true,
+      run: () => void toggleHold()
+    },
     { name: 'Duplicate', icon: Copy, disabled: pending, run: () => (draft.value = 'duplicate') },
     {
       name: 'Delete issue',
@@ -105,6 +133,22 @@
       <Button disabled={draft.pending || pending} onclick={confirm}>
         {draft.pending ? 'Working…' : deleting ? 'Confirm delete' : 'Duplicate issue'}
       </Button>
+    </footer>
+  </Dialog.Content>
+</Dialog.Root>
+<Dialog.Root
+  open={!!holdError}
+  onOpenChange={(value) => {
+    if (!value) holdError = '';
+  }}
+>
+  <Dialog.Content class="max-w-[min(400px,100%_-_32px)]">
+    <div class="p-5">
+      <Dialog.Title>Could not update agent hold</Dialog.Title>
+      <p role="alert" class="text-destructive mt-3">{holdError}</p>
+    </div>
+    <footer class="dialog-footer">
+      <Button onclick={() => (holdError = '')}>Close</Button>
     </footer>
   </Dialog.Content>
 </Dialog.Root>

@@ -293,6 +293,9 @@ func checkAgentSessionTool(scope *tokens.AgentSessionScope, toolName string, arg
 		if !matchesIssue(args["issue"]) {
 			return toolError("forbidden", "This agent session token can only update its own issue ("+scope.IssueKey+").")
 		}
+		if hasColumnArgument(args) {
+			return toolError("forbidden", "This agent session token cannot move issues between columns.")
+		}
 	case "save_comment":
 		target, _ := args["target"].(string)
 		if target != "issue" || !matchesIssue(args["issue"]) {
@@ -300,6 +303,29 @@ func checkAgentSessionTool(scope *tokens.AgentSessionScope, toolName string, arg
 		}
 	}
 	return nil
+}
+
+func hasColumnArgument(args map[string]any) bool {
+	for _, key := range []string{"columnId", "column"} {
+		if v, ok := args[key]; ok && v != nil {
+			return true
+		}
+	}
+	changes, ok := args["changes"].([]any)
+	if !ok {
+		return false
+	}
+	for _, item := range changes {
+		change, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		field, _ := change["field"].(string)
+		if strings.EqualFold(field, "columnId") || strings.EqualFold(field, "column") {
+			return true
+		}
+	}
+	return false
 }
 
 func (h *handler) toolHandler(tool tools.Tool, tok tokens.Token) mcp.ToolHandler {

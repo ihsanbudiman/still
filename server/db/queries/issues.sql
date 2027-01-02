@@ -38,7 +38,7 @@ WHERE project_id = $1 AND id = $2 AND deleted_at IS NULL
 RETURNING id, workspace_id, project_id, number, title, ''::text AS description, type, priority,
           column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at,
           created_at, updated_at, parent_id, NULL::jsonb AS body, body_version, start_date,
-          due_date, points, release_id, flagged, deletion_batch_id, sprint_id, delegate_id;
+          due_date, points, release_id, flagged, deletion_batch_id, sprint_id, delegate_id, agent_rearmed_at;
 
 -- name: UpdateBody :one
 UPDATE issues SET body = $3, description = $4, body_version = body_version + 1,
@@ -69,11 +69,11 @@ WHERE project_id = sqlc.arg(project_id) AND id = ANY(sqlc.arg(ids)::text[]::uuid
 RETURNING id, workspace_id, project_id, number, title, ''::text AS description, type, priority,
           column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at,
           created_at, updated_at, parent_id, NULL::jsonb AS body, body_version, start_date,
-          due_date, points, release_id, flagged, deletion_batch_id, sprint_id, delegate_id;
+          due_date, points, release_id, flagged, deletion_batch_id, sprint_id, delegate_id, agent_rearmed_at;
 
 -- name: IssuesByID :many
 SELECT id, workspace_id, project_id, number, title, ''::text AS description, type, priority,
           column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at,
           created_at, updated_at, parent_id, NULL::jsonb AS body, body_version, start_date,
-          due_date, points, release_id, flagged, deletion_batch_id, sprint_id, delegate_id
+          due_date, points, release_id, flagged, deletion_batch_id, sprint_id, delegate_id, agent_rearmed_at
 FROM issues WHERE project_id = sqlc.arg(project_id) AND id = ANY(sqlc.arg(ids)::text[]::uuid[]);

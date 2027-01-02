@@ -169,7 +169,16 @@ test('describe each linked repository', async ({ page }) => {
       maxConcurrent: 1,
       blockerMode: 'done_column',
       maxReviewRounds: 3,
-      mergeOnApprove: false
+      mergeOnApprove: false,
+      failureLimit: 3,
+      dailyBudgetCents: null,
+      pickupDelaySeconds: 0,
+      scopeKind: 'all',
+      scopeType: null,
+      scopeEpicId: null,
+      scopeAssigneeId: null,
+      scopeLabelId: null,
+      activeSprintOnly: false
     }
   };
   const sent: UpdateProjectAgentsInput[] = [];
@@ -274,6 +283,11 @@ test('set up auto-pickup and see on the ticket what it waits for', async ({ page
   await choose(combo(page, 'When a blocker is resolved'), 'session_done');
   await expect(page.getByText('its pull request targets that branch')).toBeVisible();
   await save.click();
+  const preview = page.getByRole('dialog');
+  await expect(preview).toContainText('Enable auto-pickup?');
+  await expect(preview).toContainText('No issues are ready to start right now');
+  await button(preview, 'Confirm & enable').click();
+  await expect(preview).toHaveCount(0);
   await expect(page.getByRole('status').filter({ hasText: 'Agent settings saved.' })).toBeVisible();
   await expect(save).toBeDisabled();
   await expect(page.getByText(`under the name of ${p.me.user.name}`)).toBeVisible();
@@ -304,7 +318,9 @@ test('set up auto-pickup and see on the ticket what it waits for', async ({ page
   await status.getByRole('button', { name: blocker.key }).click();
   await expect(page).toHaveURL(new RegExp(blocker.key));
   await expect(status).toContainText('Ready');
-  await expect(status.getByRole('button')).toHaveCount(0);
+  await expect(status.getByRole('button', { name: blocker.key })).toHaveCount(0);
+  await expect(status.getByRole('button', { name: 'Hold for agents' })).toBeVisible();
+  await expect(status).toContainText('Ready');
 
   // The card makes room for the session, which the page finds by itself.
   await write<IssueDelegation>(
@@ -318,6 +334,7 @@ test('set up auto-pickup and see on the ticket what it waits for', async ({ page
   await expect(status).toHaveCount(0);
 
   const viewer = await visitor(browser);
+  const member = await visitor(browser);
   try {
     await write(page.request, 'PATCH', p.route + '/settings', {
       expectedRevision: (await read<{ revision: number }>(page.request, p.route)).revision,
@@ -334,7 +351,24 @@ test('set up auto-pickup and see on the ticket what it waits for', async ({ page
     await expect(panel.getByRole('switch')).toHaveCount(0);
     await expect(panel.getByRole('combobox')).toHaveCount(0);
     await viewer.screenshot({ path: test.info().outputPath('auto-pickup-viewer.png') });
+
+    // Members can edit instructions, but changing auto-pickup needs project.manage.
+    await loginAPI(member.request, 'member');
+    await member.goto(`/p/${p.key}/settings/agents`);
+    const memberPanel = member.getByRole('region', { name: 'Auto-pickup' });
+    await expect(memberPanel).toContainText(calvin.name);
+    await expect(memberPanel).toContainText(first.name);
+    await expect(memberPanel.getByRole('switch')).toHaveCount(0);
+    await expect(memberPanel.getByRole('combobox')).toHaveCount(0);
+    await expect(member.getByRole('note')).toContainText(
+      'Project managers and administrators can change auto-pickup settings'
+    );
+    await expect(
+      field(member, 'Project instructions').and(member.getByRole('textbox'))
+    ).toBeEditable();
+    await expect(link(member, 'Open control panel')).toHaveAttribute('href', `/p/${p.key}/agents`);
   } finally {
     await viewer.context().close();
+    await member.context().close();
   }
 });

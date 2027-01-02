@@ -16,6 +16,8 @@ import {
   promptProblem,
   reviewVerdictLabel,
   reviewVerdictTone,
+  sessionDisplayLabel,
+  sessionDisplayTone,
   sessionPulls,
   sessionStateLabel,
   sessionStateTone,
@@ -57,6 +59,19 @@ describe('delegation state', () => {
     expect(reviewVerdictTone('changes_requested')).toBe('amber');
   });
 
+  it('shows session outcomes before the generic failed state', () => {
+    expect(sessionDisplayLabel('failed', 'blocked')).toBe('Blocked');
+    expect(sessionDisplayTone('failed', 'blocked')).toBe('amber');
+    expect(sessionDisplayLabel('failed', 'merge_failed')).toBe('Merge failed');
+    expect(sessionDisplayTone('failed', 'merge_failed')).toBe('red');
+    expect(sessionDisplayLabel('done')).toBe('Done');
+    expect(sessionDisplayTone('done')).toBe('green');
+    expect(sessionDisplayLabel('stopped')).toBe('Stopped');
+    expect(sessionDisplayTone('stopped')).toBe('gray');
+    expect(sessionDisplayLabel('failed')).toBe('Failed');
+    expect(sessionDisplayTone('failed')).toBe('red');
+  });
+
   it('polls only unfinished sessions while the page is visible', () => {
     expect(sessionUnfinished('queued')).toBe(true);
     expect(sessionUnfinished('working')).toBe(true);
@@ -72,12 +87,17 @@ describe('delegation state', () => {
   it('polls while auto-pickup is about to start a session', () => {
     expect(delegationPollInterval(true, undefined, 'ready')).toBe(3000);
     expect(delegationPollInterval(true, undefined, 'at_capacity')).toBe(3000);
+    expect(delegationPollInterval(true, undefined, 'waiting_for_slot')).toBe(3000);
+    expect(delegationPollInterval(true, undefined, 'grace_delay')).toBe(3000);
     expect(delegationPollInterval(false, undefined, 'ready')).toBe(false);
     // These change with an issue or a setting, which the board already watches.
     expect(delegationPollInterval(true, undefined, 'waiting_on_blockers')).toBe(false);
     expect(delegationPollInterval(true, undefined, 'paused')).toBe(false);
     expect(delegationPollInterval(true, undefined, 'unavailable')).toBe(false);
-    expect(delegationPollInterval(true, 'done', 'ready')).toBe(false);
+    expect(delegationPollInterval(true, 'done', 'ready')).toBe(3000);
+    expect(delegationPollInterval(true, 'done', 'waiting_for_slot')).toBe(3000);
+    expect(delegationPollInterval(true, 'done', 'at_capacity')).toBe(3000);
+    expect(delegationPollInterval(true, 'done', 'paused')).toBe(false);
   });
 
   it('labels, tones and explains every auto-pickup state', () => {
@@ -118,6 +138,60 @@ describe('delegation state', () => {
       'GitHub is not connected.'
     ]);
     expect(shown({ state: 'unavailable', agent: undefined })[2]).toContain('cannot start');
+  });
+
+  it('labels, tones and explains all 17 auto-pickup states', () => {
+    const states = [
+      'ready',
+      'waiting_for_slot',
+      'waiting_on_blockers',
+      'on_hold',
+      'flagged',
+      'agent_paused',
+      'reviewer_paused',
+      'project_paused',
+      'workspace_paused',
+      'daily_budget_reached',
+      'out_of_scope',
+      'grace_delay',
+      'review_limit_reached',
+      'unavailable',
+      'already_attempted',
+      'at_capacity',
+      'paused'
+    ] as const;
+    const base: IssueAutoPickup = {
+      state: 'ready',
+      agent: { id: 'a1', name: 'Calvin', avatarColor: '#808080' },
+      blockerMode: 'done_column',
+      blockers: [],
+      activeSessions: 1,
+      maxConcurrent: 2
+    };
+    const labels = new Set<string>();
+    for (const state of states) {
+      const label = autoPickupStateLabel(state);
+      expect(label.length).toBeGreaterThan(0);
+      labels.add(label);
+      expect(autoPickupStateTone(state).length).toBeGreaterThan(0);
+      expect(autoPickupHint({ ...base, state, reason: 'Custom reason.' }).length).toBeGreaterThan(
+        0
+      );
+    }
+    expect(labels.size).toBeGreaterThanOrEqual(16);
+    expect(autoPickupStateLabel('waiting_for_slot')).toBe('Waiting for a slot');
+    expect(autoPickupStateLabel('on_hold')).toBe('On hold');
+    expect(autoPickupStateLabel('workspace_paused')).toBe('Workspace paused');
+    expect(autoPickupStateTone('daily_budget_reached')).toBe('amber');
+    expect(autoPickupStateTone('unavailable')).toBe('red');
+    expect(autoPickupStateTone('out_of_scope')).toBe('gray');
+    expect(autoPickupStateTone('grace_delay')).toBe('blue');
+    expect(autoPickupHint({ ...base, state: 'on_hold' })).toContain('on hold');
+    expect(autoPickupHint({ ...base, state: 'flagged' })).toContain('flagged');
+    expect(autoPickupHint({ ...base, state: 'waiting_for_slot' })).toContain('1 of 2');
+    expect(autoPickupHint({ ...base, state: 'out_of_scope', reason: undefined })).toContain(
+      'outside the auto-pickup scope'
+    );
   });
 
   it('counts only the bottom 32px as near the bottom', () => {

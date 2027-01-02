@@ -6,9 +6,14 @@ export type UpdateProjectAgentsInput = components['schemas']['UpdateProjectAgent
 export type ProjectAgentAutoPickup = components['schemas']['ProjectAgentAutoPickup'];
 export type ProjectAgentAutoPickupInput = components['schemas']['ProjectAgentAutoPickupInput'];
 export type AutoPickupBlockerMode = components['schemas']['AutoPickupBlockerMode'];
+export type AutoPickupScopeKind = components['schemas']['AutoPickupScopeKind'];
+export type AutoPickupScopeType = NonNullable<
+  components['schemas']['ProjectAgentAutoPickup']['scopeType']
+>;
 
 export const INSTRUCTIONS_LIMIT = 10_000;
 export const NOTES_LIMIT = 500;
+export const DAILY_BUDGET_MAX_CENTS = 10_000_000;
 /** The server does not start an agent on more repositories than this. */
 export const REPOSITORY_LIMIT = 8;
 /** Auto-pickup waits while this many sessions in the project are unfinished. */
@@ -16,6 +21,29 @@ export const CONCURRENT_CHOICES = [1, 2, 3, 4, 5];
 /** Automatic review rounds before stopping the rework loop. */
 export const REVIEW_ROUND_CHOICES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 export const DEFAULT_MAX_REVIEW_ROUNDS = 3;
+export const FAILURE_LIMIT_CHOICES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+export const DEFAULT_FAILURE_LIMIT = 3;
+export const PICKUP_DELAY_CHOICES = [
+  { value: 0, label: 'Immediate' },
+  { value: 60, label: '1 minute' },
+  { value: 120, label: '2 minutes' },
+  { value: 300, label: '5 minutes' },
+  { value: 900, label: '15 minutes' },
+  { value: 1800, label: '30 minutes' },
+  { value: 3600, label: '1 hour' }
+];
+export const SCOPE_KINDS: { value: AutoPickupScopeKind; label: string }[] = [
+  { value: 'all', label: 'All issues in column' },
+  { value: 'type', label: 'Issue type' },
+  { value: 'epic', label: 'Epic' },
+  { value: 'assignee', label: 'Assignee' },
+  { value: 'label', label: 'Label' }
+];
+export const SCOPE_TYPES: { value: AutoPickupScopeType; label: string }[] = [
+  { value: 'story', label: 'Story' },
+  { value: 'task', label: 'Task' },
+  { value: 'bug', label: 'Bug' }
+];
 
 export const BLOCKER_MODES: Record<AutoPickupBlockerMode, { label: string; hint: string }> = {
   done_column: {
@@ -71,7 +99,16 @@ export function autoPickupInput(value: ProjectAgentAutoPickupInput): ProjectAgen
     maxConcurrent: value.maxConcurrent,
     blockerMode: value.blockerMode,
     maxReviewRounds: value.maxReviewRounds ?? DEFAULT_MAX_REVIEW_ROUNDS,
-    mergeOnApprove: value.mergeOnApprove ?? false
+    mergeOnApprove: value.mergeOnApprove ?? false,
+    failureLimit: value.failureLimit ?? DEFAULT_FAILURE_LIMIT,
+    dailyBudgetCents: value.dailyBudgetCents ?? null,
+    pickupDelaySeconds: value.pickupDelaySeconds ?? 0,
+    scopeKind: value.scopeKind ?? 'all',
+    scopeType: value.scopeType ?? null,
+    scopeEpicId: value.scopeEpicId ?? null,
+    scopeAssigneeId: value.scopeAssigneeId ?? null,
+    scopeLabelId: value.scopeLabelId ?? null,
+    activeSprintOnly: value.activeSprintOnly ?? false
   };
 }
 
@@ -89,7 +126,16 @@ export function autoPickupEqual(a: ProjectAgentAutoPickupInput, b: ProjectAgentA
     na.maxConcurrent === nb.maxConcurrent &&
     na.blockerMode === nb.blockerMode &&
     na.maxReviewRounds === nb.maxReviewRounds &&
-    na.mergeOnApprove === nb.mergeOnApprove
+    na.mergeOnApprove === nb.mergeOnApprove &&
+    na.failureLimit === nb.failureLimit &&
+    na.dailyBudgetCents === nb.dailyBudgetCents &&
+    na.pickupDelaySeconds === nb.pickupDelaySeconds &&
+    na.scopeKind === nb.scopeKind &&
+    na.scopeType === nb.scopeType &&
+    na.scopeEpicId === nb.scopeEpicId &&
+    na.scopeAssigneeId === nb.scopeAssigneeId &&
+    na.scopeLabelId === nb.scopeLabelId &&
+    na.activeSprintOnly === nb.activeSprintOnly
   );
 }
 
@@ -182,20 +228,46 @@ export function autoPickupProblem(
     (!value.inProgressColumnId || !value.reviewColumnId || !value.doneColumnId)
   )
     return 'Choose in-progress, review, and done columns to enable automatic code review.';
+  const failureLimit = value.failureLimit ?? DEFAULT_FAILURE_LIMIT;
+  if (!FAILURE_LIMIT_CHOICES.includes(failureLimit))
+    return 'Choose 1–10 consecutive failures before pausing.';
+  const budget = value.dailyBudgetCents ?? null;
+  if (
+    budget !== null &&
+    (!Number.isInteger(budget) || budget < 1 || budget > DAILY_BUDGET_MAX_CENTS)
+  )
+    return 'Choose a daily budget between 1 cent and $100,000.';
+  const delay = value.pickupDelaySeconds ?? 0;
+  if (!Number.isInteger(delay) || delay < 0 || delay > 86400)
+    return 'Choose a pickup delay between 0 and 86,400 seconds.';
+  const kind = value.scopeKind ?? 'all';
+  if (!SCOPE_KINDS.some((item) => item.value === kind)) return 'Choose a valid auto-pickup scope.';
+  if (kind === 'type' && !SCOPE_TYPES.some((item) => item.value === value.scopeType))
+    return 'Choose story, task or bug for the auto-pickup scope.';
+  if (kind === 'epic' && !value.scopeEpicId) return 'Choose an epic for the auto-pickup scope.';
+  if (kind === 'assignee' && !value.scopeAssigneeId)
+    return 'Choose a person for the auto-pickup scope.';
+  if (kind === 'label' && !value.scopeLabelId) return 'Choose a label for the auto-pickup scope.';
   return '';
 }
 
-export function edited(draft: Draft, saved: Saved, repositories: ProjectAgentRepository[]) {
+export function edited(
+  draft: Draft,
+  saved: Saved,
+  repositories: ProjectAgentRepository[],
+  canManageAutoPickup = true
+) {
   return (
     draft.instructions.trim() !== saved.instructions ||
     editedNotes(draft, repositories).length > 0 ||
-    !autoPickupEqual(draft.autoPickup, saved.autoPickup)
+    (canManageAutoPickup && !autoPickupEqual(draft.autoPickup, saved.autoPickup))
   );
 }
 
 export function draftProblem(
   draft: Draft,
-  settings: Pick<ProjectAgentSettings, 'repositories' | 'agents' | 'columns' | 'autoPickup'>
+  settings: Pick<ProjectAgentSettings, 'repositories' | 'agents' | 'columns' | 'autoPickup'>,
+  canManageAutoPickup = true
 ) {
   const { repositories } = settings;
   if (characters(draft.instructions.trim()) > INSTRUCTIONS_LIMIT)
@@ -205,6 +277,7 @@ export function draftProblem(
     const name = repositories.find((r) => r.id === long.id)?.fullName;
     return `Keep the description of ${name} within 500 characters.`;
   }
+  if (!canManageAutoPickup) return '';
   // It is not sent when nobody changed it, so it cannot be in the way either.
   return autoPickupEqual(draft.autoPickup, settings.autoPickup)
     ? ''
@@ -219,16 +292,78 @@ export function draftProblem(
 export function updateInput(
   draft: Draft,
   settings: ProjectAgentSettings,
-  expectedVersion: number
+  expectedVersion: number,
+  canManageAutoPickup = true
 ): UpdateProjectAgentsInput {
   return {
     instructions: draft.instructions.trim(),
     repositories: editedNotes(draft, settings.repositories),
-    ...(autoPickupEqual(draft.autoPickup, settings.autoPickup)
-      ? {}
-      : { autoPickup: autoPickupInput(draft.autoPickup) }),
+    ...(canManageAutoPickup && !autoPickupEqual(draft.autoPickup, settings.autoPickup)
+      ? { autoPickup: autoPickupInput(draft.autoPickup) }
+      : {}),
     expectedVersion
   };
+}
+
+export function parseBudgetInput(text: string): { cents: number | null; error: string } {
+  const cleaned = text.trim().replace(/[$,\s]/g, '');
+  if (!cleaned) return { cents: null, error: '' };
+  if (!/^\d+(?:\.\d{1,2})?$/.test(cleaned))
+    return { cents: null, error: 'Enter a dollar amount like 25 or 12.50.' };
+  const cents = Math.round(Number(cleaned) * 100);
+  if (!Number.isFinite(cents) || cents < 1 || cents > DAILY_BUDGET_MAX_CENTS)
+    return { cents: null, error: 'Choose a daily budget between $0.01 and $100,000.' };
+  return { cents, error: '' };
+}
+
+export function budgetInputText(cents: number | null | undefined) {
+  if (cents == null) return '';
+  return (cents / 100).toFixed(2).replace(/\.00$/, '');
+}
+
+/** Query parameters for the preview endpoint from the draft auto-pickup settings. */
+export function pickupPreviewQuery(value: ProjectAgentAutoPickupInput) {
+  const normalized = autoPickupInput(value);
+  const query = new URLSearchParams();
+  query.set('enabled', String(normalized.enabled));
+  query.set('blockerMode', normalized.blockerMode);
+  query.set('maxConcurrent', String(normalized.maxConcurrent));
+  query.set('maxReviewRounds', String(normalized.maxReviewRounds ?? DEFAULT_MAX_REVIEW_ROUNDS));
+  query.set('mergeOnApprove', String(Boolean(normalized.mergeOnApprove)));
+  query.set('failureLimit', String(normalized.failureLimit ?? DEFAULT_FAILURE_LIMIT));
+  query.set('pickupDelaySeconds', String(normalized.pickupDelaySeconds ?? 0));
+  query.set('activeSprintOnly', String(Boolean(normalized.activeSprintOnly)));
+  const scopeKind = normalized.scopeKind ?? 'all';
+  query.set('scopeKind', scopeKind);
+  // Every nullable field is sent, with "" for cleared, so the preview never
+  // falls back to a saved value the person just removed.
+  const nullable = (key: string, value?: string | null) => query.set(key, value ?? '');
+  nullable('agentId', normalized.agentId);
+  nullable('columnId', normalized.columnId);
+  nullable('inProgressColumnId', normalized.inProgressColumnId);
+  nullable('reviewColumnId', normalized.reviewColumnId);
+  nullable('doneColumnId', normalized.doneColumnId);
+  nullable('reviewerAgentId', normalized.reviewerAgentId);
+  nullable('scopeType', scopeKind === 'type' ? normalized.scopeType : null);
+  nullable('scopeEpicId', scopeKind === 'epic' ? normalized.scopeEpicId : null);
+  nullable('scopeAssigneeId', scopeKind === 'assignee' ? normalized.scopeAssigneeId : null);
+  nullable('scopeLabelId', scopeKind === 'label' ? normalized.scopeLabelId : null);
+  nullable(
+    'dailyBudgetCents',
+    normalized.dailyBudgetCents != null ? String(normalized.dailyBudgetCents) : null
+  );
+  return query;
+}
+
+/** Enabling auto-pickup or turning on auto-merge asks for a preview first. */
+export function previewNeeded(
+  saved: ProjectAgentAutoPickupInput,
+  draft: ProjectAgentAutoPickupInput
+) {
+  const before = autoPickupInput(saved);
+  const after = autoPickupInput(draft);
+  if (!before.enabled && after.enabled) return true;
+  return before.enabled && after.enabled && !before.mergeOnApprove && !!after.mergeOnApprove;
 }
 
 /** Where agents find the repository. Empty if they do not get it. */

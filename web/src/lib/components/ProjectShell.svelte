@@ -13,6 +13,8 @@
   import Inbox from '$lib/features/inbox/Inbox.svelte';
   import NewPage from '$lib/features/docs/NewPage.svelte';
   import Docs from '$lib/features/docs/Docs.svelte';
+  import AgentControl from '$lib/features/agents/AgentControl.svelte';
+  import AgentStatusChip from '$lib/features/agents/AgentStatusChip.svelte';
   import Burndown from '$lib/features/burndown/Burndown.svelte';
   import Timeline from '$lib/features/timeline/Timeline.svelte';
   import Backlog from '$lib/features/sprints/Backlog.svelte';
@@ -106,7 +108,9 @@
   const canWrite = $derived(session.me.permissions.includes('issue.write'));
   const canManage = $derived(session.me.permissions.includes('board.manage'));
   const projectTab = $derived(views.find((tab) => tab.id === view));
-  const current = $derived(projectTab ?? { name: view === 'docs' ? 'Docs' : 'Inbox' });
+  const current = $derived(
+    projectTab ?? { name: view === 'docs' ? 'Docs' : view === 'agents' ? 'Agents' : 'Inbox' }
+  );
   const mobile = new MediaQuery('(max-width: 860px)');
   let collapsed = $state(false);
   let drawer = $state(false);
@@ -507,6 +511,10 @@
   {/if}
 {/snippet}
 
+{#snippet headerActions()}
+  <AgentStatusChip project={board.project} {options} {refresh} />
+{/snippet}
+
 {#snippet viewHeader(title: string, actions?: Snippet)}
   <ProjectHeader
     project={board.project}
@@ -544,7 +552,7 @@
       {@render details()}
     {:else}
       {#if view !== 'docs'}
-        {@render viewHeader(view === 'board' ? board.name : current.name)}
+        {@render viewHeader(view === 'board' ? board.name : current.name, headerActions)}
       {/if}
       {#if view === 'board'}
         <ProjectToolbar {view} {projectKey}>
@@ -657,6 +665,8 @@
               ? (from) => create(undefined, undefined, undefined, from)
               : undefined}
           />
+        {:else if view === 'agents'}
+          <AgentControl project={board.project} {options} {refresh} {openIssue} />
         {:else if view === 'inbox'}
           <Inbox />
         {/if}

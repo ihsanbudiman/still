@@ -1783,6 +1783,138 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{key}/agents/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getProjectAgentActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{key}/agents/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listProjectAgentSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{key}/agents/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Evaluates auto-pickup candidates with optional settings overrides. Saves nothing and starts no session. */
+        get: operations["previewProjectAutoPickup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{key}/agents/paused": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Pauses or resumes automatic work in a project, optionally stopping sessions. */
+        put: operations["setProjectAgentsPaused"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{key}/agents/tick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Runs one auto-pickup tick for this project. Not found unless the server runs with STILL_AGENT_RUNNER=fake. */
+        post: operations["tickProjectAutoPickup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/issues/{id}/agent-hold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setIssueAgentHold"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/agent-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listAdminAgentSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/agents-paused": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Pauses or resumes agent starts for the whole workspace, optionally stopping sessions. */
+        put: operations["setAdminAgentsPaused"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/issues/{id}/development": {
         parameters: {
             query?: never;
@@ -2229,6 +2361,13 @@ export interface components {
             childDone: number;
             sprintId: string | null;
             delegate?: components["schemas"]["Agent"];
+            /** @description True while an agent hold keeps automatic work from picking this issue up. */
+            agentHeld?: boolean;
+            agentSessionState?: components["schemas"]["AgentSessionState"];
+            agentSessionRole?: components["schemas"]["AgentSessionRole"];
+            agentSessionOutcome?: components["schemas"]["AgentSessionOutcome"];
+            /** @description True while a finished worker session is waiting for a reviewer in the review column. */
+            agentWaitingForReview?: boolean;
         };
         Board: {
             id: string;
@@ -3734,7 +3873,21 @@ export interface components {
         /** @enum {string} */
         AgentSessionRole: "worker" | "review";
         /** @enum {string} */
+        AgentSessionOrigin: "manual" | "comment" | "auto";
+        /** @enum {string} */
+        AgentStopSessions: "none" | "automatic" | "all";
+        /** @enum {string} */
         AgentReviewVerdict: "approved" | "changes_requested";
+        /** @enum {string} */
+        AgentSessionOutcome: "blocked" | "merge_failed";
+        /** @enum {string} */
+        AgentNextActionKind: "start_review" | "send_to_review" | "retry_merge" | "start_rework" | "retry_worker" | "retry_review" | "run_anyway" | "resume" | "resume_and_retry" | "stop";
+        AgentNextAction: {
+            kind: components["schemas"]["AgentNextActionKind"];
+            label: string;
+            disabledReason?: string;
+            agentId?: string;
+        };
         AgentUsage: {
             /** Format: int64 */
             inputTokens: number;
@@ -3774,6 +3927,8 @@ export interface components {
          * @enum {string}
          */
         AutoPickupBlockerMode: "done_column" | "session_done";
+        /** @enum {string} */
+        AutoPickupScopeKind: "all" | "type" | "epic" | "assignee" | "label";
         ProjectAgentAutoPickup: {
             enabled: boolean;
             agentId: string | null;
@@ -3794,6 +3949,27 @@ export interface components {
             maxReviewRounds: number;
             /** @description When true */
             mergeOnApprove: boolean;
+            /** @description Consecutive automatic failures that pause auto-pickup. */
+            failureLimit: number;
+            /** @description Daily project spend cap in cents. Null means no cap. */
+            dailyBudgetCents: number | null;
+            /** @description Wait this long after an issue last changed before picking it up. */
+            pickupDelaySeconds: number;
+            scopeKind: components["schemas"]["AutoPickupScopeKind"];
+            /** @enum {string|null} */
+            scopeType: "story" | "task" | "bug" | null;
+            scopeEpicId: string | null;
+            scopeAssigneeId: string | null;
+            scopeLabelId: string | null;
+            activeSprintOnly: boolean;
+            /** Format: date-time */
+            pausedAt?: string | null;
+            pausedBy?: components["schemas"]["Person"] | null;
+            /** @enum {string|null} */
+            pausedReason?: "manual" | "failures" | "budget" | null;
+            lastError?: string;
+            /** Format: date-time */
+            lastErrorAt?: string | null;
             enabledBy?: components["schemas"]["Person"];
             /** Format: date-time */
             updatedAt?: string;
@@ -3816,6 +3992,18 @@ export interface components {
             blockerMode: components["schemas"]["AutoPickupBlockerMode"];
             maxReviewRounds?: number;
             mergeOnApprove?: boolean;
+            /** @description Defaults to 3. */
+            failureLimit?: number;
+            dailyBudgetCents?: number | null;
+            /** @description Defaults to 0. */
+            pickupDelaySeconds?: number;
+            scopeKind?: components["schemas"]["AutoPickupScopeKind"];
+            /** @enum {string|null} */
+            scopeType?: "story" | "task" | "bug" | null;
+            scopeEpicId?: string | null;
+            scopeAssigneeId?: string | null;
+            scopeLabelId?: string | null;
+            activeSprintOnly?: boolean;
         };
         ProjectAgentNotesInput: {
             id: string;
@@ -3843,6 +4031,8 @@ export interface components {
             delegatedBy: components["schemas"]["Person"];
             state: components["schemas"]["AgentSessionState"];
             role: components["schemas"]["AgentSessionRole"];
+            origin: components["schemas"]["AgentSessionOrigin"];
+            cycle: number;
             reviewVerdict?: components["schemas"]["AgentReviewVerdict"];
             reviewRound: number;
             tool: components["schemas"]["AgentTool"];
@@ -3857,6 +4047,10 @@ export interface components {
             pullUrl?: string;
             /** @description One draft pull request for each repository that the agent changed. */
             pulls: components["schemas"]["AgentPull"][];
+            outcome?: components["schemas"]["AgentSessionOutcome"];
+            /** @description A short single-line explanation of why this session needs a person. */
+            attentionReason?: string;
+            nextAction?: components["schemas"]["AgentNextAction"];
             /** Format: int64 */
             version: number;
             /** Format: date-time */
@@ -3894,10 +4088,13 @@ export interface components {
             /** @description Agents allowed in this project. */
             agents: components["schemas"]["AgentOption"][];
             session?: components["schemas"]["AgentSession"];
+            /** @description True while the issue is on hold for agents. */
+            held: boolean;
             autoPickup?: components["schemas"]["IssueAutoPickup"];
+            nextAction?: components["schemas"]["AgentNextAction"];
         };
         /** @enum {string} */
-        IssueAutoPickupState: "waiting_on_blockers" | "ready" | "at_capacity" | "paused" | "unavailable";
+        IssueAutoPickupState: "waiting_on_blockers" | "ready" | "waiting_for_slot" | "on_hold" | "flagged" | "agent_paused" | "reviewer_paused" | "project_paused" | "workspace_paused" | "daily_budget_reached" | "out_of_scope" | "grace_delay" | "review_limit_reached" | "unavailable" | "already_attempted" | "at_capacity" | "paused";
         IssueAutoPickupBlocker: {
             id: string;
             key: string;
@@ -3905,8 +4102,16 @@ export interface components {
             columnName: string;
             sessionState?: components["schemas"]["AgentSessionState"];
         };
-        /** @description Why an issue in the pickup column has no session yet. Missing when the project's auto-pickup does not concern the issue, or the issue already had a session. */
+        /** @enum {string} */
+        IssueAutoPickupLane: "fresh" | "review" | "rework";
+        /** @description Why auto-pickup will or will not start work on this issue. */
         IssueAutoPickup: {
+            issueId?: string;
+            key?: string;
+            title?: string;
+            lane?: components["schemas"]["IssueAutoPickupLane"];
+            held?: boolean;
+            flagged?: boolean;
             state: components["schemas"]["IssueAutoPickupState"];
             agent?: components["schemas"]["Agent"];
             blockerMode: components["schemas"]["AutoPickupBlockerMode"];
@@ -3915,13 +4120,120 @@ export interface components {
             /** @description Unfinished sessions in the project. */
             activeSessions: number;
             maxConcurrent: number;
-            /** @description What to fix when the state is unavailable. */
+            /** @description What to fix when the state is not ready. */
             reason?: string;
         };
         DelegateIssueInput: {
             agentId: string;
             /** @description Optional extra instructions for this session only. */
             prompt?: string;
+            /**
+             * Format: uuid
+             * @description Retry a finished session from a new cycle
+             */
+            retryOf?: string;
+            /** @description Resume project auto-pickup atomically before running the retried action. */
+            resume?: boolean;
+        };
+        ProjectAgentActivity: {
+            autoPickup: components["schemas"]["ProjectAgentAutoPickup"];
+            workspacePaused: boolean;
+            unavailableReason?: string;
+            activeSessions: number;
+            workspaceActive: number;
+            workspaceMax: number;
+            /** Format: int64 */
+            todayCents: number;
+            /** Format: int64 */
+            sevenDayCents: number;
+            /** Format: int64 */
+            projectedTodayCents: number;
+            dailyBudgetReached: boolean;
+            maxCostPerIssueCents: number;
+            runningSessions: components["schemas"]["AgentSession"][];
+            needsAttention: components["schemas"]["AgentSession"][];
+            issues: components["schemas"]["IssueAutoPickup"][];
+        };
+        AgentSessionPage: {
+            items: components["schemas"]["AgentSession"][];
+            /** @description Cursor for the next older page. */
+            nextBefore?: string;
+        };
+        SetProjectAgentsPausedInput: {
+            paused: boolean;
+            stopSessions?: components["schemas"]["AgentStopSessions"];
+        };
+        SetAdminAgentsPausedInput: {
+            paused: boolean;
+            stopSessions?: components["schemas"]["AgentStopSessions"];
+        };
+        AdminAgentsPauseState: {
+            paused: boolean;
+            /** Format: date-time */
+            pausedAt?: string | null;
+            pausedBy?: components["schemas"]["Person"] | null;
+            stopped: number;
+        };
+        IssueAgentHoldInput: {
+            held: boolean;
+        };
+        IssueAgentHold: {
+            issueId: string;
+            held: boolean;
+            heldBy?: components["schemas"]["Person"] | null;
+            /** Format: date-time */
+            heldAt?: string | null;
+        };
+        AutoPickupTickResult: {
+            started: number;
+        };
+        AdminAgentSession: {
+            id: string;
+            issueId?: string;
+            issueKey: string;
+            state: components["schemas"]["AgentSessionState"];
+            role: components["schemas"]["AgentSessionRole"];
+            origin: components["schemas"]["AgentSessionOrigin"];
+            cycle: number;
+            agent: components["schemas"]["Agent"];
+            delegatedBy: components["schemas"]["Person"];
+            projectId: string;
+            projectKey: string;
+            projectName: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            startedAt?: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: date-time */
+            finishedAt?: string | null;
+            costCents: number;
+            activeSeconds?: number;
+            outcome?: components["schemas"]["AgentSessionOutcome"];
+        };
+        AdminAutoPickupProject: {
+            id: string;
+            key: string;
+            name: string;
+            enabled: boolean;
+            agent?: components["schemas"]["Agent"];
+            /** Format: date-time */
+            pausedAt?: string | null;
+            /** @enum {string|null} */
+            pausedReason?: "manual" | "failures" | "budget" | null;
+        };
+        AdminAgentSessions: {
+            workspacePaused: boolean;
+            /** Format: date-time */
+            workspacePausedAt?: string | null;
+            workspacePausedBy?: components["schemas"]["Person"] | null;
+            workspaceActive: number;
+            workspaceMax: number;
+            items: components["schemas"]["AdminAgentSession"][];
+            restrictedSessions: number;
+            autoPickupProjects: components["schemas"]["AdminAutoPickupProject"][];
+            restrictedAutoPickupProjects: number;
         };
         ReplyAgentInput: {
             text: string;
@@ -7741,6 +8053,241 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectAgentSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getProjectAgentActivity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectAgentActivity"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listProjectAgentSessions: {
+        parameters: {
+            query?: {
+                /** @description Return sessions older than this session cursor. */
+                before?: string;
+                /** @description Filter by finished state, or all sessions. */
+                state?: "all" | "done" | "failed" | "stopped";
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSessionPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    previewProjectAutoPickup: {
+        parameters: {
+            query?: {
+                enabled?: boolean;
+                agentId?: string;
+                columnId?: string;
+                inProgressColumnId?: string;
+                reviewColumnId?: string;
+                doneColumnId?: string;
+                reviewerAgentId?: string;
+                maxConcurrent?: number;
+                blockerMode?: components["schemas"]["AutoPickupBlockerMode"];
+                maxReviewRounds?: number;
+                mergeOnApprove?: boolean;
+                failureLimit?: number;
+                dailyBudgetCents?: number;
+                pickupDelaySeconds?: number;
+                scopeKind?: components["schemas"]["AutoPickupScopeKind"];
+                scopeType?: "story" | "task" | "bug";
+                scopeEpicId?: string;
+                scopeAssigneeId?: string;
+                scopeLabelId?: string;
+                activeSprintOnly?: boolean;
+            };
+            header?: never;
+            path: {
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectAgentActivity"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setProjectAgentsPaused: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetProjectAgentsPausedInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectAgentSettings"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    tickProjectAutoPickup: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                key: components["parameters"]["ProjectKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyAction"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoPickupTickResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setIssueAgentHold: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IssueAgentHoldInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueAgentHold"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listAdminAgentSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAgentSessions"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setAdminAgentsPaused: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict. */
+                "Idempotency-Key": components["parameters"]["RetryKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetAdminAgentsPausedInput"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAgentsPauseState"];
                 };
             };
             default: components["responses"]["Error"];

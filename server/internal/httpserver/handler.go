@@ -90,9 +90,15 @@ func NewApplication(web *os.Root, version string, ready func(context.Context) er
 	auth.Register(mux, pool, secure)
 	admin.Register(mux, pool, origin)
 	projects.Register(mux, pool)
+	gh := opt.GitHub
+	if gh == nil {
+		gh = github.NewService(pool, github.Options{})
+	}
 	ag := opt.Agents
 	if ag == nil {
-		ag = agents.NewService(pool, agents.Options{})
+		ag = agents.NewService(pool, agents.Options{Merger: gh})
+	} else {
+		ag.SetMerger(gh)
 	}
 	issues.RegisterWithServices(mux, pool, c, ag)
 	issues.RegisterCSV(mux, pool)
@@ -100,10 +106,6 @@ func NewApplication(web *os.Root, version string, ready func(context.Context) er
 	files.Register(mux, pool, storage)
 	inbox.Register(mux, pool)
 	assistant.Register(mux, assistant.Deps{Pool: pool, Exec: exec, Config: opt.AI, Provider: opt.Provider})
-	gh := opt.GitHub
-	if gh == nil {
-		gh = github.NewService(pool, github.Options{})
-	}
 	github.Register(mux, pool, gh, origin)
 	agents.Register(mux, ag)
 	tokens.Register(mux, pool)

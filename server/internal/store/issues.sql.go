@@ -46,7 +46,7 @@ INSERT INTO issues (workspace_id, project_id, number, title, description, type, 
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
         CASE WHEN $19::boolean THEN statement_timestamp() END,
         statement_timestamp(), statement_timestamp(), $20::uuid)
-RETURNING id, workspace_id, project_id, number, title, description, type, priority, column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at, created_at, updated_at, parent_id, body, body_version, start_date, due_date, points, release_id, flagged, deletion_batch_id, sprint_id, delegate_id
+RETURNING id, workspace_id, project_id, number, title, description, type, priority, column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at, created_at, updated_at, parent_id, body, body_version, start_date, due_date, points, release_id, flagged, deletion_batch_id, sprint_id, delegate_id, agent_rearmed_at
 `
 
 type InsertIssueParams struct {
@@ -125,6 +125,7 @@ func (q *Queries) InsertIssue(ctx context.Context, arg InsertIssueParams) (Issue
 		&i.DeletionBatchID,
 		&i.SprintID,
 		&i.DelegateID,
+		&i.AgentRearmedAt,
 	)
 	return i, err
 }
@@ -133,7 +134,7 @@ const issuesByID = `-- name: IssuesByID :many
 SELECT id, workspace_id, project_id, number, title, ''::text AS description, type, priority,
           column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at,
           created_at, updated_at, parent_id, NULL::jsonb AS body, body_version, start_date,
-          due_date, points, release_id, flagged, deletion_batch_id, sprint_id, delegate_id
+          due_date, points, release_id, flagged, deletion_batch_id, sprint_id, delegate_id, agent_rearmed_at
 FROM issues WHERE project_id = $1 AND id = ANY($2::text[]::uuid[])
 `
 
@@ -171,6 +172,7 @@ type IssuesByIDRow struct {
 	DeletionBatchID *string            `json:"deletion_batch_id"`
 	SprintID        *string            `json:"sprint_id"`
 	DelegateID      *string            `json:"delegate_id"`
+	AgentRearmedAt  pgtype.Timestamptz `json:"agent_rearmed_at"`
 }
 
 func (q *Queries) IssuesByID(ctx context.Context, arg IssuesByIDParams) ([]IssuesByIDRow, error) {
@@ -211,6 +213,7 @@ func (q *Queries) IssuesByID(ctx context.Context, arg IssuesByIDParams) ([]Issue
 			&i.DeletionBatchID,
 			&i.SprintID,
 			&i.DelegateID,
+			&i.AgentRearmedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -236,7 +239,7 @@ func (q *Queries) LastRank(ctx context.Context, projectID string) (int64, error)
 }
 
 const liveIssue = `-- name: LiveIssue :one
-SELECT id, workspace_id, project_id, number, title, description, type, priority, column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at, created_at, updated_at, parent_id, body, body_version, start_date, due_date, points, release_id, flagged, deletion_batch_id, sprint_id, delegate_id FROM issues WHERE project_id = $1 AND id = $2 AND deleted_at IS NULL
+SELECT id, workspace_id, project_id, number, title, description, type, priority, column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at, created_at, updated_at, parent_id, body, body_version, start_date, due_date, points, release_id, flagged, deletion_batch_id, sprint_id, delegate_id, agent_rearmed_at FROM issues WHERE project_id = $1 AND id = $2 AND deleted_at IS NULL
 `
 
 type LiveIssueParams struct {
@@ -276,12 +279,13 @@ func (q *Queries) LiveIssue(ctx context.Context, arg LiveIssueParams) (Issue, er
 		&i.DeletionBatchID,
 		&i.SprintID,
 		&i.DelegateID,
+		&i.AgentRearmedAt,
 	)
 	return i, err
 }
 
 const moveAnchor = `-- name: MoveAnchor :one
-SELECT id, workspace_id, project_id, number, title, description, type, priority, column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at, created_at, updated_at, parent_id, body, body_version, start_date, due_date, points, release_id, flagged, deletion_batch_id, sprint_id, delegate_id FROM issues WHERE project_id = $1 AND id = $2
+SELECT id, workspace_id, project_id, number, title, description, type, priority, column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at, created_at, updated_at, parent_id, body, body_version, start_date, due_date, points, release_id, flagged, deletion_batch_id, sprint_id, delegate_id, agent_rearmed_at FROM issues WHERE project_id = $1 AND id = $2
 `
 
 type MoveAnchorParams struct {
@@ -322,6 +326,7 @@ func (q *Queries) MoveAnchor(ctx context.Context, arg MoveAnchorParams) (Issue, 
 		&i.DeletionBatchID,
 		&i.SprintID,
 		&i.DelegateID,
+		&i.AgentRearmedAt,
 	)
 	return i, err
 }
@@ -368,7 +373,7 @@ WHERE project_id = $2 AND id = ANY($3::text[]::uuid[])
 RETURNING id, workspace_id, project_id, number, title, ''::text AS description, type, priority,
           column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at,
           created_at, updated_at, parent_id, NULL::jsonb AS body, body_version, start_date,
-          due_date, points, release_id, flagged, deletion_batch_id, sprint_id, delegate_id
+          due_date, points, release_id, flagged, deletion_batch_id, sprint_id, delegate_id, agent_rearmed_at
 `
 
 type SetDeletionParams struct {
@@ -406,6 +411,7 @@ type SetDeletionRow struct {
 	DeletionBatchID *string            `json:"deletion_batch_id"`
 	SprintID        *string            `json:"sprint_id"`
 	DelegateID      *string            `json:"delegate_id"`
+	AgentRearmedAt  pgtype.Timestamptz `json:"agent_rearmed_at"`
 }
 
 func (q *Queries) SetDeletion(ctx context.Context, arg SetDeletionParams) ([]SetDeletionRow, error) {
@@ -446,6 +452,7 @@ func (q *Queries) SetDeletion(ctx context.Context, arg SetDeletionParams) ([]Set
 			&i.DeletionBatchID,
 			&i.SprintID,
 			&i.DelegateID,
+			&i.AgentRearmedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -461,7 +468,7 @@ const updateBody = `-- name: UpdateBody :one
 UPDATE issues SET body = $3, description = $4, body_version = body_version + 1,
     updated_at = statement_timestamp()
 WHERE project_id = $1 AND id = $2 AND deleted_at IS NULL
-RETURNING id, workspace_id, project_id, number, title, description, type, priority, column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at, created_at, updated_at, parent_id, body, body_version, start_date, due_date, points, release_id, flagged, deletion_batch_id, sprint_id, delegate_id
+RETURNING id, workspace_id, project_id, number, title, description, type, priority, column_id, assignee_id, reporter_id, rank, position_version, done_at, deleted_at, created_at, updated_at, parent_id, body, body_version, start_date, due_date, points, release_id, flagged, deletion_batch_id, sprint_id, delegate_id, agent_rearmed_at
 `
 
 type UpdateBodyParams struct {
@@ -508,6 +515,7 @@ func (q *Queries) UpdateBody(ctx context.Context, arg UpdateBodyParams) (Issue, 
 		&i.DeletionBatchID,
 		&i.SprintID,
 		&i.DelegateID,
+		&i.AgentRearmedAt,
 	)
 	return i, err
 }

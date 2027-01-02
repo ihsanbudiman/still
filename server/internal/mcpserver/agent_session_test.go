@@ -140,6 +140,21 @@ func TestMCPAgentSessionTokenRestrictsToolsAndIssueWrites(t *testing.T) {
 		t.Fatalf("save_comment AG-1 failed: res=%+v err=%v", cmtRes, err)
 	}
 
+	// Moving columns through update_issue is forbidden for agent session tokens.
+	for _, args := range []map[string]any{
+		{"issue": "AG-1", "columnId": column},
+		{"issue": "AG-1", "column": column},
+		{"issue": "AG-1", "changes": []map[string]any{{"field": "columnId", "expected": column, "value": column}}},
+	} {
+		res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "update_issue", Arguments: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !res.IsError || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, "cannot move issues between columns") {
+			t.Fatalf("update_issue %v should reject column changes, got %+v", args, res.Content)
+		}
+	}
+
 	// Updating another issue (by key or ID) is forbidden.
 	for _, target := range []string{"AG-2", issue2ID} {
 		res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "update_issue", Arguments: map[string]any{

@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"net/url"
 
 	"github.com/jackc/pgx/v5"
@@ -34,12 +35,16 @@ func (s *Service) LinkedRepositories(ctx context.Context, workspaceID, projectID
 
 // PublishBase returns the commit a branch points at. It asks for the write
 // access PublishDraftPull needs, so missing permissions show up before an
-// agent does any paid work.
+// agent does any paid work. When the repository is completely empty, it creates
+// an initial commit on branch so the agent can start from scratch.
 func (c *Client) PublishBase(ctx context.Context, r Repo, branch string) (string, error) {
 	if _, _, err := c.installationToken(ctx, r.InstallationID, r.ExternalID, PullRequestPermissions()); err != nil {
 		return "", err
 	}
 	sha, found, err := c.branchRef(ctx, r, branch)
+	if errors.Is(err, errEmptyRepo) {
+		return c.initEmptyRepo(ctx, r, branch)
+	}
 	if err == nil && !found {
 		err = &Error{Code: "not_found"}
 	}
@@ -59,6 +64,9 @@ func (c *Client) ContinuationBranch(ctx context.Context, r Repo, branch string) 
 		return "", false, &Error{Code: "not_found"}
 	}
 	sha, found, err := c.branchRef(ctx, r, branch)
+	if errors.Is(err, errEmptyRepo) {
+		return "", false, nil
+	}
 	if err != nil || !found {
 		return "", false, err
 	}

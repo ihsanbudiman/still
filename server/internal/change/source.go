@@ -21,6 +21,12 @@ func WithOrigin(ctx context.Context, origin Origin) context.Context {
 	return context.WithValue(ctx, originKey{}, origin)
 }
 
+// OriginFrom returns the client origin stored in ctx, or the zero value.
+func OriginFrom(ctx context.Context) Origin {
+	origin, _ := ctx.Value(originKey{}).(Origin)
+	return origin
+}
+
 // Source is the value stored in history, sprint events and the audit log. An
 // ordinary "api" change becomes "mcp"; other kinds keep theirs, as in
 // "mcp.bulk". Without an origin the kind is stored unchanged.

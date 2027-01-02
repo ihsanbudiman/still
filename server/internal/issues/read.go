@@ -159,6 +159,14 @@ func projectIssues(ctx context.Context, tx *change.Tx, projectID string, selecti
 		)
 		SELECT i.id,p.key||'-'||i.number,i.number,i.title,i.description,i.type,i.priority,
 			i.column_id,i.position_version,i.done_at,i.created_at,i.updated_at,i.body_version,i.flagged,
+			EXISTS(SELECT 1 FROM agent_issue_holds h WHERE h.project_id=i.project_id AND h.issue_id=i.id),
+			coalesce(ls.state,'')::text,coalesce(ls.role,'')::text,coalesce(ls.outcome,'')::text,
+			CASE WHEN ls.role='worker' AND ls.state='done' AND ap.enabled
+				AND ap.review_column_id IS NOT NULL AND ap.review_column_id=i.column_id
+				AND ap.reviewer_agent_id IS NOT NULL AND NOT i.flagged
+				AND NOT EXISTS(SELECT 1 FROM agent_issue_holds h WHERE h.project_id=i.project_id AND h.issue_id=i.id)
+				AND coalesce(icol.category,'')<>'done'
+				THEN true ELSE false END,
 			CASE WHEN i.type='subtask' THEN par.sprint_id ELSE i.sprint_id END,
 			to_char(i.start_date,'YYYY-MM-DD'),to_char(i.due_date,'YYYY-MM-DD'),i.points,
 			r.id,r.name,coalesce(a.id::text,''),coalesce(a.name,''),coalesce(rel.id::text,''),coalesce(rel.name,''),
@@ -176,6 +184,13 @@ func projectIssues(ctx context.Context, tx *change.Tx, projectID string, selecti
 		LEFT JOIN releases rel ON rel.project_id=i.project_id AND rel.id=i.release_id
 		LEFT JOIN issues par ON par.project_id=i.project_id AND par.id=i.parent_id AND par.deleted_at IS NULL
 		LEFT JOIN users pa ON pa.id=par.assignee_id
+		LEFT JOIN LATERAL (
+			SELECT s.state,s.role,s.outcome FROM agent_sessions s
+			WHERE s.project_id=i.project_id AND s.issue_id=i.id AND NOT s.cancelled_before_start
+			ORDER BY s.created_at DESC,s.id DESC LIMIT 1
+		) ls ON true
+		LEFT JOIN columns icol ON icol.project_id=i.project_id AND icol.id=i.column_id
+		LEFT JOIN project_agent_auto_pickup ap ON ap.workspace_id=i.workspace_id AND ap.project_id=i.project_id
 		ORDER BY i.rank`, args)
 	if err != nil {
 		return nil, err
@@ -184,10 +199,27 @@ func projectIssues(ctx context.Context, tx *change.Tx, projectID string, selecti
 		var i api.Issue
 		var a api.Person
 		var rel api.Release
+		var held, waitingForReview bool
+		var sessionState, sessionRole, sessionOutcome string
 		err := row.Scan(&i.Id, &i.Key, &i.Number, &i.Title, &i.Description, &i.Type, &i.Priority, &i.ColumnId,
-			&i.PositionVersion, &i.DoneAt, &i.CreatedAt, &i.UpdatedAt, &i.BodyVersion, &i.Flagged, &i.SprintId,
+			&i.PositionVersion, &i.DoneAt, &i.CreatedAt, &i.UpdatedAt, &i.BodyVersion, &i.Flagged, &held,
+			&sessionState, &sessionRole, &sessionOutcome, &waitingForReview, &i.SprintId,
 			&i.StartDate, &i.DueDate, &i.Points, &i.Reporter.Id, &i.Reporter.Name, &a.Id, &a.Name, &rel.Id, &rel.Name,
 			&i.Parent, &i.Delegate, &i.Labels, &i.ChildCount, &i.ChildDone, &i.Body)
+		i.AgentHeld = &held
+		i.AgentWaitingForReview = &waitingForReview
+		if sessionState != "" {
+			state := api.AgentSessionState(sessionState)
+			i.AgentSessionState = &state
+		}
+		if sessionRole != "" {
+			role := api.AgentSessionRole(sessionRole)
+			i.AgentSessionRole = &role
+		}
+		if sessionOutcome != "" {
+			outcome := api.AgentSessionOutcome(sessionOutcome)
+			i.AgentSessionOutcome = &outcome
+		}
 		if a.Id != "" {
 			i.Assignee = &a
 		}

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -186,12 +187,21 @@ type branchRef struct {
 	} `json:"object"`
 }
 
+var errEmptyRepo = errors.New("github repository is empty")
+
+func isEmptyRepoBody(body []byte) bool {
+	return strings.Contains(strings.ToLower(string(body)), "empty")
+}
+
 func (c *Client) branchRef(ctx context.Context, r Repo, branch string) (string, bool, error) {
 	var ref branchRef
-	status, _, err := c.repoRead(ctx, r, "/git/ref/heads/"+escapeBranch(branch), &ref)
+	status, body, err := c.repoRead(ctx, r, "/git/ref/heads/"+escapeBranch(branch), &ref)
 	if err != nil {
 		if status == http.StatusNotFound {
 			return "", false, nil
+		}
+		if status == http.StatusConflict && isEmptyRepoBody(body) {
+			return "", false, errEmptyRepo
 		}
 		return "", false, err
 	}
@@ -199,6 +209,52 @@ func (c *Client) branchRef(ctx context.Context, r Repo, branch string) (string, 
 		return "", false, &Error{Code: "bad_response"}
 	}
 	return ref.Object.SHA, true, nil
+}
+
+// initEmptyRepo bootstraps a brand-new empty GitHub repository via the
+// Contents API so agents can start from scratch and open pull requests against
+// branch. GitHub's low-level Git Data endpoints refuse 0-commit repositories
+// with HTTP 409 until an initial commit exists.
+func (c *Client) initEmptyRepo(ctx context.Context, r Repo, branch string) (string, error) {
+	if branch == "" {
+		branch = r.DefaultBranch
+	}
+	if branch == "" {
+		branch = "main"
+	}
+	_, repoName, ok := splitRepo(r)
+	if !ok {
+		return "", &Error{Code: "not_found"}
+	}
+	content := fmt.Sprintf("# %s\n", repoName)
+	var created struct {
+		Commit struct {
+			SHA string `json:"sha"`
+		} `json:"commit"`
+	}
+	err := c.repoWrite(ctx, r, http.MethodPut, "/contents/README.md", map[string]any{
+		"message": "Initialize repository",
+		"content": base64.StdEncoding.EncodeToString([]byte(content)),
+		"branch":  branch,
+	}, &created)
+	if err != nil {
+		// Another worker or person may have just pushed the initial commit.
+		if sha, found, refErr := c.branchRef(ctx, r, branch); refErr == nil && found && sha != "" {
+			return sha, nil
+		}
+		return "", err
+	}
+	if created.Commit.SHA != "" {
+		return created.Commit.SHA, nil
+	}
+	sha, found, err := c.branchRef(ctx, r, branch)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", &Error{Code: "bad_response"}
+	}
+	return sha, nil
 }
 
 // treeEntry names a file by its blob or carries its content. A deletion has
@@ -319,7 +375,11 @@ func (c *Client) PublishDraftPullFrom(ctx context.Context, r Repo, base, commit,
 	var err error
 	baseSHA := commit
 	if baseSHA == "" {
-		if baseSHA, _, err = c.branchRef(ctx, r, base); err != nil {
+		baseSHA, _, err = c.branchRef(ctx, r, base)
+		if errors.Is(err, errEmptyRepo) {
+			baseSHA, err = c.initEmptyRepo(ctx, r, base)
+		}
+		if err != nil {
 			return DraftPull{}, err
 		}
 	}

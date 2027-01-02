@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"still/internal/access"
 	"still/internal/api"
 	"still/internal/change"
 	"still/internal/richtext"
@@ -69,6 +70,12 @@ type Source struct {
 // LinkedDoc is a page of the project that is linked to the issue.
 type LinkedDoc struct{ Title, Text string }
 
+// SiblingIssue is a lightweight summary of another issue in the same project
+// so a worker agent can spot unlinked prerequisites before writing code.
+type SiblingIssue struct {
+	Key, Title, Column, Category string
+}
+
 // BlockerContext is an issue that blocks the one of the session.
 type BlockerContext struct {
 	Key, Title, Column string
@@ -104,6 +111,8 @@ type BlockerBranch struct {
 // PriorBranch is where an earlier session on the same issue left its work.
 type PriorBranch struct {
 	Branch string
+	// PullURL is the open pull request on that branch, if any.
+	PullURL string
 	// StackedBase is the other issue's branch that it started from, if any.
 	StackedBase string
 }
@@ -115,6 +124,7 @@ type Job struct {
 	Lease                                      int64
 	Role                                       api.AgentSessionRole
 	ReviewRound                                int
+	Cycle                                      int
 	// A queued session has no machine yet. MachineID and Started are zero.
 	MachineID string
 	Started   time.Time
@@ -133,10 +143,14 @@ type Job struct {
 	IssueKey, Title, Description string
 	LinkedDocs                   []LinkedDoc
 	Blockers                     []BlockerContext
+	ProjectIssues                []SiblingIssue
+	MoreProjectIssues            bool
 	// BlockerMode is the project's rule for when a blocker counts as resolved.
 	BlockerMode api.AutoPickupBlockerMode
 	// MergeOnApprove reports whether approving a review should merge open PRs on GitHub.
 	MergeOnApprove bool
+	// MaxReviewRounds is the project's automatic review round limit.
+	MaxReviewRounds int
 	// ReviewFeedback carries the latest requested-changes review for worker rework.
 	ReviewFeedback string
 	// WorkerSummary and ReviewRepos carry the latest worker PR context for review sessions.
@@ -146,6 +160,61 @@ type Job struct {
 
 // lockClaims makes other claims wait until the transaction ends.
 const lockClaims = `SELECT pg_advisory_xact_lock(hashtextextended(current_schema()||'/agent-claim',0))`
+
+func (s *Service) availableAutoAgents(ctx context.Context, tx pgx.Tx) (reviewOK, workerOK []string, err error) {
+	reviewOK, workerOK = []string{}, []string{}
+	rows, err := tx.Query(ctx, `SELECT DISTINCT p.workspace_id::text,p.project_id::text
+		FROM project_agent_auto_pickup p
+		JOIN agent_sessions s ON s.project_id=p.project_id
+		WHERE p.enabled AND s.state='queued' AND s.origin='auto' AND s.role='worker' AND s.review_round=0`)
+	if err != nil {
+		return nil, nil, err
+	}
+	type project struct{ workspace, id string }
+	var projects []project
+	for rows.Next() {
+		var p project
+		if err := rows.Scan(&p.workspace, &p.id); err != nil {
+			rows.Close()
+			return nil, nil, err
+		}
+		projects = append(projects, p)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, nil, err
+	}
+	rows.Close()
+	for _, p := range projects {
+		wrap := change.Wrap(access.Actor{WorkspaceID: p.workspace}, p.id, tx)
+		c, err := loadAutoPickup(ctx, wrap)
+		if err != nil {
+			return nil, nil, err
+		}
+		if c.EnabledBy == nil {
+			continue
+		}
+		if c.ReviewerAgentId != nil && change.ValidID(*c.ReviewerAgentId) {
+			a, err := s.agentAvailability(ctx, wrap, c, *c.ReviewerAgentId)
+			if err != nil {
+				return nil, nil, err
+			}
+			if a.state == "" {
+				reviewOK = append(reviewOK, p.id)
+			}
+		}
+		if c.AgentId != nil && change.ValidID(*c.AgentId) {
+			a, err := s.agentAvailability(ctx, wrap, c, *c.AgentId)
+			if err != nil {
+				return nil, nil, err
+			}
+			if a.state == "" {
+				workerOK = append(workerOK, p.id)
+			}
+		}
+	}
+	return reviewOK, workerOK, nil
+}
 
 // Claim takes the next session that needs a worker, or returns nil. A session
 // that already has a machine comes first, so a restart carries on before it
@@ -162,23 +231,173 @@ func (s *Service) Claim(ctx context.Context) (*Job, error) {
 		var machine *string
 		var plain string
 		var body api.RichText
-		err := tx.QueryRow(ctx, `WITH running AS (
+		reviewOK, workerOK, err := s.availableAutoAgents(ctx, tx)
+		if err != nil {
+			return err
+		}
+		err = tx.QueryRow(ctx, `WITH running AS (
 				SELECT workspace_id,count(*) AS total FROM agent_sessions
 				WHERE state IN ('working','needs_reply') OR state='queued' AND leased_until>statement_timestamp() GROUP BY workspace_id
+			), project_running AS (
+				SELECT project_id,count(*) FILTER (WHERE state IN ('working','needs_reply') OR state='queued' AND leased_until>statement_timestamp()) AS total
+				FROM agent_sessions
+				WHERE state IN ('working','needs_reply') OR state='queued' AND leased_until>statement_timestamp()
+				GROUP BY project_id
 			), candidate AS (
-				SELECT s.id FROM agent_sessions s LEFT JOIN running r ON r.workspace_id=s.workspace_id
-				WHERE (s.state='working' OR s.state='queued' AND coalesce(r.total,0)<$1)
+				SELECT s.id FROM agent_sessions s
+				JOIN issues i ON i.project_id=s.project_id AND i.id=s.issue_id
+				LEFT JOIN columns ic ON ic.project_id=i.project_id AND ic.id=i.column_id
+				LEFT JOIN project_agent_auto_pickup p ON p.project_id=s.project_id
+				LEFT JOIN running r ON r.workspace_id=s.workspace_id
+				LEFT JOIN project_running pr ON pr.project_id=s.project_id
+				WHERE (s.state='working' OR (
+					s.state='queued' AND coalesce(r.total,0)<$1
+					AND EXISTS (SELECT 1 FROM agent_profiles ap WHERE ap.id=s.agent_id AND NOT ap.paused AND ap.deleted_at IS NULL)
+					AND NOT EXISTS (SELECT 1 FROM agent_settings st WHERE st.workspace_id=s.workspace_id AND st.starts_paused_at IS NOT NULL)
+					AND (
+						s.origin <> 'auto'
+						OR (
+							p.project_id IS NOT NULL AND p.enabled
+							AND (p.paused_at IS NULL OR (p.paused_reason='failures' AND (s.role='review' OR s.review_round>0)))
+							AND coalesce(pr.total,0)<p.max_concurrent
+							AND i.deleted_at IS NULL AND NOT i.flagged
+							AND coalesce(ic.category,'')<>'done'
+							AND NOT EXISTS (SELECT 1 FROM agent_issue_holds h WHERE h.project_id=s.project_id AND h.issue_id=s.issue_id)
+							AND (
+								s.role='review' OR s.review_round>0
+								OR (
+									-- Fresh automatic work waits for all finish work in the project,
+									-- including reviews/rework queued in machine wait or locked rows.
+									NOT EXISTS (
+										SELECT 1 FROM agent_sessions fs
+										JOIN issues fi ON fi.project_id=fs.project_id AND fi.id=fs.issue_id
+										JOIN columns fc ON fc.project_id=fi.project_id AND fc.id=fi.column_id AND fc.category<>'done'
+										JOIN agent_profiles fa ON fa.id=fs.agent_id AND NOT fa.paused AND fa.deleted_at IS NULL
+										WHERE fs.project_id=p.project_id AND fs.state='queued'
+											AND (fs.role='review' OR fs.review_round>0)
+											AND ((fs.role='review' AND p.project_id=ANY($3::uuid[])) OR (fs.role='worker' AND fs.review_round>0 AND p.project_id=ANY($4::uuid[])))
+											AND fi.deleted_at IS NULL AND NOT fi.flagged
+											AND NOT EXISTS (SELECT 1 FROM agent_issue_holds h WHERE h.project_id=fs.project_id AND h.issue_id=fs.issue_id)
+									)
+									AND NOT EXISTS (
+										SELECT 1 FROM issues fi
+										JOIN columns fc ON fc.project_id=fi.project_id AND fc.id=fi.column_id AND fc.category<>'done'
+										LEFT JOIN LATERAL (
+											SELECT fs.id,fs.role,fs.state,fs.review_verdict,fs.review_round,fs.cycle,fs.origin,fs.created_at
+											FROM agent_sessions fs
+											WHERE fs.project_id=fi.project_id AND fs.issue_id=fi.id AND NOT fs.cancelled_before_start
+											ORDER BY fs.created_at DESC,fs.id DESC LIMIT 1
+										) fl ON true
+										WHERE fi.project_id=p.project_id AND fi.deleted_at IS NULL AND fi.type<>'epic' AND NOT fi.flagged
+											AND NOT EXISTS (SELECT 1 FROM agent_issue_holds h WHERE h.project_id=fi.project_id AND h.issue_id=fi.id)
+											AND NOT EXISTS (SELECT 1 FROM agent_sessions fu WHERE fu.project_id=fi.project_id AND fu.issue_id=fi.id AND fu.`+unfinished+`)
+											AND (
+												(p.review_column_id IS NOT NULL AND fi.column_id=p.review_column_id AND p.reviewer_agent_id IS NOT NULL
+													AND p.project_id=ANY($3::uuid[])
+													AND (
+														(fl.role='worker' AND fl.state='done'
+															AND (fl.origin='auto' OR EXISTS (SELECT 1 FROM agent_session_repositories r
+																WHERE r.project_id=fi.project_id AND r.session_id=fl.id AND r.pull_url IS NOT NULL))
+															AND (coalesce((SELECT count(*) FROM agent_sessions rs WHERE rs.project_id=fi.project_id AND rs.issue_id=fi.id
+																AND rs.role='review' AND rs.state='done' AND rs.cycle=coalesce(fl.cycle,1)),0) < p.max_review_rounds
+																OR (fi.agent_rearmed_at IS NOT NULL AND fl.created_at < fi.agent_rearmed_at)))
+														OR
+														(fi.agent_rearmed_at IS NOT NULL AND fl.created_at < fi.agent_rearmed_at
+															AND fl.state NOT IN ('queued','working','needs_reply')
+															AND NOT (fl.role='worker' AND fl.state='done')
+															AND EXISTS (SELECT 1 FROM agent_session_repositories r
+																JOIN agent_sessions ws ON ws.project_id=r.project_id AND ws.id=r.session_id
+																WHERE ws.project_id=fi.project_id AND ws.issue_id=fi.id AND ws.role='worker' AND ws.state='done'
+																	AND r.pull_url IS NOT NULL))
+													)
+												)
+												OR
+												(p.in_progress_column_id IS NOT NULL AND fi.column_id=p.in_progress_column_id AND p.agent_id IS NOT NULL
+													AND p.project_id=ANY($4::uuid[])
+													AND fl.role='review' AND fl.state='done' AND fl.review_verdict='changes_requested' AND fl.origin='auto'
+													AND fl.review_round < p.max_review_rounds)
+											)
+									)
+									AND (
+										SELECT count(*) FROM (
+											SELECT s2.issue_id FROM agent_sessions s2
+											JOIN issues i2 ON i2.project_id=s2.project_id AND i2.id=s2.issue_id
+											JOIN columns ic2 ON ic2.project_id=i2.project_id AND ic2.id=i2.column_id
+											WHERE s2.project_id=p.project_id AND s2.`+unfinished+`
+												AND s2.issue_id<>s.issue_id
+												AND i2.deleted_at IS NULL
+												AND NOT (s2.state='queued' AND ic2.category='done')
+												AND NOT (s2.state='queued' AND s2.origin='auto' AND s2.role='worker' AND s2.review_round=0 AND s2.started_at IS NULL)
+												AND NOT i2.flagged
+												AND NOT EXISTS (SELECT 1 FROM agent_issue_holds h WHERE h.project_id=s2.project_id AND h.issue_id=s2.issue_id)
+												AND EXISTS (SELECT 1 FROM agent_profiles ap WHERE ap.id=s2.agent_id AND NOT ap.paused AND ap.deleted_at IS NULL)
+											UNION
+											SELECT fi.id FROM issues fi
+											JOIN columns fc ON fc.project_id=fi.project_id AND fc.id=fi.column_id AND fc.category<>'done'
+											LEFT JOIN LATERAL (
+												SELECT fs.id,fs.role,fs.state,fs.review_verdict,fs.review_round,fs.cycle,fs.origin,fs.created_at
+												FROM agent_sessions fs
+												WHERE fs.project_id=fi.project_id AND fs.issue_id=fi.id AND NOT fs.cancelled_before_start
+												ORDER BY fs.created_at DESC,fs.id DESC LIMIT 1
+											) fl ON true
+											WHERE fi.project_id=p.project_id AND fi.deleted_at IS NULL AND fi.type<>'epic' AND NOT fi.flagged
+												AND fi.id<>s.issue_id
+												AND NOT EXISTS (SELECT 1 FROM agent_issue_holds h WHERE h.project_id=fi.project_id AND h.issue_id=fi.id)
+												AND NOT EXISTS (SELECT 1 FROM agent_sessions fu WHERE fu.project_id=fi.project_id AND fu.issue_id=fi.id AND fu.`+unfinished+`)
+												AND (
+													(p.review_column_id IS NOT NULL AND fi.column_id=p.review_column_id AND p.reviewer_agent_id IS NOT NULL
+														AND p.project_id=ANY($3::uuid[])
+														AND (
+															(fl.role='worker' AND fl.state='done'
+																AND (fl.origin='auto' OR EXISTS (SELECT 1 FROM agent_session_repositories r
+																	WHERE r.project_id=fi.project_id AND r.session_id=fl.id AND r.pull_url IS NOT NULL))
+																AND (coalesce((SELECT count(*) FROM agent_sessions rs WHERE rs.project_id=fi.project_id AND rs.issue_id=fi.id
+																	AND rs.role='review' AND rs.state='done' AND rs.cycle=coalesce(fl.cycle,1)),0) < p.max_review_rounds
+																	OR (fi.agent_rearmed_at IS NOT NULL AND fl.created_at < fi.agent_rearmed_at)))
+															OR
+															(fi.agent_rearmed_at IS NOT NULL AND fl.created_at < fi.agent_rearmed_at
+																AND fl.state NOT IN ('queued','working','needs_reply')
+																AND NOT (fl.role='worker' AND fl.state='done')
+																AND EXISTS (SELECT 1 FROM agent_session_repositories r
+																	JOIN agent_sessions ws ON ws.project_id=r.project_id AND ws.id=r.session_id
+																	WHERE ws.project_id=fi.project_id AND ws.issue_id=fi.id AND ws.role='worker' AND ws.state='done'
+																		AND r.pull_url IS NOT NULL))
+														)
+													)
+													OR
+													(p.in_progress_column_id IS NOT NULL AND fi.column_id=p.in_progress_column_id AND p.agent_id IS NOT NULL
+														AND p.project_id=ANY($4::uuid[])
+														AND fl.role='review' AND fl.state='done' AND fl.review_verdict='changes_requested' AND fl.origin='auto'
+														AND fl.review_round < p.max_review_rounds)
+												)
+										) inflight
+									) < p.max_concurrent
+									AND (p.daily_budget_cents IS NULL OR (
+										(SELECT
+											COALESCE(SUM(bs.cost_cents) FILTER (WHERE COALESCE(bs.started_at,bs.created_at) >= date_trunc('day', statement_timestamp() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'),0)::bigint
+											+ COALESCE(SUM(GREATEST(0, COALESCE((bs.settings->>'maxCostCents')::int,0) - bs.cost_cents)) FILTER (
+												WHERE bs.state IN ('working','needs_reply')
+													OR (bs.state='queued' AND NOT (bs.role='worker' AND bs.review_round=0 AND bs.started_at IS NULL))
+											),0)::bigint
+											FROM agent_sessions bs WHERE bs.project_id=p.project_id AND bs.id<>s.id)
+										+ COALESCE((s.settings->>'maxCostCents')::int,0)
+									) <= p.daily_budget_cents)
+								)
+							)
+						)
+					)
+				))
 				AND s.due_at<=statement_timestamp() AND (s.leased_until IS NULL OR s.leased_until<=statement_timestamp())
-				ORDER BY s.state='queued',s.created_at,s.id LIMIT 1 FOR UPDATE OF s SKIP LOCKED
+				ORDER BY s.state='queued',coalesce(pr.total,0),CASE WHEN s.role='review' THEN 0 WHEN s.review_round>0 THEN 1 ELSE 2 END,s.created_at,s.id LIMIT 1 FOR UPDATE OF s SKIP LOCKED
 			), claimed AS (
 				UPDATE agent_sessions s SET leases=s.leases+1,leased_until=statement_timestamp()+$2
 				FROM candidate c WHERE s.id=c.id RETURNING s.*
 			)
-			SELECT s.id,s.workspace_id,s.project_id,s.issue_id,s.attempt,s.leases,s.role,s.review_round,s.machine_id,s.attempt_started_at,s.failures,s.log_offset,
+			SELECT s.id,s.workspace_id,s.project_id,s.issue_id,s.attempt,s.leases,s.role,s.review_round,s.cycle,s.machine_id,s.attempt_started_at,s.failures,s.log_offset,
 				s.create_requested_at,s.settings,p.key||'-'||i.number,i.title,i.description,i.body
 			FROM claimed s JOIN issues i ON i.project_id=s.project_id AND i.id=s.issue_id JOIN projects p ON p.id=s.project_id`,
-			MaxRunning, LeaseTime).
-			Scan(&j.SessionID, &j.WorkspaceID, &j.ProjectID, &j.IssueID, &j.Attempt, &j.Lease, &j.Role, &j.ReviewRound, &machine, &started, &j.Failures, &j.LogOffset,
+			MaxRunning, LeaseTime, reviewOK, workerOK).
+			Scan(&j.SessionID, &j.WorkspaceID, &j.ProjectID, &j.IssueID, &j.Attempt, &j.Lease, &j.Role, &j.ReviewRound, &j.Cycle, &machine, &started, &j.Failures, &j.LogOffset,
 				&j.CreateRequested, &j.Settings, &j.IssueKey, &j.Title, &plain, &body)
 		if err != nil {
 			return err
@@ -226,9 +445,10 @@ func (s *Service) Claim(ctx context.Context) (*Job, error) {
 
 const (
 	// Together they leave most of the agent's context for its work.
-	linkedDocs      = 5
-	linkedDocRunes  = 20000
-	linkedDocsRunes = 40000
+	linkedDocs         = 5
+	linkedDocRunes     = 20000
+	linkedDocsRunes    = 40000
+	projectIssuesLimit = 60
 )
 
 // loadContext adds the pages and blockers of the issue as they are now.
@@ -258,8 +478,9 @@ func loadContext(ctx context.Context, tx pgx.Tx, j *Job) error {
 	}
 
 	err = tx.QueryRow(ctx, `SELECT coalesce((SELECT blocker_mode FROM project_agent_auto_pickup WHERE project_id=$1),'done_column'),
-		coalesce((SELECT merge_on_approve FROM project_agent_auto_pickup WHERE project_id=$1),false)`, j.ProjectID).
-		Scan(&j.BlockerMode, &j.MergeOnApprove)
+		coalesce((SELECT enabled AND merge_on_approve FROM project_agent_auto_pickup WHERE project_id=$1),false),
+		coalesce((SELECT max_review_rounds FROM project_agent_auto_pickup WHERE project_id=$1),3)`, j.ProjectID).
+		Scan(&j.BlockerMode, &j.MergeOnApprove, &j.MaxReviewRounds)
 	if err != nil {
 		return err
 	}
@@ -291,14 +512,127 @@ func loadContext(ctx context.Context, tx pgx.Tx, j *Job) error {
 		if err == nil && feedback.ReviewVerdict == string(api.AgentReviewChangesRequested) && strings.TrimSpace(feedback.Feedback) != "" {
 			j.ReviewFeedback = strings.TrimSpace(feedback.Feedback)
 		}
+		rows, err := tx.Query(ctx, `WITH cur AS (
+				SELECT number, parent_id FROM issues WHERE project_id=$1 AND id=$2
+			), matched AS (
+				SELECT (p.key||'-'||i.number)::text AS issue_key, i.number, i.title, c.name AS column_name, c.category,
+					count(*) OVER() AS total,
+					row_number() OVER (ORDER BY
+						(cur.parent_id IS NOT NULL AND i.parent_id=cur.parent_id) DESC,
+						(i.number < cur.number AND c.category <> 'done') DESC,
+						abs(i.number - cur.number) ASC,
+						i.number ASC) AS rn
+				FROM issues i
+				JOIN projects p ON p.id=i.project_id
+				JOIN columns c ON c.project_id=i.project_id AND c.id=i.column_id
+				CROSS JOIN cur
+				WHERE i.project_id=$1 AND i.id<>$2 AND i.deleted_at IS NULL AND i.type<>'epic'
+			), ranked AS (
+				SELECT issue_key, number, title, column_name, category, total
+				FROM matched ORDER BY rn LIMIT $3
+			)
+			SELECT issue_key, title, column_name, category, total FROM ranked ORDER BY number ASC`,
+			j.ProjectID, j.IssueID, projectIssuesLimit)
+		if err != nil {
+			return err
+		}
+		type siblingRow struct {
+			SiblingIssue
+			total int
+		}
+		rowsOut, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (siblingRow, error) {
+			var s siblingRow
+			return s, row.Scan(&s.Key, &s.Title, &s.Column, &s.Category, &s.total)
+		})
+		if err != nil {
+			return err
+		}
+		siblings := make([]SiblingIssue, len(rowsOut))
+		for i, r := range rowsOut {
+			siblings[i] = r.SiblingIssue
+			if r.total > projectIssuesLimit {
+				j.MoreProjectIssues = true
+			}
+		}
+		j.ProjectIssues = siblings
 	}
 	blockers, err := q.ListIssueBlockers(ctx, store.ListIssueBlockersParams{ProjectID: j.ProjectID, IssueID: j.IssueID})
-	if err != nil || len(blockers) == 0 {
+	if err != nil {
 		return err
 	}
 	branches, err := q.ListBlockerSessionBranches(ctx, store.ListBlockerSessionBranchesParams{ProjectID: j.ProjectID, IssueID: j.IssueID})
 	if err != nil {
 		return err
+	}
+	// A blocked worker recorded prerequisite tickets in blocked_on. When the
+	// project stacks on session_done blockers, include those branches too.
+	if j.BlockerMode == api.AutoPickupBlockerSessionDone && j.Role != api.AgentSessionRoleReview {
+		var blockedOn []string
+		err := tx.QueryRow(ctx, `SELECT coalesce((SELECT array_agg(x::text) FROM unnest(s.blocked_on) x),'{}')
+			FROM agent_sessions s
+			WHERE s.project_id=$1 AND s.issue_id=$2 AND s.id<>$3 AND NOT s.cancelled_before_start
+			ORDER BY s.created_at DESC,s.id DESC LIMIT 1`, j.ProjectID, j.IssueID, j.SessionID).Scan(&blockedOn)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if len(blockedOn) > 0 {
+			seen := map[string]bool{}
+			for _, b := range blockers {
+				seen[b.ID] = true
+			}
+			statuses, err := loadIssueStatusRows(ctx, tx, j.ProjectID, blockedOn)
+			if err != nil {
+				return err
+			}
+			rows, err := tx.Query(ctx, `SELECT b.id, r.repository_id, r.full_name, r.branch::text, r.pull_url::text
+				FROM issues b
+				JOIN LATERAL (
+					SELECT s.id, s.state FROM agent_sessions s
+					WHERE s.project_id=b.project_id AND s.issue_id=b.id AND s.role='worker' AND NOT s.cancelled_before_start
+					ORDER BY s.created_at DESC, s.id DESC LIMIT 1
+				) latest ON latest.state='done'
+				JOIN agent_session_repositories r ON r.project_id=b.project_id AND r.session_id=latest.id
+				WHERE b.project_id=$1 AND b.id=ANY($2::uuid[])
+					AND r.branch IS NOT NULL AND r.pull_url IS NOT NULL
+				ORDER BY b.number, b.id, r.position`, j.ProjectID, blockedOn)
+			if err != nil {
+				return err
+			}
+			type branchRow struct {
+				IssueID, FullName, Branch, PullURL string
+				RepositoryID                       int64
+			}
+			branchRows, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (branchRow, error) {
+				var b branchRow
+				return b, row.Scan(&b.IssueID, &b.RepositoryID, &b.FullName, &b.Branch, &b.PullURL)
+			})
+			if err != nil {
+				return err
+			}
+			for _, id := range blockedOn {
+				if seen[id] {
+					continue
+				}
+				b, ok := statuses[id]
+				if !ok {
+					continue
+				}
+				seen[id] = true
+				blocker := BlockerContext{
+					Key:                    b.IssueKey,
+					Title:                  b.Title,
+					Column:                 b.ColumnName,
+					Done:                   b.Category == "done",
+					ReviewApprovedUnmerged: b.ReviewApproved && !j.MergeOnApprove,
+				}
+				for _, r := range branchRows {
+					if r.IssueID == b.ID {
+						blocker.Branches = append(blocker.Branches, BlockerBranch{Repository: r.RepositoryID, FullName: r.FullName, Branch: r.Branch, PullURL: r.PullURL})
+					}
+				}
+				j.Blockers = append(j.Blockers, blocker)
+			}
+		}
 	}
 	for _, b := range blockers {
 		blocker := BlockerContext{
@@ -331,6 +665,52 @@ func (s *Service) updateJob(ctx context.Context, j *Job, set string, args ...any
 // session or another worker took over: the caller must stop at once.
 func (s *Service) Renew(ctx context.Context, j *Job) error {
 	return s.updateJob(ctx, j, `leased_until=statement_timestamp()+$4`, LeaseTime)
+}
+
+// MayMerge checks live whether an approved review session may still merge its
+// pull requests. It returns a reason when the session is active but auto-merge
+// no longer applies, and ErrNotActive when the session no longer accepts work.
+func (s *Service) MayMerge(ctx context.Context, j *Job) (bool, string, error) {
+	var enabled, mergeOnApprove, live, notPaused, workspaceOpen, notHeld bool
+	var columnID, reviewColumnID string
+	var origin api.AgentSessionOrigin
+	err := s.pool.QueryRow(ctx, `SELECT coalesce(p.enabled,false),coalesce(p.merge_on_approve,false),
+			i.deleted_at IS NULL AND NOT i.flagged,i.column_id::text,coalesce(p.review_column_id::text,''),
+			p.paused_at IS NULL OR (p.paused_reason='failures' AND p.paused_by IS NULL),
+			NOT EXISTS(SELECT 1 FROM agent_settings st WHERE st.workspace_id=s.workspace_id AND st.starts_paused_at IS NOT NULL),
+			NOT EXISTS(SELECT 1 FROM agent_issue_holds h WHERE h.project_id=s.project_id AND h.issue_id=s.issue_id),
+			s.origin
+		FROM agent_sessions s
+		JOIN issues i ON i.project_id=s.project_id AND i.id=s.issue_id
+		LEFT JOIN project_agent_auto_pickup p ON p.project_id=s.project_id
+		WHERE s.id=$1 AND s.attempt=$2 AND s.leases=$3 AND s.state='working' AND s.role='review'`,
+		j.SessionID, j.Attempt, j.Lease).Scan(&enabled, &mergeOnApprove, &live, &columnID, &reviewColumnID,
+		&notPaused, &workspaceOpen, &notHeld, &origin)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, "", ErrNotActive
+	}
+	if err != nil {
+		return false, "", err
+	}
+	switch {
+	case !enabled:
+		return false, "auto-pickup is off", nil
+	case !mergeOnApprove:
+		return false, "auto-merge on approve is off", nil
+	case origin != api.AgentSessionOriginAuto:
+		return false, "the session is not automatic", nil
+	case !notPaused:
+		return false, "auto-pickup is paused", nil
+	case !workspaceOpen:
+		return false, "agents are paused for the workspace", nil
+	case !notHeld:
+		return false, "the issue is on hold", nil
+	case !live:
+		return false, "the issue was deleted or flagged", nil
+	case reviewColumnID != "" && columnID != reviewColumnID:
+		return false, "the issue was moved out of the review column", nil
+	}
+	return true, "", nil
 }
 
 // Healthy forgets earlier errors once the machine answers again.
@@ -366,7 +746,7 @@ func (s *Service) Wait(ctx context.Context, j *Job, wait time.Duration) error {
 		case err != nil:
 			return false, err
 		case over:
-			return true, report(ctx, tx, j.SessionID, j.Attempt, Report{Step: StepError, Lease: j.Lease,
+			return true, s.report(ctx, tx, j.SessionID, j.Attempt, Report{Step: StepError, Lease: j.Lease,
 				Text: sandbox.Label + " could not start a machine for 24 hours, so the agent never started. " + limits + ", then delegate the issue again."})
 		case first && paused:
 			return true, addActivity(ctx, tx, j.SessionID, api.AgentActivityNote, sandbox.Label+" paused the machine and cannot wake it yet, because of its limits or free capacity. The agent continues as soon as it can.")
@@ -424,7 +804,7 @@ func (s *Service) PriorBranches(ctx context.Context, projectID, issueID, exclude
 	}
 	out := make(map[int64]PriorBranch, len(rows))
 	for _, r := range rows {
-		out[r.RepositoryID] = PriorBranch{Branch: r.Branch, StackedBase: r.StackedBase}
+		out[r.RepositoryID] = PriorBranch{Branch: r.Branch, PullURL: r.PullUrl, StackedBase: r.StackedBase}
 	}
 	return out, nil
 }

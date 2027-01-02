@@ -19,6 +19,7 @@
   import StatusMark from '$lib/features/board/StatusMark.svelte';
   import PriorityMark from '$lib/features/board/PriorityMark.svelte';
   import { label } from '$lib/features/board/options';
+  import { issueAgentBadges } from '$lib/features/agents/control';
   import { columns, columnKeys, readGroup, sorts, type ListColumn, type Sort } from './filters';
   import { canPlan, calendarDay, selectionLimit, type Entry, type Picker } from './rows';
 
@@ -253,6 +254,7 @@
         </tr>
       {:else}
         {const issue = $derived(row.issue)}
+        {const column = $derived(byId.get(issue.columnId))}
         <tr
           class={[
             'issue',
@@ -260,7 +262,7 @@
               epic: issue.type === 'epic',
               chosen: selected.has(issue.id) || issue.key === panelKey,
               context: !row.matches,
-              done: byId.get(issue.columnId)?.category === 'done'
+              done: column?.category === 'done'
             }
           ]}
         >
@@ -301,6 +303,9 @@
                   {issue.title}
                 </span>
                 <span class="sr-only">{label(issue.type)}</span>
+                {#each issueAgentBadges(issue, column?.category === 'done') as badge (badge.label)}
+                  <span class="agent-badge" data-tone={badge.tone}>{badge.label}</span>
+                {/each}
                 {#if issue.flagged}<Flag class="text-amber size-3.5" /><span class="sr-only">
                     Flagged
                   </span>{/if}
@@ -503,6 +508,31 @@
     height: 7px;
     border-radius: 50%;
     flex: none;
+  }
+  .agent-badge {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    height: 17px;
+    padding: 0 5px;
+    border-radius: 5px;
+    font-size: 10.5px;
+    font-weight: 500;
+    line-height: 1;
+    background: var(--muted);
+    color: var(--secondary-foreground);
+  }
+  .agent-badge[data-tone='blue'] {
+    background: color-mix(in oklab, var(--blue) 16%, transparent);
+    color: var(--blue);
+  }
+  .agent-badge[data-tone='amber'] {
+    background: color-mix(in oklab, var(--amber) 18%, transparent);
+    color: var(--amber);
+  }
+  .agent-badge[data-tone='red'] {
+    background: color-mix(in oklab, var(--destructive) 14%, transparent);
+    color: var(--destructive);
   }
   .status {
     width: 122px;

@@ -151,9 +151,9 @@ func TestProjectAutoPickupSettings(t *testing.T) {
 	// Only auto-pickup changes here. The version still moves, so that another open
 	// form cannot save over it.
 	stale := s.input(nil)
-	saved := s.save(s.member, func(in *api.ProjectAgentAutoPickupInput) { in.MaxConcurrent = 5 })
+	saved := s.save(s.owner, func(in *api.ProjectAgentAutoPickupInput) { in.MaxConcurrent = 5 })
 	if a := saved.AutoPickup; saved.Version != 2 || !a.Enabled || *a.AgentId != s.calvin.Id || *a.ColumnId != s.column["To do"] || a.MaxConcurrent != 5 ||
-		a.EnabledBy == nil || a.EnabledBy.Id != s.member || a.UpdatedAt == nil {
+		a.EnabledBy == nil || a.EnabledBy.Id != s.owner || a.UpdatedAt == nil {
 		t.Fatalf("%+v", saved)
 	}
 	s.refuse(s.send(s.owner, "PUT", path, stale), 409, "version_conflict")
@@ -162,7 +162,7 @@ func TestProjectAutoPickupSettings(t *testing.T) {
 	// Leaving it out changes nothing, not even who stands behind it.
 	in := s.input(nil)
 	in.AutoPickup, in.Instructions = nil, "Run make test."
-	if kept := decode[api.ProjectAgentSettings](s.site, s.send(s.owner, "PUT", path, in), 200); kept.Version != 3 || !kept.AutoPickup.Enabled || kept.AutoPickup.EnabledBy.Id != s.member {
+	if kept := decode[api.ProjectAgentSettings](s.site, s.send(s.owner, "PUT", path, in), 200); kept.Version != 3 || !kept.AutoPickup.Enabled || kept.AutoPickup.EnabledBy.Id != s.owner {
 		t.Fatalf("%+v", kept)
 	}
 	if taken := s.save(s.owner, nil); taken.Version != 4 || taken.AutoPickup.EnabledBy.Id != s.owner || taken.Instructions != "Run make test." {
@@ -189,7 +189,7 @@ func TestProjectAutoPickupSettings(t *testing.T) {
 		"off, done":     {func(in *api.ProjectAgentAutoPickupInput) { in.Enabled, in.ColumnId = false, &done }, "does not mean done"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := s.send(s.member, "PUT", path, s.input(c.edit))
+			got := s.send(s.owner, "PUT", path, s.input(c.edit))
 			s.refuse(got, 400, "invalid_request")
 			if !strings.Contains(got.body, c.says) {
 				t.Fatal(got.body)
@@ -199,10 +199,21 @@ func TestProjectAutoPickupSettings(t *testing.T) {
 	if got := s.settings(); got.Version != 4 || !got.AutoPickup.Enabled {
 		t.Fatal("a refused change was saved")
 	}
-	off := s.save(s.member, func(in *api.ProjectAgentAutoPickupInput) {
+	// Members can edit instructions, but changing auto-pickup needs project.manage.
+	in = s.input(nil)
+	in.AutoPickup, in.Instructions = nil, "Member instructions."
+	if got := decode[api.ProjectAgentSettings](s.site, s.send(s.member, "PUT", path, in), 200); got.Instructions != "Member instructions." {
+		t.Fatalf("%+v", got)
+	}
+	changeInput := s.input(func(in *api.ProjectAgentAutoPickupInput) { in.MaxConcurrent = 5 })
+	s.refuse(s.send(s.member, "PUT", path, changeInput), 403, "forbidden")
+	if got := s.settings().AutoPickup; got.MaxConcurrent != 1 || got.EnabledBy == nil || got.EnabledBy.Id != s.owner {
+		t.Fatalf("member changed auto-pickup: %+v", got)
+	}
+	off := s.save(s.owner, func(in *api.ProjectAgentAutoPickupInput) {
 		in.Enabled, in.AgentId, in.ColumnId, in.BlockerMode = false, nil, nil, api.AutoPickupBlockerSessionDone
 	})
-	if a := off.AutoPickup; a.Enabled || a.AgentId != nil || a.ColumnId != nil || a.BlockerMode != api.AutoPickupBlockerSessionDone || off.Version != 5 {
+	if a := off.AutoPickup; a.Enabled || a.AgentId != nil || a.ColumnId != nil || a.BlockerMode != api.AutoPickupBlockerSessionDone || off.Version != 6 {
 		t.Fatalf("%+v", off)
 	}
 }

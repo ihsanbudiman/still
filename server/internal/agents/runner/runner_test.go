@@ -220,7 +220,8 @@ func (s *site) worker() *Worker {
 		home: instaboxtest.Home, tick: 20 * time.Millisecond,
 		beat: 30 * time.Millisecond, poll: 20 * time.Millisecond, sweep: 50 * time.Millisecond, backoff: 5 * time.Millisecond, silence: 5 * time.Second,
 		full: 50 * time.Millisecond, keyWait: time.Second, ready: 3 * time.Second,
-		rateLimitBackoff: 10 * time.Millisecond, maxRateLimitRetries: s.maxRateLimitRetries})
+		rateLimitBackoff: 10 * time.Millisecond, maxRateLimitRetries: s.maxRateLimitRetries,
+		mergeRetryWait: 10 * time.Millisecond})
 }
 
 // start runs a worker until the returned function stops it, like a restart.

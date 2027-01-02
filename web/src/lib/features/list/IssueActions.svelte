@@ -14,12 +14,15 @@
     Link,
     Maximize2,
     PanelRight,
+    Pause,
+    Play,
     Plus,
     RefreshCw,
     Trash2,
     User
   } from '@lucide/svelte';
-  import type { IssueOptions, IssueRef, ScalarValue } from '$lib/api/client';
+  import { request, type IssueOptions, type IssueRef, type ScalarValue } from '$lib/api/client';
+  import { failure, newRetryKey } from '$lib/state/requests';
   import { Avatar, Button, DatePicker } from '$lib/design-system';
   import { priorities, label } from '$lib/features/board/options';
   import PriorityMark from '$lib/features/board/PriorityMark.svelte';
@@ -44,6 +47,7 @@
     openIssue,
     createIssue,
     move,
+    refresh,
     close,
     submit,
     feedback
@@ -55,6 +59,7 @@
     openIssue: (key: string) => void;
     createIssue?: (parent?: IssueRef) => void;
     move?: () => void;
+    refresh: () => Promise<void>;
     close: () => void;
     submit: (action: Action) => void;
     feedback: (message: string) => void;
@@ -77,6 +82,7 @@
   const agents = $derived((options.agents ?? []).filter((agent) => !agent.paused));
   let date = $state(issues.every((i) => i.dueDate === first.dueDate) ? (first.dueDate ?? '') : '');
   let search = $state('');
+  let holding = $state(false);
   let panel = $state<HTMLDivElement>();
   const path = '/issue/' + encodeURIComponent(first.key);
   function all(field: Field, value: ScalarValue) {
@@ -104,6 +110,26 @@
     close();
     await tick();
     action();
+  }
+  async function toggleHold() {
+    if (bulk || holding) return;
+    holding = true;
+    try {
+      const held = !first.agentHeld;
+      await request('/api/v1/issues/{id}/agent-hold', {
+        method: 'PUT',
+        path: { id: first.id },
+        data: { held },
+        retryKey: newRetryKey()
+      });
+      close();
+      feedback(held ? `Held agents on ${first.key}.` : `Released agent hold on ${first.key}.`);
+      await refresh();
+    } catch (error) {
+      feedback(failure(error));
+    } finally {
+      holding = false;
+    }
   }
 </script>
 
@@ -134,6 +160,12 @@
         <button class="ds-option" onclick={() => edit('flagged', !first.flagged)}>
           <Flag />{first.flagged ? 'Remove flag' : 'Add flag'}
         </button>
+        {#if !bulk}
+          <button class="ds-option" disabled={holding} onclick={() => void toggleHold()}>
+            {#if first.agentHeld}<Play />{:else}<Pause />{/if}
+            {first.agentHeld ? 'Release agent hold' : 'Hold for agents'}
+          </button>
+        {/if}
         {#if !bulk && agents.length}
           <button class="ds-option" onclick={() => show('delegate')}>
             <Bot />Delegate to agent

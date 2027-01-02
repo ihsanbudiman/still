@@ -89,7 +89,7 @@ func (s *Service) advance(ctx context.Context, tx *change.Tx, in api.AdvanceAgen
 	// The same transaction continues with the agent as the author.
 	as := *tx
 	as.Actor = access.Actor{WorkspaceID: tx.Actor.WorkspaceID, UserID: agent, Role: "member"}
-	err = report(change.WithOrigin(ctx, change.Agent), &as, id, attempt, r)
+	err = s.report(change.WithOrigin(ctx, change.Agent), &as, id, attempt, r)
 	if err == ErrNotActive {
 		return nil, change.Conflict("invalid_step", "The session cannot take this step now.")
 	}

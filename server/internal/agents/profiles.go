@@ -349,10 +349,16 @@ func (s *Service) remove(ctx context.Context, tx *change.Tx, in api.ExpectedVers
 		AND id IN (SELECT project_id FROM agent_sessions WHERE agent_id=$2 AND `+unfinished+`)`, tx.Actor.WorkspaceID, id); err != nil {
 		return nil, err
 	}
+	queued, err := stopWhereWithOptions(ctx, tx, `s.agent_id=$4 AND s.origin='auto' AND s.state='queued' AND s.started_at IS NULL`,
+		before.Name+" was removed from the workspace.", id, true)
+	if err != nil {
+		return nil, err
+	}
 	stopped, err := stopWhere(ctx, tx, `s.agent_id=$4`, before.Name+" was removed from the workspace.", id)
 	if err != nil {
 		return nil, err
 	}
+	stopped += queued
 	for _, sql := range []string{
 		`UPDATE agent_profiles SET deleted_at=statement_timestamp(),updated_at=statement_timestamp(),version=version+1 WHERE workspace_id=$1 AND id=$2`,
 		`UPDATE memberships SET active=false,version=version+1,auth_version=auth_version+1 WHERE workspace_id=$1 AND user_id=$2`,

@@ -5,6 +5,7 @@
   import { failure, newRetryKey } from '$lib/state/requests';
   import AgentAvatar from '../agents/AgentAvatar.svelte';
   import AgentConnectionForm from './AgentConnectionForm.svelte';
+  import AgentSessionsPanel from './AgentSessionsPanel.svelte';
   import AgentDialog, { type AgentDraft } from './AgentDialog.svelte';
   import ProviderDialog, { type ProviderDraft } from './ProviderDialog.svelte';
   import { usesSavedKeys } from './sandbox';
@@ -235,6 +236,8 @@
       {changes}
       onDialogChange={(open) => (connectionDialog = open)}
     />
+
+    <AgentSessionsPanel />
 
     <section class="panel" aria-labelledby="agents-list-title" {@attach rememberChanges(changes)}>
       <header class="card-head">

@@ -91,3 +91,37 @@ func TestPublishFromAnEarlierCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPublishBaseInitializesEmptyRepo(t *testing.T) {
+	fake := githubtest.New()
+	defer fake.Close()
+	fake.AddInstallation(77, false)
+	repo := fake.AddRepository(77, 9002, "acme/empty", "main")
+	fake.SetBranches(repo.FullName)
+	client, err := NewClient(fake.AppID, fake.PrivateKeyPEM, Options{BaseURL: fake.URL()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Repo{ExternalID: repo.ID, InstallationID: 77, FullName: repo.FullName, DefaultBranch: "main"}
+
+	// Continuation checks treat an empty repository as having no prior branch.
+	if sha, ok, err := client.ContinuationBranch(t.Context(), r, "HH-1-agent-12345678"); err != nil || ok || sha != "" {
+		t.Fatalf("ContinuationBranch = %q %v %v, want empty false nil", sha, ok, err)
+	}
+
+	// PublishBase initializes the empty repo with an initial commit on main.
+	baseSHA, err := client.PublishBase(t.Context(), r, "main")
+	if err != nil || len(baseSHA) < 40 || len(baseSHA) > 64 {
+		t.Fatalf("PublishBase = %q, %v", baseSHA, err)
+	}
+
+	// Subsequent PublishBase returns the same commit and PublishDraftPullFrom works.
+	again, err := client.PublishBase(t.Context(), r, "main")
+	if err != nil || again != baseSHA {
+		t.Fatalf("PublishBase second call = %q, %v (want %q)", again, err, baseSHA)
+	}
+	pull, err := client.PublishDraftPullFrom(t.Context(), r, "main", baseSHA, "HH-1-agent-12345678", "Init app", "Body", []Change{{Path: "app.txt", Content: []byte("hello")}})
+	if err != nil || pull.Number == 0 {
+		t.Fatalf("PublishDraftPullFrom = %+v, %v", pull, err)
+	}
+}

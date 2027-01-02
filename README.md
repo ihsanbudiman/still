@@ -1,7 +1,7 @@
 <div align="center">
   <img src="web/static/still.svg" width="64" height="64" alt="Still logo" />
   <h1>Still</h1>
-  <p><strong>Self-hosted project tracking, sprints, and docs in one workspace.</strong></p>
+  <p><strong>Self-hosted project tracking with coding agents that work your tickets and open pull requests.</strong></p>
   <p>
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white" alt="Go 1.26" />
     <img src="https://img.shields.io/badge/SvelteKit-2-FF3E00?logo=svelte&logoColor=white" alt="SvelteKit 2" />
@@ -10,9 +10,13 @@
   </p>
 </div>
 
-Still is a self-hosted project tracker. One Go binary serves a SvelteKit frontend and a same-origin JSON API. PostgreSQL stores durable records, RustFS stores private attachments, and Valkey provides an optional cache. Boards, Backlog, Sprints, Timeline, Burndown, Docs, Inbox, and workspace administration share one permission model and run without external cloud accounts or third-party integrations.
+Still is a self-hosted project tracker with coding agents built in. Hand a ticket to an agent, or let agents pick up ready tickets from a board column. Each one works in a throwaway sandbox and opens a draft pull request. A second agent can review the work and send it back before a person looks at it.
 
-**Quick links:** [Screenshots](#screenshots) · [Quick start](#quick-start) · [Features](#features) · [Architecture](#architecture) · [Configuration](#configuration-and-secrets) · [Development](#development-and-testing) · [Operations](#operations-and-backups) · [Repository map](#repository-map)
+The tracker itself is Boards, Backlog, Sprints, Timeline, Burndown, Docs and Inbox, and agents work inside the same permission model. One Go binary serves the SvelteKit frontend and a same-origin JSON API. PostgreSQL stores durable records, RustFS stores private attachments, and Valkey provides an optional cache.
+
+The tracker runs without external accounts. Agents are optional and need three connections: a GitHub App, a sandbox ([OpenSandbox](ops/opensandbox/README.md) on your own server, or the paid InstaBox cloud service) and an AI provider.
+
+**Quick links:** [Screenshots](#screenshots) · [Quick start](#quick-start) · [Coding agents](#coding-agents) · [Features](#features) · [Architecture](#architecture) · [Configuration](#configuration-and-secrets) · [Development](#development-and-testing) · [Operations](#operations-and-backups) · [Repository map](#repository-map)
 
 ![Still Board view showing To do, In progress, In review, and Done columns with estimates, due dates, sub-task progress, and assignees](docs/images/board.png)
 
@@ -93,6 +97,45 @@ Run `make up` again after changing code to rebuild and restart the app. For non-
 
 > **Back up `.env` together with your volumes.** `make up` creates `.env` with mode `0600` and may append newly introduced keys on upgrade, without rotating existing database or storage passwords. Replacing `.env` on an existing deployment breaks access to PostgreSQL and RustFS and invalidates enrolled TOTP authenticators if `STILL_TOTP_KEY` changes. If `.env` is missing while `still` Compose volumes exist, `make up` refuses to generate new credentials over them. Never run `docker compose down -v` unless you intend to delete local data permanently.
 
+## Coding agents
+
+An agent is a profile that an administrator creates: a coding tool (**Claude Code** or **Pi**), a model, instructions, a time limit, a cost limit and the projects it may work in. Agents have no password, cannot sign in and cannot be assignees.
+
+### From ticket to pull request
+
+1. **Start it.** Mention the agent with `@` in a ticket comment, choose **Delegate to agent** from the ticket menu, or turn on auto-pickup.
+2. **It works in a sandbox.** Still starts a clean machine with a copy of every repository linked to the project. The agent also gets the project instructions, the ticket, its linked Docs and the state of its blockers.
+3. **Follow along.** The **Agent** card on the ticket shows progress, cost, time and limits, with **Stop** next to them. Inbox tells you when an agent finishes, fails or is stopped.
+4. **Review the result.** Still opens one draft pull request for each repository that changed and links them on the ticket.
+
+### Auto-pickup and review
+
+Auto-pickup is set per project and is off by default. Turning it on first shows which issues will start and the most they could cost.
+
+- **Pickup:** Agents take tickets from one column in board order, once nothing blocks them. You can limit this to an issue type, epic, assignee, label or the active sprint.
+- **Reviewer agent:** A second agent reviews each pull request, then approves it or returns the ticket for rework. After 1–10 rounds (3 by default), the ticket waits for a person.
+- **Merging:** Pull requests stay open for a person to merge. **Auto-merge on approval** is a separate setting, and it is off by default.
+- **Dependencies:** A ticket waits for its blockers. It can also start from a blocker's unmerged branch, with its pull request stacked on top.
+
+### Staying in control
+
+- **Agents page:** See what is working now, what is up next and why it waits, what needs a person, and spend for today and the last 7 days.
+- **Spending:** Each session has a cost and a time limit, and each project can have a daily budget for automatic work.
+- **Stopping:** Pause new work, hold a single ticket, or stop every agent in the project or workspace. Auto-pickup pauses itself after repeated failures (3 in a row by default).
+- **Concurrency:** Up to 5 issues in flight per project and 3 running sessions per workspace.
+
+### Safety boundaries
+
+- The sandbox never receives GitHub credentials. Still takes the changed files out and opens the pull request itself.
+- The sandbox sees a placeholder instead of the AI provider key. Its network access is limited to an allowlist that includes the AI provider and package registries.
+- Still never publishes agent changes to `.github/workflows` or `.github/actions`.
+- Machines are deleted after the session, and at most 24 hours after they start.
+- The AI provider receives the ticket and the code the agent reads. Ticket text can try to instruct an agent, so protect your important branches.
+
+> **Status:** in review. Agents and GitHub are tested against local fakes, and some InstaBox and Coralbricks steps have been tried live. A complete run with a real GitHub App has not. Start with a test repository and a low cost limit. Agents finish in one pass and cannot pause to ask a question yet.
+
+See the [Agents guide](docs/operations/agents.md) for setup, model providers, limits and troubleshooting.
+
 ## Features
 
 ### Issues, boards, and personal work
@@ -160,6 +203,7 @@ Save the page or issue before attaching files. Each upload accepts **one file up
 ### GitHub
 
 - **Code on issues:** Connect a GitHub App to see branches, pull requests and checks on each issue, and create a branch from an issue. Put the issue key in a branch name or pull request title to link it.
+- **Draft pull requests:** Coding agents use the same GitHub App and linked repositories.
 - **Automatic moves:** Each project can move issues when a branch is created or a pull request is opened, merged or closed. Rules are off by default. Works with or without webhooks. See the [GitHub guide](docs/operations/github.md).
 
 ### AI assistant and MCP
@@ -175,7 +219,12 @@ flowchart LR
     App -->|"SQL / pgx"| DB[("PostgreSQL 17<br/>durable records")]
     App -->|"optional cache"| Cache[("Valkey 8<br/>disposable cache")]
     App -->|"S3 API"| S3[("RustFS<br/>private objects")]
+    App -.->|"optional: agents"| Sandbox["Sandbox<br/>throwaway machines"]
+    App -.->|"optional: branches, pull requests"| GitHub["GitHub"]
+    Sandbox -.->|"allowlisted"| AI["AI provider"]
 ```
+
+Dashed lines are optional connections.
 
 | Layer                            | Details                                                                                                                                                                                                                           |
 | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -190,13 +239,15 @@ flowchart LR
 
 `.env` is created automatically on first `make up` (see [`.env.example`](.env.example)). Keep it private and store it with your deployment backups.
 
-| Variable                                            | Purpose                                                                                                                       |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `STILL_POSTGRES_PASSWORD`                           | PostgreSQL cluster administrator password (used by initialization/health administration; the app never connects as superuser) |
-| `STILL_DB_PASSWORD`                                 | Password for the restricted `still` application database role                                                                 |
-| `STILL_S3_ACCESS_KEY` / `STILL_S3_SECRET_KEY`       | RustFS administrator credentials, used only for storage provisioning and bucket setup                                         |
-| `STILL_FILES_ACCESS_KEY` / `STILL_FILES_SECRET_KEY` | Application S3 identity restricted to get/put/delete on `still-files/attachments/*`                                           |
+| Variable                                            | Purpose                                                                                                                           |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `STILL_POSTGRES_PASSWORD`                           | PostgreSQL cluster administrator password (used by initialization/health administration; the app never connects as superuser)     |
+| `STILL_DB_PASSWORD`                                 | Password for the restricted `still` application database role                                                                     |
+| `STILL_S3_ACCESS_KEY` / `STILL_S3_SECRET_KEY`       | RustFS administrator credentials, used only for storage provisioning and bucket setup                                             |
+| `STILL_FILES_ACCESS_KEY` / `STILL_FILES_SECRET_KEY` | Application S3 identity restricted to get/put/delete on `still-files/attachments/*`                                               |
 | `STILL_TOTP_KEY`                                    | Independent 32-byte hex key that encrypts TOTP secrets and saved AI, GitHub and sandbox credentials; losing it breaks all of them |
+| `STILL_AGENT_RUNNER`                                | Optional. Empty runs agents once a sandbox is connected; `off` turns them off on this server                                      |
+| `AGENT_MCP_ORIGIN`                                  | Optional. Address where sandboxes reach `/mcp`; an `https://` `APP_ORIGIN` is used automatically                                  |
 
 In `compose.yaml`, `APP_ORIGIN` defaults to `http://127.0.0.1:8787` and `HTTP_ADDR` is `:8080` inside the container.
 
@@ -208,7 +259,7 @@ The default local stack uses plain HTTP on loopback and is intended for developm
 
 - **Day-to-day administration:** [Administration guide](docs/operations/administration.md) covers roles, two-step sign-in policy, and account recovery safeguards.
 - **GitHub:** [GitHub guide](docs/operations/github.md) covers the App, permissions, rules, webhooks and troubleshooting.
-- **Coding agents:** [Agents guide](docs/operations/agents.md) covers agent profiles, delegation, sandboxes (InstaBox or your own [OpenSandbox](ops/opensandbox/README.md) server), limits, safety boundaries and runner modes.
+- **Coding agents:** [Agents guide](docs/operations/agents.md) covers agent profiles, delegation, auto-pickup, reviews, sandboxes (InstaBox or your own [OpenSandbox](ops/opensandbox/README.md) server), limits, safety boundaries and runner modes.
 - **CSV workflows:** [CSV guide](docs/operations/csv.md) documents mappings, validation, and export behavior.
 - **Backups and point-in-time recovery:** Follow the [restore runbook](docs/operations/restore.md) for coordinated PostgreSQL and RustFS recovery and an empty cache after restore.
 - **Development limitation:** The local Compose stack **does not schedule backups**. Valkey is disposable and must never be treated as a source of truth.
@@ -285,7 +336,7 @@ GOMAXPROCS=1 GOFLAGS=-p=1 VITEST_MAX_WORKERS=1 \
 
 ## Documentation and reference
 
-- [Implementation plan and milestone scope](IMPLEMENTATION_PLAN.md) — shipped milestones and deferred integrations (GitHub and Jira Cloud/Confluence integrations are **deferred**; external transfers currently use offline CSV)
+- [Implementation plan and milestone scope](IMPLEMENTATION_PLAN.md) — milestones and their status (GitHub is in review; Jira Cloud and Confluence transfers are **deferred**, so transfers use offline CSV)
 - [Design System](docs/design-system.md) — tokens, CSS primitives, and reusable Svelte components matched to the mockup
 - [UI parity notes](docs/quality/ui-parity.md) — visual, focus, accessibility, and interaction checks against the mockup
 - [Quality record](docs/quality/README.md) — milestone gates, verification evidence, retests, and known limitations

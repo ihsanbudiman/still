@@ -62,7 +62,9 @@ func (s *Service) TriggerFromComment(ctx context.Context, tx *change.Tx, issue s
 		WHERE s.project_id=$1 AND s.issue_id=$2 AND s.`+unfinished, tx.ProjectID, issue).Scan(&session, &agent, &agentName, &state)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		started, err := s.startSession(ctx, tx, issue, out.Agent.Id, text, " from a comment")
+		started, err := s.startSessionWith(ctx, tx, issue, out.Agent.Id, text, startOptions{
+			verb: "Delegated to", suffix: " from a comment", action: "agent.delegated", origin: api.AgentSessionOriginComment,
+		})
 		if reason, refused := change.Reason(err); refused {
 			out.Message = reason
 			return out, nil

@@ -73,4 +73,5 @@ type Issue struct {
 	DeletionBatchID *string            `json:"deletion_batch_id"`
 	SprintID        *string            `json:"sprint_id"`
 	DelegateID      *string            `json:"delegate_id"`
+	AgentRearmedAt  pgtype.Timestamptz `json:"agent_rearmed_at"`
 }

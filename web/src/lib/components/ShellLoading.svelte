@@ -23,7 +23,9 @@
   } = $props();
   const mobile = new MediaQuery('(max-width: 860px)');
   const tab = $derived(views.find(({ id }) => id === view));
-  const title = $derived(tab?.name ?? (view === 'docs' ? 'Docs' : 'Inbox'));
+  const title = $derived(
+    tab?.name ?? (view === 'docs' ? 'Docs' : view === 'agents' ? 'Agents' : 'Inbox')
+  );
 </script>
 
 <div class="shell">

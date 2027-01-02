@@ -65,6 +65,15 @@ func (w *Worker) work(ctx context.Context, j *agents.Job) error {
 	}
 	if j.MachineID == "" {
 		if err := w.start(ctx, j, box, hub); err != nil {
+			var merged reviewAlreadyMerged
+			if errors.As(err, &merged) {
+				if err := w.report(ctx, j, agents.Report{Step: agents.StepStart, Text: merged.summary}); err != nil {
+					return err
+				}
+				return w.agents.CompleteReview(ctx, j.SessionID, j.Attempt, agents.Report{
+					Step: agents.StepResult, Lease: j.Lease, Text: merged.summary,
+				}, api.AgentReviewApproved, merged.summary)
+			}
 			return err
 		}
 	} else {
@@ -207,6 +216,9 @@ func chooseBase(ctx context.Context, j *agents.Job, hub *github.Client, repo git
 		}
 		if commit != "" {
 			source.Commit, source.Branch, source.Continued = commit, prior.Branch, true
+			if prior.PullURL != "" {
+				source.PullURL = prior.PullURL
+			}
 			if prior.StackedBase != "" && prior.StackedBase != prior.Branch {
 				if commit, err = open(prior.StackedBase); err != nil {
 					return err
@@ -230,6 +242,10 @@ func chooseBase(ctx context.Context, j *agents.Job, hub *github.Client, repo git
 	return nil
 }
 
+type reviewAlreadyMerged struct{ summary string }
+
+func (e reviewAlreadyMerged) Error() string { return e.summary }
+
 func (w *Worker) startReview(ctx context.Context, j *agents.Job, linked []github.LinkedRepo, hub *github.Client) ([]agents.Source, error) {
 	sources, err := choose(linked)
 	if err != nil {
@@ -239,6 +255,39 @@ func (w *Worker) startReview(ctx context.Context, j *agents.Job, linked []github
 	for _, r := range j.ReviewRepos {
 		byRepo[r.Repository] = r
 	}
+	type reviewTarget struct {
+		rr     agents.ReviewRepo
+		has    bool
+		num    int64
+		merged bool
+	}
+	targets := make([]reviewTarget, len(sources))
+	totalPRs, mergedPRs := 0, 0
+	for i := range sources {
+		source := &sources[i]
+		repo, err := find(linked, *source)
+		if err != nil {
+			return nil, err
+		}
+		rr, ok := byRepo[source.Repository]
+		if !ok || rr.Branch == "" || rr.PullURL == "" {
+			continue
+		}
+		totalPRs++
+		target := reviewTarget{rr: rr, has: true}
+		if num, ok := github.PullNumberFromURL(rr.PullURL); ok {
+			target.num = num
+			merged, err := hub.PullMerged(ctx, repo.Repo, num)
+			if err == nil && merged {
+				target.merged = true
+				mergedPRs++
+			}
+		}
+		targets[i] = target
+	}
+	if totalPRs > 0 && mergedPRs == totalPRs {
+		return nil, reviewAlreadyMerged{summary: "The pull request was already merged."}
+	}
 	foundPR := false
 	for i := range sources {
 		source := &sources[i]
@@ -246,18 +295,48 @@ func (w *Worker) startReview(ctx context.Context, j *agents.Job, linked []github
 		if err != nil {
 			return nil, err
 		}
-		if rr, ok := byRepo[source.Repository]; ok && rr.Branch != "" && rr.PullURL != "" {
-			commit, err := hub.PublishBase(ctx, repo.Repo, rr.Branch)
-			if err != nil {
-				return nil, hubError("Still could not read "+repo.FullName+" at "+rr.Branch+".", err)
+		target := targets[i]
+		if target.has {
+			if target.merged {
+				base := target.rr.Base
+				if base == "" {
+					base = repo.BaseBranch
+				}
+				commit, err := hub.PublishBase(ctx, repo.Repo, base)
+				if err != nil {
+					return nil, hubError("Still could not read "+repo.FullName+" at "+base+".", err)
+				}
+				source.Base, source.Branch, source.Commit = base, base, commit
+				continue
 			}
-			source.Base = rr.Base
+			commit, err := hub.PublishBase(ctx, repo.Repo, target.rr.Branch)
+			if err != nil {
+				var ge *github.Error
+				if errors.As(err, &ge) && ge.Code == "not_found" && target.num > 0 {
+					merged, mergeErr := hub.PullMerged(ctx, repo.Repo, target.num)
+					if mergeErr == nil && merged {
+						mergedPRs++
+						base := target.rr.Base
+						if base == "" {
+							base = repo.BaseBranch
+						}
+						commit, err = hub.PublishBase(ctx, repo.Repo, base)
+						if err != nil {
+							return nil, hubError("Still could not read "+repo.FullName+" at "+base+".", err)
+						}
+						source.Base, source.Branch, source.Commit = base, base, commit
+						continue
+					}
+				}
+				return nil, hubError("Still could not read "+repo.FullName+" at "+target.rr.Branch+".", err)
+			}
+			source.Base = target.rr.Base
 			if source.Base == "" {
 				source.Base = repo.BaseBranch
 			}
-			source.Branch = rr.Branch
+			source.Branch = target.rr.Branch
 			source.Commit = commit
-			source.PullURL = rr.PullURL
+			source.PullURL = target.rr.PullURL
 			foundPR = true
 			continue
 		}
@@ -269,6 +348,9 @@ func (w *Worker) startReview(ctx context.Context, j *agents.Job, linked []github
 		source.Branch = source.Base
 	}
 	if !foundPR {
+		if mergedPRs > 0 {
+			return nil, reviewAlreadyMerged{summary: "The pull request was already merged."}
+		}
 		return nil, failure("No open pull request from a worker session was found to review.")
 	}
 	return sources, nil
@@ -1149,7 +1231,7 @@ func (w *Worker) finishLimit(ctx context.Context, j *agents.Job, m machine, hub 
 	usage := combinedUsage(e.progress, wp, j.Started)
 
 	// Collect and push any workspace changes so work is never lost on a limit hit.
-	changes, collectErr := collect(ctx, m, j.Sources)
+	changes, skippedWorkflows, collectErr := collect(ctx, m, j.Sources)
 	changedFiles := map[string][]string{}
 	var publishNote string
 	if collectErr != nil {
@@ -1164,7 +1246,7 @@ func (w *Worker) finishLimit(ctx context.Context, j *agents.Job, m machine, hub 
 				changedFiles[s.FullName] = append(changedFiles[s.FullName], ch.Path)
 			}
 		}
-		if err := w.publish(ctx, j, hub, changes); err != nil {
+		if err := w.publish(ctx, j, hub, changes, skippedWorkflows); err != nil {
 			var known failure
 			if !errors.As(err, &known) {
 				return err
@@ -1224,6 +1306,9 @@ func (w *Worker) finishLimit(ctx context.Context, j *agents.Job, m machine, hub 
 	} else if publishNote != "" {
 		parts = append(parts, publishNote)
 	}
+	if note := skippedWorkflowNote(j.Sources, skippedWorkflows); note != "" {
+		parts = append(parts, note)
+	}
 	if handoffSaved {
 		parts = append(parts, "Updated the ticket description with a handoff for the next loop.")
 	}
@@ -1268,22 +1353,127 @@ func (w *Worker) finish(ctx context.Context, j *agents.Job, m machine, hub *gith
 		w.logStderr(ctx, j, m)
 		return fail(err)
 	}
-	changes, err := collect(ctx, m, j.Sources)
+	raw := strings.TrimSpace(e.outcome.Text)
+	if raw == "" {
+		raw = strings.TrimSpace(e.text)
+	}
+	changes, skippedWorkflows, err := collect(ctx, m, j.Sources)
 	if err != nil {
 		w.log(j, "no changes: %s", describe(err))
 		return fail(err)
 	}
 	summary := clip(e.outcome.Text, summaryText)
 	if len(changes) == 0 {
+		if len(skippedWorkflows) > 0 {
+			return fail(failure("The agent only changed GitHub Actions files, which agents may not do. Still did not open a pull request."))
+		}
+		if reason, detail, blocked := parseBlockedOutcome(raw, true); blocked {
+			return w.finishBlocked(ctx, j, reason, detail, usage)
+		}
+		if hasContinuedPull(j.Sources) {
+			if summary == "" {
+				summary = "Finished."
+			}
+			return w.report(ctx, j, agents.Report{Step: agents.StepResult, Text: summary, Usage: usage})
+		}
 		return fail(failure(strings.TrimSpace("The agent finished without changing any files.\n\n" + summary)))
 	}
-	if err := w.publish(ctx, j, hub, changes); err != nil {
+	if err := w.publish(ctx, j, hub, changes, skippedWorkflows); err != nil {
 		return fail(err)
 	}
 	if summary == "" {
 		summary = "Finished."
 	}
+	if note := skippedWorkflowNote(j.Sources, skippedWorkflows); note != "" {
+		summary = summary + "\n\n" + note
+	}
 	return w.report(ctx, j, agents.Report{Step: agents.StepResult, Text: summary, Usage: usage})
+}
+
+func hasContinuedPull(sources []agents.Source) bool {
+	for _, source := range sources {
+		if source.Continued && source.PullURL != "" {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	blockedOutcomePattern       = regexp.MustCompile(`^\s*(?:[#>~]+\s*)*(?:\*{1,2}|_{1,2}|\x60)?BLOCKED(?:\*{1,2}|_{1,2})?\s*:\s*(?:\*{1,2}|_{1,2})?\s*(.+?)\s*$`)
+	blockedOutcomeBulletPattern = regexp.MustCompile(`^\s*(?:[#>~-]+\s*|\*\s+)*(?:\*{1,2}|_{1,2}|\x60)?BLOCKED(?:\*{1,2}|_{1,2})?\s*:\s*(?:\*{1,2}|_{1,2})?\s*(.+?)\s*$`)
+)
+
+func trimUnmatchedSuffix(s, tok string) string {
+	for strings.HasSuffix(s, tok) && strings.Count(s, tok)%2 == 1 {
+		s = strings.TrimSpace(strings.TrimSuffix(s, tok))
+	}
+	return s
+}
+
+func parseBlockedOutcome(text string, allowBullet bool) (reason, detail string, ok bool) {
+	pattern := blockedOutcomePattern
+	if allowBullet {
+		pattern = blockedOutcomeBulletPattern
+	}
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	// Track fenced code blocks so example snippets never trigger a blocked exit.
+	inFence := make([]bool, len(lines))
+	fenced := false
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence[i] = true
+			fenced = !fenced
+			continue
+		}
+		inFence[i] = fenced
+	}
+	for i := len(lines) - 1; i >= 0; i-- {
+		if inFence[i] {
+			continue
+		}
+		match := pattern.FindStringSubmatch(lines[i])
+		if len(match) != 2 {
+			continue
+		}
+		r := strings.TrimSpace(match[1])
+		for _, tok := range []string{"**", "__", "`", "*", "_"} {
+			r = trimUnmatchedSuffix(r, tok)
+		}
+		r = strings.TrimSpace(r)
+		if r == "" {
+			continue
+		}
+		normalized := strings.ToLower(strings.Trim(r, " .!?:;`*_\"'"))
+		switch normalized {
+		case "none", "n/a", "na", "no", "false", "null", "0", "-", "nil", "nothing":
+			continue
+		}
+		kept := append([]string(nil), lines[:i]...)
+		kept = append(kept, lines[i+1:]...)
+		return r, strings.TrimSpace(strings.Join(kept, "\n")), true
+	}
+	return "", "", false
+}
+
+func (w *Worker) finishBlocked(ctx context.Context, j *agents.Job, reason, detail string, usage *agents.Usage) error {
+	w.log(j, "blocked on prerequisite")
+	summary := "Blocked: " + reason
+	if detail != "" {
+		summary += "\n\n" + detail
+	}
+	summary = clip(summary, summaryText)
+	commentMD := fmt.Sprintf("**Blocked on prerequisite**\n\n%s", clip(reason, 500))
+	if detail != "" {
+		commentMD += "\n\n" + clip(detail, 8000)
+	}
+	return w.agents.ReportBlocked(ctx, j.SessionID, j.Attempt, agents.Report{
+		Step:  agents.StepError,
+		Lease: j.Lease,
+		Text:  summary,
+		Usage: usage,
+	}, commentMD)
 }
 
 var reviewVerdictPattern = regexp.MustCompile(`(?i)^\s*(?:[#>*_\x60~-]+\s*)*(?:\*\*)?VERDICT\s*:\s*(APPROVE|APPROVED|PASS|LGTM|REQUEST_CHANGES|REQUEST CHANGES|CHANGES_REQUESTED|CHANGES REQUESTED|REJECT|FAIL)(?:\*\*)?\s*$`)
@@ -1342,7 +1532,10 @@ func (w *Worker) finishReview(ctx context.Context, j *agents.Job, hub *github.Cl
 	if err != nil {
 		return err
 	}
+	marker := fmt.Sprintf("<!-- still-review-session:%s -->", j.SessionID)
 	mergedAny := false
+	mergeSkipped := false
+	deferredReason := ""
 	for _, source := range j.Sources {
 		if source.PullURL == "" {
 			continue
@@ -1355,19 +1548,94 @@ func (w *Worker) finishReview(ctx context.Context, j *agents.Job, hub *github.Cl
 		if err != nil {
 			continue
 		}
-		ghComment := fmt.Sprintf("## %s by %s\n\n%s", heading, j.Settings.Name, clip(feedback, 8000))
-		if err := hub.CommentOnPull(ctx, repo.Repo, num, ghComment); err != nil {
-			w.log(j, "could not comment on PR %s#%d: %s", repo.FullName, num, describe(err))
+		ghComment := fmt.Sprintf("## %s by %s\n\n%s\n\n%s", heading, j.Settings.Name, clip(feedback, 8000), marker)
+		hasComment, checkErr := hub.HasPullCommentContaining(ctx, repo.Repo, num, marker)
+		if checkErr != nil {
+			w.log(j, "could not check comments on PR %s#%d: %s", repo.FullName, num, describe(checkErr))
+		}
+		if checkErr != nil || !hasComment {
+			if err := hub.CommentOnPull(ctx, repo.Repo, num, ghComment); err != nil {
+				w.log(j, "could not comment on PR %s#%d: %s", repo.FullName, num, describe(err))
+			}
 		}
 		if verdict == api.AgentReviewApproved && j.MergeOnApprove {
-			if err := hub.MergePull(ctx, repo.Repo, num, clip(j.IssueKey+" "+j.Title, 250)); err != nil {
+			if err := w.agents.Renew(ctx, j); err != nil {
+				return err
+			}
+			ok, reason, err := w.agents.MayMerge(ctx, j)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				if temporaryMergeDefer(reason) {
+					deferredReason = reason
+					continue
+				}
+				if !mergeSkipped {
+					commentMD += fmt.Sprintf("\n\nAuto-merge was skipped: %s.", reason)
+					mergeSkipped = true
+				}
+				continue
+			}
+			err = w.mergePull(ctx, j, hub, repo.Repo, num, source)
+			if err != nil {
+				var deferred *mergeDeferredError
+				if errors.As(err, &deferred) {
+					if temporaryMergeDefer(deferred.reason) {
+						deferredReason = deferred.reason
+					} else if !mergeSkipped {
+						commentMD += fmt.Sprintf("\n\nAuto-merge was skipped: %s.", deferred.reason)
+						mergeSkipped = true
+					}
+					continue
+				}
 				w.log(j, "could not merge PR %s#%d: %s", repo.FullName, num, describe(err))
+				var ge *github.Error
 				msg := fmt.Sprintf("Review approved, but Still could not merge %s. Resolve conflicts or required checks and merge it manually.\n\n%s",
 					source.PullURL, clip(feedback, summaryText))
-				return w.report(ctx, j, agents.Report{Step: agents.StepError, Text: msg, Usage: usage})
+				mergeNote := describe(err)
+				if errors.As(err, &ge) {
+					switch ge.Code {
+					case "checks_pending":
+						msg = fmt.Sprintf("Review approved, but required checks are still pending on %s; click Retry merge once checks pass.\n\n%s",
+							source.PullURL, clip(feedback, summaryText))
+						mergeNote = "Required checks are still pending; click Retry merge once checks pass."
+					case "conflict":
+						msg = fmt.Sprintf("Review approved, but the pull request has merge conflicts with the base branch. Resolve the conflicts on GitHub, then run a new review.\n\n%s",
+							clip(feedback, summaryText))
+						mergeNote = "The pull request has merge conflicts with the base branch. Resolve the conflicts on GitHub, then run a new review."
+					case "head_changed":
+						msg = fmt.Sprintf("New commits were pushed after the review. Run a new review before merging.\n\n%s",
+							clip(feedback, summaryText))
+						commentMD += "\n\nAuto-merge stopped: " + github.Message("head_changed")
+						return w.agents.CompleteReviewHeadChanged(ctx, j.SessionID, j.Attempt, agents.Report{
+							Step:  agents.StepResult,
+							Lease: j.Lease,
+							Text:  msg,
+							Usage: usage,
+						}, commentMD)
+					}
+				}
+				return w.agents.CompleteReviewMergeFailed(ctx, j.SessionID, j.Attempt, agents.Report{
+					Step:  agents.StepResult,
+					Lease: j.Lease,
+					Text:  msg,
+					Usage: usage,
+				}, verdict, commentMD, mergeNote)
 			}
 			mergedAny = true
 		}
+	}
+	if deferredReason != "" {
+		msg := fmt.Sprintf("Review approved, but auto-merge was deferred (%s). Review the pull request and click Retry merge when ready.\n\n%s",
+			deferredReason, clip(feedback, summaryText))
+		mergeNote := "Auto-merge was deferred (" + deferredReason + "). Review the pull request and click Retry merge when ready."
+		return w.agents.CompleteReviewMergeFailed(ctx, j.SessionID, j.Attempt, agents.Report{
+			Step:  agents.StepResult,
+			Lease: j.Lease,
+			Text:  msg,
+			Usage: usage,
+		}, verdict, commentMD, mergeNote)
 	}
 	if mergedAny {
 		commentMD += "\n\nPull request merged automatically on GitHub."
@@ -1379,6 +1647,54 @@ func (w *Worker) finishReview(ctx context.Context, j *agents.Job, hub *github.Cl
 		Text:  summary,
 		Usage: usage,
 	}, verdict, commentMD)
+}
+
+type mergeDeferredError struct{ reason string }
+
+func (e *mergeDeferredError) Error() string { return "auto-merge deferred: " + e.reason }
+
+func temporaryMergeDefer(reason string) bool {
+	switch reason {
+	case "auto-pickup is paused", "agents are paused for the workspace",
+		"the issue is on hold", "the issue was deleted or flagged":
+		return true
+	}
+	return false
+}
+
+func (w *Worker) mergePull(ctx context.Context, j *agents.Job, hub *github.Client, repo github.Repo, num int64, source agents.Source) error {
+	title := clip(j.IssueKey+" "+j.Title, 250)
+	err := hub.MergePull(ctx, repo, num, title, source.Commit)
+	var ge *github.Error
+	if !errors.As(err, &ge) || ge.Code != "checks_pending" {
+		return err
+	}
+	for attempt := 1; attempt <= w.o.mergeRetryCount; attempt++ {
+		if err := w.agents.Renew(ctx, j); err != nil {
+			return err
+		}
+		if err := sleep(ctx, w.o.mergeRetryWait); err != nil {
+			return err
+		}
+		if err := w.agents.Renew(ctx, j); err != nil {
+			return err
+		}
+		ok, reason, err := w.agents.MayMerge(ctx, j)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return &mergeDeferredError{reason: reason}
+		}
+		err = hub.MergePull(ctx, repo, num, title, source.Commit)
+		if err == nil {
+			return nil
+		}
+		if !errors.As(err, &ge) || ge.Code != "checks_pending" {
+			return err
+		}
+	}
+	return err
 }
 
 // publishError may pass. Should it not, note says which of several repositories
@@ -1394,14 +1710,14 @@ func (e publishError) Unwrap() error { return e.err }
 // publish opens or updates a draft pull request in every repository that has
 // changes. Each one is recorded before the next begins, so none is lost or
 // opened twice.
-func (w *Worker) publish(ctx context.Context, j *agents.Job, hub *github.Client, changes map[string][]github.Change) error {
+func (w *Worker) publish(ctx context.Context, j *agents.Job, hub *github.Client, changes map[string][]github.Change, skipped map[string][]string) error {
 	linked, err := w.github.LinkedRepositories(ctx, j.WorkspaceID, j.ProjectID)
 	if err != nil {
 		return err
 	}
 	for i := range j.Sources {
 		source := &j.Sources[i]
-		if len(changes[source.Dir]) == 0 || source.PullURL != "" {
+		if len(changes[source.Dir]) == 0 {
 			continue
 		}
 		// A person may have stopped the session in the meantime.
@@ -1414,7 +1730,7 @@ func (w *Worker) publish(ctx context.Context, j *agents.Job, hub *github.Client,
 			var base string
 			if base, err = pullBase(ctx, hub, repo, *source); err == nil {
 				pull, err = hub.PublishDraftPullFrom(ctx, repo.Repo, base, source.Commit, sourceBranch(j, *source),
-					clip(j.IssueKey+" "+j.Title, 250), pullBody(j), changes[source.Dir])
+					clip(j.IssueKey+" "+j.Title, 250), pullBody(j, skipped[source.Dir]), changes[source.Dir])
 			}
 		}
 		if err != nil {
@@ -1479,35 +1795,80 @@ func branch(j *agents.Job) string {
 
 // The agent's own words stay in Still: on GitHub they could mention people or
 // close issues.
-func pullBody(j *agents.Job) string {
-	return "Made by an AI agent for " + j.IssueKey + ", delegated in Still.\n\nReview every change before you merge it. Nobody has checked this code yet."
+func pullBody(j *agents.Job, skippedWorkflows []string) string {
+	body := "Made by an AI agent for " + j.IssueKey + ", delegated in Still.\n\nReview every change before you merge it. Nobody has checked this code yet."
+	if len(skippedWorkflows) > 0 {
+		body += "\n\n" + formatSkippedWorkflows(skippedWorkflows)
+	}
+	return body
 }
 
-// collect returns the changes by the folder of their repository.
-func collect(ctx context.Context, m machine, sources []agents.Source) (map[string][]github.Change, error) {
+func formatSkippedWorkflows(paths []string) string {
+	const limit = 10
+	shown := paths
+	extra := 0
+	if len(shown) > limit {
+		extra = len(shown) - limit
+		shown = shown[:limit]
+	}
+	cleaned := make([]string, len(shown))
+	for i, p := range shown {
+		cleaned[i] = strings.ReplaceAll(p, "`", "'")
+	}
+	list := strings.Join(cleaned, ", ")
+	if extra > 0 {
+		list += fmt.Sprintf(" (+%d more)", extra)
+	}
+	return "Skipped GitHub Actions files (agents may not modify .github/workflows or .github/actions; add them manually if needed): " + list + "."
+}
+
+func skippedWorkflowNote(sources []agents.Source, skipped map[string][]string) string {
+	if len(skipped) == 0 {
+		return ""
+	}
+	several := len(sources) > 1
+	var paths []string
+	for _, s := range sources {
+		for _, p := range skipped[s.Dir] {
+			if several {
+				paths = append(paths, s.FullName+":"+p)
+			} else {
+				paths = append(paths, p)
+			}
+		}
+	}
+	if len(paths) == 0 {
+		return ""
+	}
+	return formatSkippedWorkflows(paths)
+}
+
+// collect returns the changes by the folder of their repository, plus any
+// skipped GitHub Actions file paths.
+func collect(ctx context.Context, m machine, sources []agents.Source) (map[string][]github.Change, map[string][]string, error) {
 	out, err := m.run(ctx, "collect", collectScript, 5*time.Minute, map[string]string{
 		"MAX_FILES": strconv.Itoa(maxFiles), "REPOS": folders(sources)})
 	if errors.Is(err, errCommand) {
-		return nil, errChanges
+		return nil, nil, errChanges
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	kind, count, _ := strings.Cut(strings.TrimSpace(out), " ")
 	n, err := strconv.ParseInt(count, 10, 64)
 	switch {
 	case err != nil:
-		return nil, errChanges
+		return nil, nil, errChanges
 	case kind == "count":
-		return nil, failure(fmt.Sprintf("The agent changed %d files, more than the limit of %d. Still did not open a pull request.", n, maxFiles))
+		return nil, nil, failure(fmt.Sprintf("The agent changed %d files, more than the limit of %d. Still did not open a pull request.", n, maxFiles))
 	case n > maxChangeBytes:
-		return nil, errTooLarge
+		return nil, nil, errTooLarge
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	archive, err := m.box.DownloadFile(ctx, m.id, m.dir+"/out.tar")
 	if err != nil {
-		return nil, machineError(ctx, m.box, m.id, err)
+		return nil, nil, machineError(ctx, m.box, m.id, err)
 	}
 	dirs := make([]string, len(sources))
 	for i, s := range sources {

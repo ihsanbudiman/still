@@ -406,6 +406,15 @@ func (m *permissionMatrix) agents() {
 	var settings api.ProjectAgentSettings
 	m.run("getProjectAgents", "", nil, &settings)
 	m.run("updateProjectAgents", "", api.UpdateProjectAgentsInput{Instructions: "Run make check.", Repositories: []api.ProjectAgentNotesInput{}, ExpectedVersion: settings.Version}, nil)
+	m.run("getProjectAgentActivity", "", nil, nil)
+	m.run("listProjectAgentSessions", "", nil, nil)
+	m.run("previewProjectAutoPickup", "", nil, nil)
+	m.run("setProjectAgentsPaused", "", api.SetProjectAgentsPausedInput{Paused: false}, nil)
+	m.run("setIssueAgentHold", issueID, api.IssueAgentHoldInput{Held: true}, nil)
+	m.run("setIssueAgentHold", issueID, api.IssueAgentHoldInput{Held: false}, nil)
+	m.run("tickProjectAutoPickup", "", api.EmptyAction{}, nil)
+	m.run("listAdminAgentSessions", "", nil, nil)
+	m.run("setAdminAgentsPaused", "", api.SetAdminAgentsPausedInput{Paused: false}, nil)
 
 	var delegation api.IssueDelegation
 	m.run("getIssueDelegation", issueID, nil, nil)

@@ -625,6 +625,7 @@
       canWrite={canWrite && !busy}
       {openIssue}
       {createIssue}
+      refresh={invalidate}
       {close}
       {submit}
       feedback={(message) => {

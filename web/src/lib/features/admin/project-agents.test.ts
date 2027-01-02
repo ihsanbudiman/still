@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   autoPickupEqual,
   autoPickupProblem,
+  budgetInputText,
   draftProblem,
   edited,
   editedNotes,
@@ -11,6 +12,9 @@ import {
   INSTRUCTIONS_LIMIT,
   NOTES_LIMIT,
   oneLine,
+  parseBudgetInput,
+  pickupPreviewQuery,
+  previewNeeded,
   remaining,
   suggestReviewColumns,
   updateInput,
@@ -41,7 +45,16 @@ const off: ProjectAgentAutoPickup = {
   maxConcurrent: 1,
   blockerMode: 'done_column',
   maxReviewRounds: 3,
-  mergeOnApprove: false
+  mergeOnApprove: false,
+  failureLimit: 3,
+  dailyBudgetCents: null,
+  pickupDelaySeconds: 0,
+  scopeKind: 'all',
+  scopeType: null,
+  scopeEpicId: null,
+  scopeAssigneeId: null,
+  scopeLabelId: null,
+  activeSprintOnly: false
 };
 const on: ProjectAgentAutoPickup = {
   ...off,
@@ -157,7 +170,15 @@ describe('project agent settings', () => {
       { maxConcurrent: 5 },
       { blockerMode: 'session_done' },
       { maxReviewRounds: 5 },
-      { mergeOnApprove: true }
+      { mergeOnApprove: true },
+      { failureLimit: 5 },
+      { dailyBudgetCents: 2500 },
+      { pickupDelaySeconds: 300 },
+      { scopeKind: 'type', scopeType: 'bug' },
+      { scopeKind: 'epic', scopeEpicId: 'e1' },
+      { scopeKind: 'assignee', scopeAssigneeId: 'u1' },
+      { scopeKind: 'label', scopeLabelId: 'l1' },
+      { activeSprintOnly: true }
     ];
     for (const change of changes) expect(autoPickupEqual(saved, { ...on, ...change })).toBe(false);
   });
@@ -246,6 +267,131 @@ describe('project agent settings', () => {
     expect(draftProblem({ ...draft, autoPickup: { ...on, maxConcurrent: 2 } }, settings)).toContain(
       'may not work'
     );
+  });
+
+  it('never sends or flags auto-pickup changes without project.manage', () => {
+    const settings = settingsWith({ autoPickup: on });
+    const draft = {
+      instructions: 'New instructions',
+      notes: {},
+      autoPickup: { ...on, maxConcurrent: 5, enabled: false }
+    };
+    // Instructions still count as an edit.
+    expect(edited(draft, { instructions: 'Old', autoPickup: on }, [], false)).toBe(true);
+    expect(
+      edited({ ...draft, instructions: 'Old' }, { instructions: 'Old', autoPickup: on }, [], false)
+    ).toBe(false);
+    expect(updateInput(draft, settings, 3, false)).toEqual({
+      instructions: 'New instructions',
+      repositories: [],
+      expectedVersion: 3
+    });
+    // A broken auto-pickup that cannot be edited does not block saving instructions.
+    expect(
+      draftProblem({ ...draft, autoPickup: { ...on, maxConcurrent: 99 } }, settings, false)
+    ).toBe('');
+  });
+
+  it('parses daily budget input in dollars and formats it back', () => {
+    expect(parseBudgetInput('')).toEqual({ cents: null, error: '' });
+    expect(parseBudgetInput('  ')).toEqual({ cents: null, error: '' });
+    expect(parseBudgetInput('25')).toEqual({ cents: 2500, error: '' });
+    expect(parseBudgetInput('$12.50')).toEqual({ cents: 1250, error: '' });
+    expect(parseBudgetInput('1,000')).toEqual({ cents: 100000, error: '' });
+    expect(parseBudgetInput('0').error).toContain('$0.01');
+    expect(parseBudgetInput('100000.01').error).toContain('$100,000');
+    expect(parseBudgetInput('12.345').error).toContain('dollar amount');
+    expect(parseBudgetInput('abc').error).toContain('dollar amount');
+    expect(budgetInputText(null)).toBe('');
+    expect(budgetInputText(2500)).toBe('25');
+    expect(budgetInputText(1250)).toBe('12.50');
+  });
+
+  it('validates guardrail and scope settings', () => {
+    const settings = settingsWith();
+    expect(autoPickupProblem({ ...on, failureLimit: 0 }, settings)).toContain('1–10');
+    expect(autoPickupProblem({ ...on, failureLimit: 11 }, settings)).toContain('1–10');
+    expect(autoPickupProblem({ ...on, dailyBudgetCents: 0 }, settings)).toContain('daily budget');
+    expect(autoPickupProblem({ ...on, dailyBudgetCents: 10000001 }, settings)).toContain(
+      'daily budget'
+    );
+    expect(autoPickupProblem({ ...on, pickupDelaySeconds: -1 }, settings)).toContain('delay');
+    expect(autoPickupProblem({ ...on, scopeKind: 'type', scopeType: null }, settings)).toContain(
+      'story, task or bug'
+    );
+    expect(autoPickupProblem({ ...on, scopeKind: 'epic', scopeEpicId: null }, settings)).toContain(
+      'epic'
+    );
+    expect(
+      autoPickupProblem({ ...on, scopeKind: 'assignee', scopeAssigneeId: null }, settings)
+    ).toContain('person');
+    expect(
+      autoPickupProblem({ ...on, scopeKind: 'label', scopeLabelId: null }, settings)
+    ).toContain('label');
+    expect(
+      autoPickupProblem(
+        {
+          ...on,
+          scopeKind: 'type',
+          scopeType: 'bug',
+          activeSprintOnly: true,
+          dailyBudgetCents: 2500
+        },
+        settings
+      )
+    ).toBe('');
+  });
+
+  it('builds preview parameters and decides when a preview is needed', () => {
+    const query = pickupPreviewQuery({
+      ...on,
+      failureLimit: 5,
+      dailyBudgetCents: 2500,
+      pickupDelaySeconds: 300,
+      scopeKind: 'type',
+      scopeType: 'bug',
+      scopeEpicId: 'stale-epic',
+      activeSprintOnly: true
+    });
+    expect(query.get('enabled')).toBe('true');
+    expect(query.get('failureLimit')).toBe('5');
+    expect(query.get('dailyBudgetCents')).toBe('2500');
+    expect(query.get('pickupDelaySeconds')).toBe('300');
+    expect(query.get('scopeKind')).toBe('type');
+    expect(query.get('scopeType')).toBe('bug');
+    expect(query.get('scopeEpicId')).toBe('');
+    expect(query.get('scopeAssigneeId')).toBe('');
+    expect(query.get('scopeLabelId')).toBe('');
+    expect(query.get('activeSprintOnly')).toBe('true');
+    expect(query.get('maxConcurrent')).toBe('1');
+    expect(previewNeeded(off, on)).toBe(true);
+    expect(previewNeeded(off, { ...off })).toBe(false);
+    expect(previewNeeded(on, { ...on })).toBe(false);
+    expect(previewNeeded(on, { ...on, mergeOnApprove: true })).toBe(true);
+    expect(previewNeeded({ ...on, mergeOnApprove: true }, { ...on, mergeOnApprove: true })).toBe(
+      false
+    );
+    expect(previewNeeded(on, { ...on, enabled: false })).toBe(false);
+  });
+
+  it('sends cleared nullable preview fields as empty strings', () => {
+    const query = pickupPreviewQuery({ ...off, scopeKind: 'all' });
+    for (const key of [
+      'agentId',
+      'columnId',
+      'inProgressColumnId',
+      'reviewColumnId',
+      'doneColumnId',
+      'reviewerAgentId',
+      'dailyBudgetCents',
+      'scopeType',
+      'scopeEpicId',
+      'scopeAssigneeId',
+      'scopeLabelId'
+    ]) {
+      expect(query.has(key)).toBe(true);
+      expect(query.get(key)).toBe('');
+    }
   });
 
   it('shows where agents find a repository', () => {

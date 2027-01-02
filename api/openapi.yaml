@@ -2246,6 +2246,169 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProjectAgentSettings' }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/agents/activity:
+    get:
+      operationId: getProjectAgentActivity
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectAgentActivity' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/agents/sessions:
+    get:
+      operationId: listProjectAgentSessions
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+        - in: query
+          name: before
+          required: false
+          description: Return sessions older than this session cursor.
+          schema: { type: string }
+        - in: query
+          name: state
+          required: false
+          description: Filter by finished state, or all sessions.
+          schema: { type: string, enum: [all, done, failed, stopped], default: all, x-enum-varnames: [SessionHistoryAll, SessionHistoryDone, SessionHistoryFailed, SessionHistoryStopped] }
+        - in: query
+          name: limit
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentSessionPage' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/agents/preview:
+    get:
+      operationId: previewProjectAutoPickup
+      description: Evaluates auto-pickup candidates with optional settings overrides. Saves nothing and starts no session.
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+        - { in: query, name: enabled, required: false, schema: { type: boolean } }
+        - { in: query, name: agentId, required: false, schema: { type: string } }
+        - { in: query, name: columnId, required: false, schema: { type: string } }
+        - { in: query, name: inProgressColumnId, required: false, schema: { type: string } }
+        - { in: query, name: reviewColumnId, required: false, schema: { type: string } }
+        - { in: query, name: doneColumnId, required: false, schema: { type: string } }
+        - { in: query, name: reviewerAgentId, required: false, schema: { type: string } }
+        - { in: query, name: maxConcurrent, required: false, schema: { type: integer, minimum: 1, maximum: 5 } }
+        - { in: query, name: blockerMode, required: false, schema: { $ref: '#/components/schemas/AutoPickupBlockerMode' } }
+        - { in: query, name: maxReviewRounds, required: false, schema: { type: integer, minimum: 1, maximum: 10 } }
+        - { in: query, name: mergeOnApprove, required: false, schema: { type: boolean } }
+        - { in: query, name: failureLimit, required: false, schema: { type: integer, minimum: 1, maximum: 10 } }
+        - { in: query, name: dailyBudgetCents, required: false, schema: { type: integer, minimum: 1, maximum: 10000000 } }
+        - { in: query, name: pickupDelaySeconds, required: false, schema: { type: integer, minimum: 0, maximum: 86400 } }
+        - { in: query, name: scopeKind, required: false, schema: { $ref: '#/components/schemas/AutoPickupScopeKind' } }
+        - { in: query, name: scopeType, required: false, schema: { type: string, enum: [story, task, bug], x-enum-varnames: [PreviewScopeStory, PreviewScopeTask, PreviewScopeBug] } }
+        - { in: query, name: scopeEpicId, required: false, schema: { type: string } }
+        - { in: query, name: scopeAssigneeId, required: false, schema: { type: string } }
+        - { in: query, name: scopeLabelId, required: false, schema: { type: string } }
+        - { in: query, name: activeSprintOnly, required: false, schema: { type: boolean } }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectAgentActivity' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/agents/paused:
+    put:
+      operationId: setProjectAgentsPaused
+      description: Pauses or resumes automatic work in a project, optionally stopping sessions.
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetProjectAgentsPausedInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectAgentSettings' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/projects/{key}/agents/tick:
+    post:
+      operationId: tickProjectAutoPickup
+      description: Runs one auto-pickup tick for this project. Not found unless the server runs with STILL_AGENT_RUNNER=fake.
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectKey'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmptyAction' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AutoPickupTickResult' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/issues/{id}/agent-hold:
+    put:
+      operationId: setIssueAgentHold
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ID'
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IssueAgentHoldInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IssueAgentHold' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/agent-sessions:
+    get:
+      operationId: listAdminAgentSessions
+      security: [{ session: [] }]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminAgentSessions' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/admin/agents-paused:
+    put:
+      operationId: setAdminAgentsPaused
+      description: Pauses or resumes agent starts for the whole workspace, optionally stopping sessions.
+      security: [{ session: [] }]
+      parameters:
+        - $ref: '#/components/parameters/RetryKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetAdminAgentsPausedInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminAgentsPauseState' }
+        default: { $ref: '#/components/responses/Error' }
   /api/v1/issues/{id}/development:
     get:
       operationId: getIssueDevelopment
@@ -2882,6 +3045,11 @@ components:
         childDone: { type: integer, minimum: 0 }
         sprintId: { type: string, nullable: true }
         delegate: { $ref: '#/components/schemas/Agent' }
+        agentHeld: { type: boolean, description: True while an agent hold keeps automatic work from picking this issue up. }
+        agentSessionState: { $ref: '#/components/schemas/AgentSessionState' }
+        agentSessionRole: { $ref: '#/components/schemas/AgentSessionRole' }
+        agentSessionOutcome: { $ref: '#/components/schemas/AgentSessionOutcome' }
+        agentWaitingForReview: { type: boolean, description: True while a finished worker session is waiting for a reviewer in the review column. }
     Board:
       type: object
       required: [id, name, kind, project, columns, cards, people, isDefault, version, scope, scopeAvailable, workflowVersion]
@@ -4749,10 +4917,35 @@ components:
       type: string
       enum: [worker, review]
       x-enum-varnames: [AgentSessionRoleWorker, AgentSessionRoleReview]
+    AgentSessionOrigin:
+      type: string
+      enum: [manual, comment, auto]
+      x-enum-varnames: [AgentSessionOriginManual, AgentSessionOriginComment, AgentSessionOriginAuto]
+    AgentStopSessions:
+      type: string
+      enum: [none, automatic, all]
+      x-enum-varnames: [StopSessionsNone, StopSessionsAutomatic, StopSessionsAll]
     AgentReviewVerdict:
       type: string
       enum: [approved, changes_requested]
       x-enum-varnames: [AgentReviewApproved, AgentReviewChangesRequested]
+    AgentSessionOutcome:
+      type: string
+      enum: [blocked, merge_failed]
+      x-enum-varnames: [AgentOutcomeBlocked, AgentOutcomeMergeFailed]
+    AgentNextActionKind:
+      type: string
+      enum: [start_review, send_to_review, retry_merge, start_rework, retry_worker, retry_review, run_anyway, resume, resume_and_retry, stop]
+      x-enum-varnames: [AgentActionStartReview, AgentActionSendToReview, AgentActionRetryMerge, AgentActionStartRework, AgentActionRetryWorker, AgentActionRetryReview, AgentActionRunAnyway, AgentActionResume, AgentActionResumeAndRetry, AgentActionStop]
+    AgentNextAction:
+      type: object
+      additionalProperties: false
+      required: [kind, label]
+      properties:
+        kind: { $ref: '#/components/schemas/AgentNextActionKind' }
+        label: { type: string }
+        disabledReason: { type: string }
+        agentId: { type: string }
     AgentUsage:
       type: object
       additionalProperties: false
@@ -4791,10 +4984,14 @@ components:
       description: When a blocking issue counts as resolved. done_column means it is in a done column. session_done also accepts that its latest agent session is done.
       enum: [done_column, session_done]
       x-enum-varnames: [AutoPickupBlockerDoneColumn, AutoPickupBlockerSessionDone]
+    AutoPickupScopeKind:
+      type: string
+      enum: [all, type, epic, assignee, label]
+      x-enum-varnames: [AutoPickupScopeAll, AutoPickupScopeType, AutoPickupScopeEpic, AutoPickupScopeAssignee, AutoPickupScopeLabel]
     ProjectAgentAutoPickup:
       type: object
       additionalProperties: false
-      required: [enabled, agentId, columnId, maxConcurrent, blockerMode, maxReviewRounds, mergeOnApprove]
+      required: [enabled, agentId, columnId, maxConcurrent, blockerMode, maxReviewRounds, mergeOnApprove, failureLimit, dailyBudgetCents, pickupDelaySeconds, scopeKind, scopeType, scopeEpicId, scopeAssigneeId, scopeLabelId, activeSprintOnly]
       properties:
         enabled: { type: boolean }
         agentId: { type: string, nullable: true }
@@ -4807,6 +5004,23 @@ components:
         blockerMode: { $ref: '#/components/schemas/AutoPickupBlockerMode' }
         maxReviewRounds: { type: integer, minimum: 1, maximum: 10, description: Maximum automatic review rounds before stopping rework. }
         mergeOnApprove: { type: boolean, description: When true, mark draft pull requests ready and merge them on GitHub when the reviewer approves. }
+        failureLimit: { type: integer, minimum: 1, maximum: 10, description: Consecutive automatic failures that pause auto-pickup. }
+        dailyBudgetCents: { type: integer, minimum: 1, maximum: 10000000, nullable: true, description: Daily project spend cap in cents. Null means no cap. }
+        pickupDelaySeconds: { type: integer, minimum: 0, maximum: 86400, description: Wait this long after an issue last changed before picking it up. }
+        scopeKind: { $ref: '#/components/schemas/AutoPickupScopeKind' }
+        scopeType: { type: string, nullable: true, enum: [story, task, bug], x-enum-varnames: [AutoPickupScopeTypeStory, AutoPickupScopeTypeTask, AutoPickupScopeTypeBug] }
+        scopeEpicId: { type: string, nullable: true }
+        scopeAssigneeId: { type: string, nullable: true }
+        scopeLabelId: { type: string, nullable: true }
+        activeSprintOnly: { type: boolean }
+        pausedAt: { type: string, format: date-time, nullable: true }
+        pausedBy:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Person'
+        pausedReason: { type: string, nullable: true, enum: [manual, failures, budget], x-enum-varnames: [AutoPickupPausedReasonManual, AutoPickupPausedReasonFailures, AutoPickupPausedReasonBudget] }
+        lastError: { type: string }
+        lastErrorAt: { type: string, format: date-time, nullable: true }
         enabledBy: { $ref: '#/components/schemas/Person' }
         updatedAt: { type: string, format: date-time }
     ProjectAgentAutoPickupInput:
@@ -4825,6 +5039,15 @@ components:
         blockerMode: { $ref: '#/components/schemas/AutoPickupBlockerMode' }
         maxReviewRounds: { type: integer, minimum: 1, maximum: 10 }
         mergeOnApprove: { type: boolean }
+        failureLimit: { type: integer, minimum: 1, maximum: 10, description: Defaults to 3. }
+        dailyBudgetCents: { type: integer, minimum: 1, maximum: 10000000, nullable: true }
+        pickupDelaySeconds: { type: integer, minimum: 0, maximum: 86400, description: Defaults to 0. }
+        scopeKind: { $ref: '#/components/schemas/AutoPickupScopeKind' }
+        scopeType: { type: string, nullable: true, enum: [story, task, bug], x-enum-varnames: [AutoPickupInputScopeTypeStory, AutoPickupInputScopeTypeTask, AutoPickupInputScopeTypeBug] }
+        scopeEpicId: { type: string, nullable: true }
+        scopeAssigneeId: { type: string, nullable: true }
+        scopeLabelId: { type: string, nullable: true }
+        activeSprintOnly: { type: boolean }
     ProjectAgentNotesInput:
       type: object
       additionalProperties: false
@@ -4851,7 +5074,7 @@ components:
     AgentSession:
       type: object
       additionalProperties: false
-      required: [id, issueId, issueKey, agent, delegatedBy, state, role, reviewRound, tool, provider, model, maxMinutes, maxCostCents, usage, pulls, version, createdAt, updatedAt]
+      required: [id, issueId, issueKey, agent, delegatedBy, state, role, origin, cycle, reviewRound, tool, provider, model, maxMinutes, maxCostCents, usage, pulls, version, createdAt, updatedAt]
       properties:
         id: { type: string }
         issueId: { type: string }
@@ -4860,6 +5083,8 @@ components:
         delegatedBy: { $ref: '#/components/schemas/Person' }
         state: { $ref: '#/components/schemas/AgentSessionState' }
         role: { $ref: '#/components/schemas/AgentSessionRole' }
+        origin: { $ref: '#/components/schemas/AgentSessionOrigin' }
+        cycle: { type: integer, minimum: 1 }
         reviewVerdict: { $ref: '#/components/schemas/AgentReviewVerdict' }
         reviewRound: { type: integer, minimum: 0 }
         tool: { $ref: '#/components/schemas/AgentTool' }
@@ -4871,6 +5096,9 @@ components:
         usage: { $ref: '#/components/schemas/AgentUsage' }
         pullUrl: { type: string, description: The first of the pull requests. }
         pulls: { type: array, items: { $ref: '#/components/schemas/AgentPull' }, description: One draft pull request for each repository that the agent changed. }
+        outcome: { $ref: '#/components/schemas/AgentSessionOutcome' }
+        attentionReason: { type: string, description: A short single-line explanation of why this session needs a person. }
+        nextAction: { $ref: '#/components/schemas/AgentNextAction' }
         version: { type: integer, format: int64, minimum: 1 }
         createdAt: { type: string, format: date-time }
         startedAt: { type: string, format: date-time }
@@ -4902,17 +5130,19 @@ components:
     IssueDelegation:
       type: object
       additionalProperties: false
-      required: [available, agents]
+      required: [available, agents, held]
       properties:
         available: { type: boolean, description: False when this server has nothing that can run agents. }
         delegate: { $ref: '#/components/schemas/Agent' }
         agents: { type: array, items: { $ref: '#/components/schemas/AgentOption' }, description: Agents allowed in this project. }
         session: { $ref: '#/components/schemas/AgentSession' }
+        held: { type: boolean, description: True while the issue is on hold for agents. }
         autoPickup: { $ref: '#/components/schemas/IssueAutoPickup' }
+        nextAction: { $ref: '#/components/schemas/AgentNextAction' }
     IssueAutoPickupState:
       type: string
-      enum: [waiting_on_blockers, ready, at_capacity, paused, unavailable]
-      x-enum-varnames: [AutoPickupWaitingOnBlockers, AutoPickupReady, AutoPickupAtCapacity, AutoPickupPaused, AutoPickupUnavailable]
+      enum: [waiting_on_blockers, ready, waiting_for_slot, on_hold, flagged, agent_paused, reviewer_paused, project_paused, workspace_paused, daily_budget_reached, out_of_scope, grace_delay, review_limit_reached, unavailable, already_attempted, at_capacity, paused]
+      x-enum-varnames: [AutoPickupWaitingOnBlockers, AutoPickupReady, AutoPickupWaitingForSlot, AutoPickupOnHold, AutoPickupFlagged, AutoPickupAgentPaused, AutoPickupReviewerPaused, AutoPickupProjectPaused, AutoPickupWorkspacePaused, AutoPickupDailyBudgetReached, AutoPickupOutOfScope, AutoPickupGraceDelay, AutoPickupReviewLimitReached, AutoPickupUnavailable, AutoPickupAlreadyAttempted, AutoPickupAtCapacity, AutoPickupPaused]
     IssueAutoPickupBlocker:
       type: object
       additionalProperties: false
@@ -4923,19 +5153,29 @@ components:
         title: { type: string }
         columnName: { type: string }
         sessionState: { $ref: '#/components/schemas/AgentSessionState' }
+    IssueAutoPickupLane:
+      type: string
+      enum: [fresh, review, rework]
+      x-enum-varnames: [AutoPickupLaneFresh, AutoPickupLaneReview, AutoPickupLaneRework]
     IssueAutoPickup:
       type: object
-      description: Why an issue in the pickup column has no session yet. Missing when the project's auto-pickup does not concern the issue, or the issue already had a session.
+      description: Why auto-pickup will or will not start work on this issue.
       additionalProperties: false
       required: [state, blockerMode, blockers, activeSessions, maxConcurrent]
       properties:
+        issueId: { type: string }
+        key: { type: string }
+        title: { type: string }
+        lane: { $ref: '#/components/schemas/IssueAutoPickupLane' }
+        held: { type: boolean }
+        flagged: { type: boolean }
         state: { $ref: '#/components/schemas/IssueAutoPickupState' }
         agent: { $ref: '#/components/schemas/Agent' }
         blockerMode: { $ref: '#/components/schemas/AutoPickupBlockerMode' }
         blockers: { type: array, maxItems: 25, items: { $ref: '#/components/schemas/IssueAutoPickupBlocker' }, description: The first unresolved blockers. }
         activeSessions: { type: integer, minimum: 0, description: Unfinished sessions in the project. }
         maxConcurrent: { type: integer, minimum: 1, maximum: 5 }
-        reason: { type: string, description: What to fix when the state is unavailable. }
+        reason: { type: string, description: What to fix when the state is not ready. }
     DelegateIssueInput:
       type: object
       additionalProperties: false
@@ -4943,6 +5183,137 @@ components:
       properties:
         agentId: { type: string }
         prompt: { type: string, maxLength: 5000, description: Optional extra instructions for this session only. }
+        retryOf: { type: string, format: uuid, description: Retry a finished session from a new cycle, inheriting its role and origin. }
+        resume: { type: boolean, description: Resume project auto-pickup atomically before running the retried action. }
+    ProjectAgentActivity:
+      type: object
+      additionalProperties: false
+      required: [autoPickup, workspacePaused, activeSessions, workspaceActive, workspaceMax, todayCents, sevenDayCents, projectedTodayCents, dailyBudgetReached, maxCostPerIssueCents, runningSessions, needsAttention, issues]
+      properties:
+        autoPickup: { $ref: '#/components/schemas/ProjectAgentAutoPickup' }
+        workspacePaused: { type: boolean }
+        unavailableReason: { type: string }
+        activeSessions: { type: integer, minimum: 0 }
+        workspaceActive: { type: integer, minimum: 0 }
+        workspaceMax: { type: integer, minimum: 1 }
+        todayCents: { type: integer, format: int64, minimum: 0 }
+        sevenDayCents: { type: integer, format: int64, minimum: 0 }
+        projectedTodayCents: { type: integer, format: int64, minimum: 0 }
+        dailyBudgetReached: { type: boolean }
+        maxCostPerIssueCents: { type: integer, minimum: 0 }
+        runningSessions: { type: array, items: { $ref: '#/components/schemas/AgentSession' } }
+        needsAttention: { type: array, items: { $ref: '#/components/schemas/AgentSession' } }
+        issues: { type: array, items: { $ref: '#/components/schemas/IssueAutoPickup' } }
+    AgentSessionPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AgentSession' } }
+        nextBefore: { type: string, description: Cursor for the next older page. }
+    SetProjectAgentsPausedInput:
+      type: object
+      additionalProperties: false
+      required: [paused]
+      properties:
+        paused: { type: boolean }
+        stopSessions: { $ref: '#/components/schemas/AgentStopSessions' }
+    SetAdminAgentsPausedInput:
+      type: object
+      additionalProperties: false
+      required: [paused]
+      properties:
+        paused: { type: boolean }
+        stopSessions: { $ref: '#/components/schemas/AgentStopSessions' }
+    AdminAgentsPauseState:
+      type: object
+      additionalProperties: false
+      required: [paused, stopped]
+      properties:
+        paused: { type: boolean }
+        pausedAt: { type: string, format: date-time, nullable: true }
+        pausedBy:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Person'
+        stopped: { type: integer, minimum: 0 }
+    IssueAgentHoldInput:
+      type: object
+      additionalProperties: false
+      required: [held]
+      properties:
+        held: { type: boolean }
+    IssueAgentHold:
+      type: object
+      additionalProperties: false
+      required: [issueId, held]
+      properties:
+        issueId: { type: string }
+        held: { type: boolean }
+        heldBy:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Person'
+        heldAt: { type: string, format: date-time, nullable: true }
+    AutoPickupTickResult:
+      type: object
+      additionalProperties: false
+      required: [started]
+      properties:
+        started: { type: integer, minimum: 0 }
+    AdminAgentSession:
+      type: object
+      additionalProperties: false
+      required: [id, issueKey, state, role, origin, cycle, agent, delegatedBy, projectId, projectKey, projectName, createdAt, updatedAt, costCents]
+      properties:
+        id: { type: string }
+        issueId: { type: string }
+        issueKey: { type: string }
+        state: { $ref: '#/components/schemas/AgentSessionState' }
+        role: { $ref: '#/components/schemas/AgentSessionRole' }
+        origin: { $ref: '#/components/schemas/AgentSessionOrigin' }
+        cycle: { type: integer, minimum: 1 }
+        agent: { $ref: '#/components/schemas/Agent' }
+        delegatedBy: { $ref: '#/components/schemas/Person' }
+        projectId: { type: string }
+        projectKey: { type: string }
+        projectName: { type: string }
+        createdAt: { type: string, format: date-time }
+        startedAt: { type: string, format: date-time, nullable: true }
+        updatedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time, nullable: true }
+        costCents: { type: integer, minimum: 0 }
+        activeSeconds: { type: integer, minimum: 0 }
+        outcome: { $ref: '#/components/schemas/AgentSessionOutcome' }
+    AdminAutoPickupProject:
+      type: object
+      additionalProperties: false
+      required: [id, key, name, enabled]
+      properties:
+        id: { type: string }
+        key: { type: string }
+        name: { type: string }
+        enabled: { type: boolean }
+        agent: { $ref: '#/components/schemas/Agent' }
+        pausedAt: { type: string, format: date-time, nullable: true }
+        pausedReason: { type: string, nullable: true, enum: [manual, failures, budget], x-enum-varnames: [AdminPausedReasonManual, AdminPausedReasonFailures, AdminPausedReasonBudget] }
+    AdminAgentSessions:
+      type: object
+      additionalProperties: false
+      required: [workspacePaused, workspaceActive, workspaceMax, items, restrictedSessions, autoPickupProjects, restrictedAutoPickupProjects]
+      properties:
+        workspacePaused: { type: boolean }
+        workspacePausedAt: { type: string, format: date-time, nullable: true }
+        workspacePausedBy:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Person'
+        workspaceActive: { type: integer, minimum: 0 }
+        workspaceMax: { type: integer, minimum: 1 }
+        items: { type: array, items: { $ref: '#/components/schemas/AdminAgentSession' } }
+        restrictedSessions: { type: integer, minimum: 0 }
+        autoPickupProjects: { type: array, items: { $ref: '#/components/schemas/AdminAutoPickupProject' } }
+        restrictedAutoPickupProjects: { type: integer, minimum: 0 }
     ReplyAgentInput:
       type: object
       additionalProperties: false

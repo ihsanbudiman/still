@@ -42,6 +42,8 @@ const (
 	RouteCommit        = "commit"
 	RouteUpdateRef     = "update-ref"
 	RouteCreatePull    = "create-pull"
+	RoutePullComments  = "pull-comments"
+	RouteMergePull     = "merge-pull"
 )
 
 type Installation struct {
@@ -63,19 +65,21 @@ type Branch struct {
 }
 
 type Pull struct {
-	Number       int64
-	Title        string
-	URL          string
-	State        string // open, closed or merged
-	Draft        bool
-	HeadBranch   string
-	HeadSHA      string
-	BaseBranch   string
-	Fork         bool
-	HeadRepoNull bool
-	UpdatedAt    time.Time
-	MergedAt     *time.Time
-	Body         string
+	Number         int64
+	Title          string
+	URL            string
+	State          string // open, closed or merged
+	Draft          bool
+	HeadBranch     string
+	HeadSHA        string
+	BaseBranch     string
+	Fork           bool
+	HeadRepoNull   bool
+	UpdatedAt      time.Time
+	MergedAt       *time.Time
+	Body           string
+	Mergeable      *bool
+	MergeableState string
 }
 
 // TreeEntry is one path written through the tree endpoint.
@@ -151,6 +155,7 @@ type Fake struct {
 	tarballRefs   map[string][]string
 	pullComments  map[string][]string
 	mergeFail     map[string]int
+	mergeMethods  map[string]string
 	rateRemaining int
 	rateReset     time.Time
 	tokenSequence int
@@ -869,9 +874,14 @@ func (f *Fake) handleRepo(w http.ResponseWriter, r *http.Request) {
 		f.handleMergePull(w, r, fullName, numText)
 	case strings.HasPrefix(remainder, "pulls/") && !strings.Contains(strings.TrimPrefix(remainder, "pulls/"), "/") && r.Method == http.MethodGet:
 		f.handleGetPull(w, r, fullName, strings.TrimPrefix(remainder, "pulls/"))
+	case strings.HasPrefix(remainder, "issues/") && strings.HasSuffix(remainder, "/comments") && r.Method == http.MethodGet:
+		numText := strings.TrimSuffix(strings.TrimPrefix(remainder, "issues/"), "/comments")
+		f.handlePullComments(w, r, fullName, numText)
 	case strings.HasPrefix(remainder, "issues/") && strings.HasSuffix(remainder, "/comments") && r.Method == http.MethodPost:
 		numText := strings.TrimSuffix(strings.TrimPrefix(remainder, "issues/"), "/comments")
 		f.handleCreatePullComment(w, r, fullName, numText)
+	case strings.HasPrefix(remainder, "contents/") && r.Method == http.MethodPut:
+		f.handlePutContent(w, r, fullName, strings.TrimPrefix(remainder, "contents/"))
 	case strings.HasPrefix(remainder, "tarball/") && r.Method == http.MethodGet:
 		f.handleTarball(w, r, fullName)
 	case strings.HasPrefix(remainder, "commits/") && strings.HasSuffix(remainder, "/check-runs") && r.Method == http.MethodGet:
@@ -959,14 +969,62 @@ func (f *Fake) handleRef(w http.ResponseWriter, r *http.Request, fullName, base 
 		return
 	}
 	f.mu.Lock()
+	empty := len(f.branches[fullName]) == 0
 	sha, ok := f.branches[fullName][base]
 	f.mu.Unlock()
+	if empty {
+		writeJSON(w, http.StatusConflict, map[string]string{"message": "Git Repository is empty."})
+		return
+	}
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ref": "refs/heads/" + base, "object": map[string]any{"sha": sha},
+	})
+}
+
+func (f *Fake) handlePutContent(w http.ResponseWriter, r *http.Request, fullName, filePath string) {
+	if !f.preflight(RouteCommit, w) {
+		return
+	}
+	repo, _, ok := f.authorizeRepo(r, fullName)
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "Bad credentials"})
+		return
+	}
+	if f.takeRate(w, r) {
+		return
+	}
+	var body struct {
+		Message string `json:"message"`
+		Content string `json:"content"`
+		Branch  string `json:"branch"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil || body.Message == "" || body.Content == "" {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"message": "Invalid request"})
+		return
+	}
+	branch := body.Branch
+	if branch == "" {
+		branch = repo.DefaultBranch
+	}
+	if branch == "" {
+		branch = "main"
+	}
+	f.mu.Lock()
+	if f.branches[fullName] == nil {
+		f.branches[fullName] = map[string]string{}
+	}
+	f.commitSeq++
+	sha := syntheticSHA(fmt.Sprintf("init:%s:%s:%s:%d", fullName, branch, filePath, f.commitSeq))
+	f.branches[fullName][branch] = sha
+	f.commits[sha] = fakeCommit{Tree: syntheticSHA("base-tree:" + sha), Message: body.Message}
+	f.mu.Unlock()
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"content": map[string]any{"path": filePath},
+		"commit":  map[string]any{"sha": sha},
 	})
 }
 
@@ -1299,10 +1357,19 @@ func normalizePull(p Pull, repo Repository) map[string]any {
 			headRepo = map[string]any{"full_name": "fork/" + repo.FullName}
 		}
 	}
+	mergeable := true
+	if p.Mergeable != nil {
+		mergeable = *p.Mergeable
+	}
+	mergeableState := p.MergeableState
+	if mergeableState == "" {
+		mergeableState = "clean"
+	}
 	return map[string]any{
 		"number": p.Number, "title": p.Title, "html_url": url,
 		"node_id": fmt.Sprintf("PR_%s_%d", repo.FullName, p.Number),
 		"state":   apiState, "draft": p.Draft, "merged": state == "merged", "merged_at": mergedAt,
+		"mergeable": mergeable, "mergeable_state": mergeableState,
 		"updated_at": updated.UTC().Format(time.RFC3339),
 		"head": map[string]any{
 			"ref": p.HeadBranch, "sha": p.HeadSHA, "repo": headRepo,
@@ -1330,6 +1397,13 @@ func (f *Fake) SetMergeStatus(fullName string, number int64, status int) {
 	} else {
 		f.mergeFail[key] = status
 	}
+}
+
+// LastMergeMethod returns the merge_method sent by the most recent merge call.
+func (f *Fake) LastMergeMethod(fullName string, number int64) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.mergeMethods[fmt.Sprintf("%s#%d", fullName, number)]
 }
 
 func (f *Fake) handleGetPull(w http.ResponseWriter, r *http.Request, fullName, numText string) {
@@ -1390,6 +1464,36 @@ func (f *Fake) handleGetPull(w http.ResponseWriter, r *http.Request, fullName, n
 	writeJSON(w, http.StatusOK, normalizePull(*found, repo))
 }
 
+func (f *Fake) handlePullComments(w http.ResponseWriter, r *http.Request, fullName, numText string) {
+	if !f.preflight(RoutePullComments, w) {
+		return
+	}
+	if _, _, ok := f.authorizeRepo(r, fullName); !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "Bad credentials"})
+		return
+	}
+	num, err := strconv.ParseInt(numText, 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+		return
+	}
+	page, perPage := pageParams(r)
+	f.mu.Lock()
+	key := fmt.Sprintf("%s#%d", fullName, num)
+	comments := f.pullComments[key]
+	start := (page - 1) * perPage
+	if start > len(comments) {
+		start = len(comments)
+	}
+	end := min(start+perPage, len(comments))
+	out := make([]map[string]any, 0, end-start)
+	for i := start; i < end; i++ {
+		out = append(out, map[string]any{"id": i + 1, "body": comments[i]})
+	}
+	f.mu.Unlock()
+	writeJSON(w, http.StatusOK, out)
+}
+
 func (f *Fake) handleCreatePullComment(w http.ResponseWriter, r *http.Request, fullName, numText string) {
 	if _, _, ok := f.authorizeRepo(r, fullName); !ok {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "Bad credentials"})
@@ -1413,8 +1517,9 @@ func (f *Fake) handleCreatePullComment(w http.ResponseWriter, r *http.Request, f
 	}
 	key := fmt.Sprintf("%s#%d", fullName, num)
 	f.pullComments[key] = append(f.pullComments[key], body.Body)
+	id := len(f.pullComments[key])
 	f.mu.Unlock()
-	writeJSON(w, http.StatusCreated, map[string]any{"id": len(f.pullComments[key]), "body": body.Body})
+	writeJSON(w, http.StatusCreated, map[string]any{"id": id, "body": body.Body})
 }
 
 func (f *Fake) handleGraphQL(w http.ResponseWriter, r *http.Request) {
@@ -1454,6 +1559,16 @@ func (f *Fake) handleMergePull(w http.ResponseWriter, r *http.Request, fullName,
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "Bad credentials"})
 		return
 	}
+	if !f.preflight(RouteMergePull, w) {
+		return
+	}
+	var body struct {
+		MergeMethod string `json:"merge_method"`
+		SHA         string `json:"sha"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body)
+	}
 	num, err := strconv.ParseInt(numText, 10, 64)
 	if err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
@@ -1461,6 +1576,14 @@ func (f *Fake) handleMergePull(w http.ResponseWriter, r *http.Request, fullName,
 	}
 	f.mu.Lock()
 	key := fmt.Sprintf("%s#%d", fullName, num)
+	method := body.MergeMethod
+	if method == "" {
+		method = "merge"
+	}
+	if f.mergeMethods == nil {
+		f.mergeMethods = map[string]string{}
+	}
+	f.mergeMethods[key] = method
 	if code := f.mergeFail[key]; code != 0 {
 		f.mu.Unlock()
 		writeJSON(w, code, map[string]string{"message": "Pull Request is not mergeable"})
@@ -1469,6 +1592,11 @@ func (f *Fake) handleMergePull(w http.ResponseWriter, r *http.Request, fullName,
 	for i := range f.pulls[fullName] {
 		if f.pulls[fullName][i].Number == num {
 			p := &f.pulls[fullName][i]
+			if body.SHA != "" && p.HeadSHA != "" && !strings.EqualFold(body.SHA, p.HeadSHA) {
+				f.mu.Unlock()
+				writeJSON(w, http.StatusConflict, map[string]string{"message": "Head branch was modified"})
+				return
+			}
 			if p.Draft {
 				f.mu.Unlock()
 				writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"message": "Pull Request is still a draft"})

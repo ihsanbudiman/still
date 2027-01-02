@@ -5,6 +5,7 @@ SELECT DISTINCT ON (r.repository_id)
     r.repository_id,
     r.full_name,
     r.branch::text AS branch,
+    coalesce(r.pull_url, '')::text AS pull_url,
     (CASE WHEN EXISTS (
         SELECT 1 FROM agent_session_repositories b
         JOIN agent_sessions bs ON bs.project_id = b.project_id AND bs.id = b.session_id
@@ -81,102 +82,14 @@ WHERE expires_at < statement_timestamp() - interval '7 days'
 -- name: ListEnabledAutoPickupProjects :many
 SELECT project_id, workspace_id, enabled_by, agent_id, column_id,
        in_progress_column_id, review_column_id, done_column_id,
-       reviewer_agent_id, blocker_mode, max_review_rounds, merge_on_approve
+       reviewer_agent_id, blocker_mode, max_review_rounds, merge_on_approve,
+       paused_at, paused_by, paused_reason, failure_limit, failures_since,
+       last_error, last_error_at, daily_budget_cents, pickup_delay_seconds,
+       scope_kind, scope_type, scope_epic_id, scope_assignee_id, scope_label_id,
+       active_sprint_only
 FROM project_agent_auto_pickup
 WHERE enabled
 ORDER BY workspace_id, project_id;
-
--- A link is stored once, from the issue that blocks to the one it blocks. An issue
--- that ever had a session is left alone, so a failure is never repeated by itself.
--- name: ListEligibleAutoPickupIssues :many
-SELECT i.id,
-    (SELECT count(*) FROM issue_links l
-        JOIN issues b ON b.project_id = l.project_id AND b.id = l.source_id AND b.deleted_at IS NULL
-        WHERE l.project_id = i.project_id AND l.target_id = i.id AND l.kind = 'blocks' AND l.deleted_at IS NULL
-    ) AS blockers
-FROM issues i
-WHERE i.project_id = sqlc.arg(project_id)
-  AND i.deleted_at IS NULL
-  AND i.column_id = sqlc.arg(column_id)::uuid
-  AND i.type <> 'epic'
-  AND NOT EXISTS (
-      SELECT 1 FROM agent_sessions s
-      WHERE s.project_id = i.project_id AND s.issue_id = i.id
-  )
-  AND NOT EXISTS (
-      SELECT 1
-      FROM issue_links l
-      JOIN issues b ON b.project_id = l.project_id AND b.id = l.source_id AND b.deleted_at IS NULL
-      JOIN columns bc ON bc.project_id = b.project_id AND bc.id = b.column_id
-      WHERE l.project_id = i.project_id
-        AND l.target_id = i.id
-        AND l.kind = 'blocks'
-        AND l.deleted_at IS NULL
-        AND bc.category <> 'done'
-        AND (
-            sqlc.arg(blocker_mode)::text = 'done_column'
-            OR NOT coalesce((
-                SELECT ls.state = 'done' AND (ls.review_verdict IS NULL OR ls.review_verdict = 'approved')
-                FROM agent_sessions ls
-                WHERE ls.project_id = b.project_id AND ls.issue_id = b.id
-                ORDER BY ls.created_at DESC, ls.id DESC
-                LIMIT 1
-            ), false)
-        )
-  )
-ORDER BY i.rank, i.created_at, i.id
-LIMIT sqlc.arg(slots)::integer;
-
--- Issues in the review column whose latest session is a finished worker session
--- and that have not exhausted max_review_rounds.
--- name: ListEligibleReviewPickupIssues :many
-SELECT i.id,
-    (SELECT count(*)::integer FROM agent_sessions rs
-        WHERE rs.project_id = i.project_id AND rs.issue_id = i.id AND rs.role = 'review' AND rs.state = 'done'
-    ) AS prior_reviews
-FROM issues i
-JOIN LATERAL (
-    SELECT s.role, s.state FROM agent_sessions s
-    WHERE s.project_id = i.project_id AND s.issue_id = i.id
-    ORDER BY s.created_at DESC, s.id DESC
-    LIMIT 1
-) latest ON latest.role = 'worker' AND latest.state = 'done'
-WHERE i.project_id = sqlc.arg(project_id)
-  AND i.deleted_at IS NULL
-  AND i.column_id = sqlc.arg(review_column_id)::uuid
-  AND i.type <> 'epic'
-  AND NOT EXISTS (
-      SELECT 1 FROM agent_sessions u
-      WHERE u.project_id = i.project_id AND u.issue_id = i.id AND u.state IN ('queued', 'working', 'needs_reply')
-  )
-  AND (
-      SELECT count(*) FROM agent_sessions rs
-      WHERE rs.project_id = i.project_id AND rs.issue_id = i.id AND rs.role = 'review' AND rs.state = 'done'
-  ) < sqlc.arg(max_review_rounds)::integer
-ORDER BY i.rank, i.created_at, i.id
-LIMIT sqlc.arg(slots)::integer;
-
--- Issues sent back to in-progress by a reviewer that still have review rounds left.
--- name: ListEligibleReworkPickupIssues :many
-SELECT i.id, latest.review_round::integer AS review_round
-FROM issues i
-JOIN LATERAL (
-    SELECT s.role, s.state, s.review_verdict, s.review_round FROM agent_sessions s
-    WHERE s.project_id = i.project_id AND s.issue_id = i.id
-    ORDER BY s.created_at DESC, s.id DESC
-    LIMIT 1
-) latest ON latest.role = 'review' AND latest.state = 'done' AND latest.review_verdict = 'changes_requested'
-WHERE i.project_id = sqlc.arg(project_id)
-  AND i.deleted_at IS NULL
-  AND i.column_id = sqlc.arg(in_progress_column_id)::uuid
-  AND i.type <> 'epic'
-  AND latest.review_round < sqlc.arg(max_review_rounds)::integer
-  AND NOT EXISTS (
-      SELECT 1 FROM agent_sessions u
-      WHERE u.project_id = i.project_id AND u.issue_id = i.id AND u.state IN ('queued', 'working', 'needs_reply')
-  )
-ORDER BY i.rank, i.created_at, i.id
-LIMIT sqlc.arg(slots)::integer;
 
 -- Pages that people linked come before those that only mention the issue.
 -- name: ListIssueLinkedDocs :many
@@ -196,20 +109,20 @@ LIMIT sqlc.arg(max_docs)::integer;
 SELECT b.id, (p.key || '-' || b.number)::text AS issue_key, b.title, c.name AS column_name, c.category,
     coalesce((
         SELECT s.state FROM agent_sessions s
-        WHERE s.project_id = b.project_id AND s.issue_id = b.id
+        WHERE s.project_id = b.project_id AND s.issue_id = b.id AND NOT s.cancelled_before_start
         ORDER BY s.created_at DESC, s.id DESC
         LIMIT 1
     ), '')::text AS session_state,
     coalesce((
         SELECT s.role = 'review' AND s.state = 'done' AND s.review_verdict = 'approved'
         FROM agent_sessions s
-        WHERE s.project_id = b.project_id AND s.issue_id = b.id
+        WHERE s.project_id = b.project_id AND s.issue_id = b.id AND NOT s.cancelled_before_start
         ORDER BY s.created_at DESC, s.id DESC
         LIMIT 1
     ), false)::boolean AS review_approved,
     coalesce((
         SELECT s.review_verdict FROM agent_sessions s
-        WHERE s.project_id = b.project_id AND s.issue_id = b.id
+        WHERE s.project_id = b.project_id AND s.issue_id = b.id AND NOT s.cancelled_before_start
         ORDER BY s.created_at DESC, s.id DESC
         LIMIT 1
     ), '')::text AS review_verdict
@@ -231,7 +144,7 @@ FROM issue_links l
 JOIN issues b ON b.project_id = l.project_id AND b.id = l.source_id AND b.deleted_at IS NULL
 JOIN LATERAL (
     SELECT s.id, s.state FROM agent_sessions s
-    WHERE s.project_id = b.project_id AND s.issue_id = b.id AND s.role = 'worker'
+    WHERE s.project_id = b.project_id AND s.issue_id = b.id AND s.role = 'worker' AND NOT s.cancelled_before_start
     ORDER BY s.created_at DESC, s.id DESC
     LIMIT 1
 ) latest ON latest.state = 'done'

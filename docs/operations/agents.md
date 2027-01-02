@@ -31,13 +31,13 @@ Agent profiles let workspace administrators create coding agents that people can
 
 ## Sandboxes
 
-|                    | InstaBox                                              | OpenSandbox                                                                 |
-| ------------------ | ----------------------------------------------------- | --------------------------------------------------------------------------- |
-| What it is         | A paid cloud service                                  | Open-source software on your own server                                     |
-| What you enter     | An API key (`ibk_...`)                                | Server URL, API key, container image, CPUs and memory                       |
-| AI keys            | In InstaBox, as Org Secrets that agents name          | In Still, with each model provider                                          |
-| How a key is used  | InstaBox's proxy adds it on the way to the provider   | OpenSandbox's Credential Vault adds it on the way to the provider           |
-| Coding tools       | InstaBox's template has them                          | Pi is installed if the image lacks it; Claude Code must be in the image     |
+|                   | InstaBox                                            | OpenSandbox                                                             |
+| ----------------- | --------------------------------------------------- | ----------------------------------------------------------------------- |
+| What it is        | A paid cloud service                                | Open-source software on your own server                                 |
+| What you enter    | An API key (`ibk_...`)                              | Server URL, API key, container image, CPUs and memory                   |
+| AI keys           | In InstaBox, as Org Secrets that agents name        | In Still, with each model provider                                      |
+| How a key is used | InstaBox's proxy adds it on the way to the provider | OpenSandbox's Credential Vault adds it on the way to the provider       |
+| Coding tools      | InstaBox's template has them                        | Pi is installed if the image lacks it; Claude Code must be in the image |
 
 - **InstaBox** needs a key with the `machines:read`, `machines:write` and `machines:delete` scopes.
 - **OpenSandbox** needs a server with `mode = "dns+nft"` under `[egress]`. [OpenSandbox for Still](../../ops/opensandbox/README.md) has an example configuration, an image and steps for a computer and a server. Plain `http://` is accepted only for private addresses and names. The defaults are `node:22-bookworm`, 4 CPUs and 8192 MiB. The API key may stay empty only if the server runs without authentication.
@@ -98,6 +98,7 @@ An agent gets every repository that is linked to the project and that GitHub cur
 - All repositories start from the commit that their base branch had when the session began, also when Still has to try again to get a machine.
 - If any repository has a change that Still does not accept, it opens no pull request at all.
 - If GitHub refuses a pull request after others are open, the session fails and names the repository and the pull requests that are open. Close them, or finish the work by hand, before you delegate the ticket again: a new session opens new ones.
+- On a rework session, repositories that already have an open pull request from an earlier session keep that pull request even when the rework only edits another repository, so the next review sees every open pull request. A worker that changes no files on a branch that already has an open pull request finishes cleanly instead of failing, and a review of a branch whose pull request was already merged finishes as approved without starting a machine.
 
 ## Delegate from a ticket
 
@@ -116,18 +117,44 @@ Once a ticket has an agent session, a collapsible **Agent** card appears on the 
 
 ## Auto-pickup
 
-With auto-pickup, an agent starts by itself on every ticket in one column as soon as nothing blocks the ticket. Members and administrators set it up for each project under **Project settings → Agents → Auto-pickup**. It is off until someone turns it on.
+With auto-pickup, agents start by themselves on tickets in a watched workflow column as soon as nothing blocks them. It can move tickets through a review loop and optionally merge approved pull requests. Project managers and administrators configure it for each project under **Project settings → Agents → Auto-pickup**; it is off until someone turns it on. Enabling it, or turning on auto-merge, shows a preview first with the issues that will start and the maximum potential spend.
 
 - **Agent** — one of the agents allowed in the project. While it is paused, nothing starts.
-- **Column** — any column that does not mean done. Tickets start in their board order. Auto-pickup leaves them in the column; [GitHub rules](github.md) can move them when branches and pull requests appear.
-- **Sessions at a time** — 1–5. Auto-pickup waits while this many sessions in the project are unfinished, including those that people started.
+- **Pickup column** — any column that does not mean done. Tickets start in their board order.
+- **Workflow columns** — optional in-progress, review and done columns. Issues move to the in-progress column when picked up and back there when a reviewer requests changes. Once a worker opens a pull request they move to the review column; when the reviewer approves they move to the done column.
+- **Reviewer agent** — optional. Reviews pull requests in the review column and either requests changes (sending the issue back for rework) or approves it. Requires in-progress, review and done columns.
+- **Max review rounds** — 1–10 automatic review cycles on one issue before rework stops and the issue needs a person. At the limit the ticket offers **Run another rework round** instead of re-reviewing unchanged code.
+- **Auto-merge on approval** — when on, approved pull requests are marked ready and merged on GitHub before the issue moves to done. When off, pull requests stay open and dependent tasks stack on them. If a merge fails because required checks or branch protection are still pending, the approval is kept as **Merge failed** so a person can click **Retry merge** later without paying for another review. A real merge conflict gets one automatic rework round per cycle; after that it stays **Merge failed** for a person.
+- **Sessions at a time** — 1–5 project slots, counted as **issues in flight**: an issue holds its slot until it is merged or needs a person. Held, flagged, blocked, failed/stopped, and paused-agent issues hold no slot. Auto-pickup waits while this many issues are in flight, including those people started. Workspace slots are shared fairly across projects.
 - **When a blocker is resolved** — a ticket waits for every ticket that blocks it.
   - **In a done column** (recommended): the agent starts from the base branch.
   - **Agent session is done**: a blocker also counts when its latest agent session is `done`, before its pull request is merged. If exactly one blocker has unmerged work in a repository, the agent starts from that branch, and its draft pull request targets it. If several do, the agent starts from the base branch, and both the agent and the ticket are told which work is missing. This choice also decides where sessions that people start on blocked tickets begin.
+- **Blocked tickets recover automatically.** A worker that reports `BLOCKED:` records the named ticket keys and returns the card to pickup. When all of those tickets resolve, the ticket restarts automatically, capped at two automatic restarts per cycle; unknown keys or dependency cycles stay surfaced for a person.
+- **Lane priority.** Every queue and claim uses the same order: **review → rework → a person's retry → fresh work**. A review waiting for a machine is never overtaken by a fresh worker.
+- **Server-owned next action.** Still computes the single next action for every session and issue (`Start review`, `Send to review`, `Retry merge`, `Start rework`, `Retry`, `Retry review`, `Run anyway`, `Stop`, or **Resume and retry** while paused) and the UI only renders its label and disabled reason. Retrying always acts on the latest non-cancelled session; Done issues cannot be retried; **Retry merge** merges on GitHub with no sandbox machine. When auto-pickup is paused, **Resume and retry** clears the pause and runs the action atomically.
+- **Manual runs join review when dragged.** A worker session that a person or comment started can be dragged to **In review** and then reviewed like automatic work.
 
-Each ticket is picked up once. After a session has ended in any way, delegate the ticket again yourself. Epics are never picked up, and tickets that block each other in a loop wait until someone removes a link. Agents also get the text of Docs linked to the ticket and the state of its blockers.
+### Safety controls
 
-A ticket in the column shows what it waits for: its blockers, a free place, a paused agent, or what is missing before agents can run. Sessions are recorded under the name of the person who last saved auto-pickup. If that person can no longer edit issues in the project, nothing starts until someone else saves it. Deleting the column, making it a done column, or removing the agent from the project turns auto-pickup off.
+- **Pause (drain)** pauses new automatic starts but lets running sessions finish. **Resume** clears a manual, failure or budget pause.
+- **Turn off** cancels unstarted queued automatic sessions. Running sessions keep going unless stopped separately.
+- **Stop agents… / Emergency stop** pauses starts and stops sessions immediately. You can stop automatic sessions only or all agents in the project (or workspace). Stopping ends machines but cannot undo commits, comments or merges already sent to GitHub.
+- **Per-issue Hold** blocks automatic pickup on one issue without changing its column. **Flagged** issues are also skipped. Release the hold or remove the flag to let auto-pickup resume.
+- **Circuit breaker** pauses auto-pickup after a configurable number of consecutive automatic failures (1–10, default 3), records the last error, and sends the person who enabled auto-pickup an Inbox notification. Blocked and merge-failed outcomes do not count as failures. While paused by failures, reviews and rework continue; only fresh work waits. Resume after fixing the cause.
+- **Daily project budget** stops starting automatic work once today's actual plus projected spend reaches the configured dollar amount (or no limit when blank).
+- **Scope filters** limit pickup to all issues, an issue type, an epic, an assignee or a label. **Active sprint only** skips issues outside active sprints.
+- **Grace delay** waits a configured time after an issue was last created, edited, moved, or re-armed before picking it up. It uses the database clock, and comments never restart the delay.
+- **Workspace pause** in **Workspace settings → Agents** pauses all new starts across every project.
+
+Each ticket is picked up once per cycle. After a session ends, retry it from the ticket, the Agents panel or **Needs attention** to start a new cycle. Epics are never picked up, and tickets that block each other in a loop wait until someone removes a link. Agents also get the text of Docs linked to the ticket and the state of its blockers.
+
+### Control panels
+
+- **Project agents panel** (`/p/KEY/agents`) shows live status, workflow summary, slot usage, today's and 7-day spend, issues needing attention with one-click Retry, running sessions with Stop, the pickup queue with Hold/Release and Run now, and session history with Retry. People with `issue.write` can pause/resume, stop sessions, hold issues and retry; people with `project.manage` configure auto-pickup and auto-merge in project settings.
+- **Workspace agents panel** (**Workspace settings → Agents**) adds workspace pause/resume, emergency stop, visible unfinished sessions across projects and the auto-pickup project list. Private projects you cannot open are only counted, never named.
+- The project header shows a compact agent status chip with quick Pause/Resume, Stop agents and a link to the project panel whenever auto-pickup is on/paused or sessions need attention.
+
+A ticket in the column shows what it waits for: its blockers, a free place, a paused agent, an on-hold state, budget or scope limits, or what is missing before agents can run. Sessions are recorded under the name of the person who last saved auto-pickup. If that person can no longer edit issues in the project, nothing starts until someone else saves it. Deleting the column, making it a done column, or removing the agent from the project turns auto-pickup off.
 
 ## Session states and actions
 
@@ -169,9 +196,9 @@ A ticket in the column shows what it waits for: its blockers, a free place, a pa
 ## Safety boundaries
 
 - **No GitHub or Still credentials on the machine.** Still copies the repository code and ticket text into the sandbox and takes only changed files out. Still creates the branch and draft pull request through GitHub's API; GitHub access stays in Still. The pull request starts from the commit the agent saw, so later merges are not silently undone.
-- **Draft pull requests only.** Still never merges or approves a pull request. A person reviews and merges. Turn on branch protection so a person must approve changes.
+- **Draft pull requests by default.** Still only merges or approves automatically when auto-pickup has a reviewer agent and **Auto-merge on approval** is explicitly turned on (the preview warns before enabling it). Otherwise a person reviews and merges. Turn on branch protection so a person must approve changes.
 - **Treat ticket text and repository content as untrusted.** Anyone who can write a ticket can try to instruct the agent. Safety comes from what the machine can reach: no Still or GitHub credentials, an AI key that exists only behind the sandbox's proxy, and network access limited to an allowlist of the AI provider and package registries. `github.com` is blocked and `storage.googleapis.com` is no longer allowlisted, so builds that download from GitHub or use that Google storage host fail. Allowlisted hosts can also relay data, so this is not full leak protection; keep real secrets out of repositories.
-- **Protect CI and workflows.** Still rejects changes to `.github/workflows` and `.github/actions`, symbolic links, more than 300 files, a file over 8 MB, or more than 15 MB in total. This applies to every repository, and the totals count all repositories of a session together. Keep production secrets out of pull request checks.
+- **Protect CI and workflows.** Still never publishes changes to `.github/workflows` or `.github/actions`: any modified workflow/action files are skipped and listed in the session result and pull request body for manual review (a run that only touches workflow files fails without opening a pull request). Still also rejects symbolic links, more than 300 files, a file over 8 MB, or more than 15 MB in total. This applies to every repository, and the totals count all repositories of a session together. Keep production secrets out of pull request checks.
 - **OpenSandbox is always strict.** Still asks for a default-deny network and the Credential Vault with every machine, checks that the server enforces both before any code or key is used there, and deletes the machine if it does not. There is no relaxed mode. A container shares the host's kernel, so give OpenSandbox a host of its own.
 - **Limit spending and access.** Use an InstaBox key with only the `machines:read`, `machines:write` and `machines:delete` scopes, and set a spending limit on each AI provider account in addition to the per-session limit.
 - **A provider sees the code.** Whoever runs a provider's base URL receives the ticket, the parts of the repository the agent reads and the AI key. Add only services your organization trusts with them.
@@ -181,11 +208,11 @@ A ticket in the column shows what it waits for: its blockers, a free place, a pa
 
 Agents need no setting: leave `STILL_AGENT_RUNNER` empty. To change it, set it in `.env` or the environment and restart the app. An unknown value stops startup with a safe configuration error.
 
-| Value                       | Effect                                                                                                                                                          |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Value                       | Effect                                                                                                                                                                                               |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | empty, `auto` or `instabox` | Agents run as soon as a sandbox is connected, on whichever one is active: Claude Code or Pi, progress, and a draft pull request. At most 3 sessions run per workspace. `instabox` is the older name. |
-| `off` or `none`             | Agents are off on this server. Delegation returns `409 agents_unavailable`, and nothing starts or deletes machines.                                             |
-| `fake`                      | Deterministic in-process test runner. It never creates a machine or a real pull request; **Advance** moves a session through test steps.                       |
+| `off` or `none`             | Agents are off on this server. Delegation returns `409 agents_unavailable`, and nothing starts or deletes machines.                                                                                  |
+| `fake`                      | Deterministic in-process test runner. It never creates a machine or a real pull request; **Advance** moves a session through test steps.                                                             |
 
 Before migration 00019, an empty value kept agents off. A server that already has an InstaBox key saved starts to run agents after the upgrade; set `off` if you do not want that.
 

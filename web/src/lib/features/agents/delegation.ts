@@ -13,6 +13,10 @@ export type AgentReviewVerdict = components['schemas']['AgentReviewVerdict'];
 export type IssueAutoPickup = components['schemas']['IssueAutoPickup'];
 export type IssueAutoPickupBlocker = components['schemas']['IssueAutoPickupBlocker'];
 export type IssueAutoPickupState = components['schemas']['IssueAutoPickupState'];
+export type AgentSessionOrigin = components['schemas']['AgentSessionOrigin'];
+export type AgentSessionOutcome = components['schemas']['AgentSessionOutcome'];
+export type AgentNextAction = components['schemas']['AgentNextAction'];
+export type AgentNextActionKind = components['schemas']['AgentNextActionKind'];
 
 export const SESSION_STATE_LABELS: Record<AgentSessionState, string> = {
   queued: 'Queued',
@@ -64,20 +68,43 @@ export function sessionStateTone(state: AgentSessionState) {
   }
 }
 
+export function sessionDisplayLabel(
+  state: AgentSessionState,
+  outcome?: AgentSessionOutcome | null
+) {
+  if (outcome === 'blocked') return 'Blocked';
+  if (outcome === 'merge_failed') return 'Merge failed';
+  return sessionStateLabel(state);
+}
+
+export function sessionDisplayTone(state: AgentSessionState, outcome?: AgentSessionOutcome | null) {
+  if (outcome === 'blocked') return 'amber';
+  if (outcome === 'merge_failed') return 'red';
+  return sessionStateTone(state);
+}
+
 export function sessionUnfinished(state: AgentSessionState) {
   return state === 'queued' || state === 'working' || state === 'needs_reply';
 }
 
 // Auto-pickup can start a session at any moment once nothing blocks the issue.
+export function autoPickupExpecting(state?: IssueAutoPickupState) {
+  return (
+    state === 'ready' ||
+    state === 'at_capacity' ||
+    state === 'waiting_for_slot' ||
+    state === 'grace_delay'
+  );
+}
+
 export function delegationPollInterval(
   visible: boolean,
   state?: AgentSessionState,
   autoPickupState?: IssueAutoPickupState
 ) {
-  const expecting = state
-    ? sessionUnfinished(state)
-    : autoPickupState === 'ready' || autoPickupState === 'at_capacity';
-  return visible && expecting ? 3000 : false;
+  if (!visible) return false;
+  const unfinished = state ? sessionUnfinished(state) : false;
+  return unfinished || autoPickupExpecting(autoPickupState) ? 3000 : false;
 }
 
 export function autoPickupStateLabel(state: IssueAutoPickupState) {
@@ -86,23 +113,56 @@ export function autoPickupStateLabel(state: IssueAutoPickupState) {
       return 'Waiting on blockers';
     case 'ready':
       return 'Ready';
+    case 'waiting_for_slot':
+      return 'Waiting for a slot';
+    case 'on_hold':
+      return 'On hold';
+    case 'flagged':
+      return 'Flagged';
+    case 'agent_paused':
+      return 'Agent paused';
+    case 'reviewer_paused':
+      return 'Reviewer paused';
+    case 'project_paused':
+      return 'Paused';
+    case 'workspace_paused':
+      return 'Workspace paused';
+    case 'daily_budget_reached':
+      return 'Daily budget reached';
+    case 'out_of_scope':
+      return 'Outside scope';
+    case 'grace_delay':
+      return 'Waiting after change';
+    case 'review_limit_reached':
+      return 'Review limit reached';
+    case 'unavailable':
+      return 'Unavailable';
+    case 'already_attempted':
+      return 'Already attempted';
     case 'at_capacity':
       return 'At capacity';
     case 'paused':
       return 'Paused';
-    case 'unavailable':
-      return 'Unavailable';
   }
 }
 
 export function autoPickupStateTone(state: IssueAutoPickupState) {
   switch (state) {
-    case 'waiting_on_blockers':
-      return 'amber';
     case 'ready':
       return 'green';
+    case 'waiting_for_slot':
+    case 'grace_delay':
     case 'at_capacity':
       return 'blue';
+    case 'waiting_on_blockers':
+    case 'on_hold':
+    case 'flagged':
+    case 'agent_paused':
+    case 'reviewer_paused':
+    case 'workspace_paused':
+    case 'daily_budget_reached':
+    case 'review_limit_reached':
+      return 'amber';
     case 'unavailable':
       return 'red';
     default:
@@ -127,6 +187,38 @@ export function autoPickupHint({
         : `${name} starts when every blocker is in a done column or its agent session is done.`;
     case 'ready':
       return `${name} starts on this issue shortly.`;
+    case 'waiting_for_slot':
+      return (
+        reason ||
+        `${activeSessions} of ${maxConcurrent} sessions in this project are in use. ${name} starts when one is free.`
+      );
+    case 'on_hold':
+      return (
+        reason || 'The issue is on hold for agents. Release the hold to let auto-pickup start.'
+      );
+    case 'flagged':
+      return reason || 'The issue is flagged. Remove the flag to let auto-pickup start.';
+    case 'agent_paused':
+      return reason || `${name} is paused and starts nothing until an administrator resumes it.`;
+    case 'reviewer_paused':
+      return (
+        reason ||
+        'The reviewer agent is paused and reviews nothing until an administrator resumes it.'
+      );
+    case 'project_paused':
+      return reason || 'Auto-pickup is paused.';
+    case 'workspace_paused':
+      return reason || 'Agents are paused for the workspace.';
+    case 'daily_budget_reached':
+      return reason || "The project's daily agent budget has been reached.";
+    case 'out_of_scope':
+      return reason || 'The issue is outside the auto-pickup scope.';
+    case 'grace_delay':
+      return reason || 'The issue changed recently. Auto-pickup waits before picking it up.';
+    case 'review_limit_reached':
+      return reason || 'The issue reached the maximum number of automatic review rounds.';
+    case 'already_attempted':
+      return reason || 'Auto-pickup already attempted this issue.';
     case 'at_capacity':
       return `${activeSessions} of ${maxConcurrent} sessions in this project are in use. ${name} starts when one is free.`;
     case 'paused':

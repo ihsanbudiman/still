@@ -1,34 +1,47 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { beforeNavigate } from '$app/navigation';
+  import { createQuery } from '@tanstack/svelte-query';
   import { Folder, GitBranch } from '@lucide/svelte';
-  import { request } from '$lib/api/client';
+  import { getIssueOptions, getIssueView, request } from '$lib/api/client';
   import AgentAvatar from '$lib/features/agents/AgentAvatar.svelte';
+  import { formatCents } from '$lib/features/agents/delegation';
   import { Badge, Button, Select, Switch } from '$lib/design-system';
   import { useSession } from '$lib/state/session';
   import type { Changes } from './changes.svelte';
+  import EnablePickupDialog from './EnablePickupDialog.svelte';
   import Feedback from './Feedback.svelte';
   import GithubIcon from './GithubIcon.svelte';
   import {
     autoPickupEqual,
     autoPickupInput,
     BLOCKER_MODES,
+    budgetInputText,
     characters,
     CONCURRENT_CHOICES,
+    DEFAULT_FAILURE_LIMIT,
     DEFAULT_MAX_REVIEW_ROUNDS,
     draftProblem,
     edited,
     eligibleDoneColumns,
     eligiblePickupColumns,
+    FAILURE_LIMIT_CHOICES,
     folderLabel,
     INSTRUCTIONS_LIMIT,
     NOTES_LIMIT,
+    parseBudgetInput,
+    PICKUP_DELAY_CHOICES,
+    previewNeeded,
     remaining,
     REPOSITORY_LIMIT,
     REVIEW_ROUND_CHOICES,
+    SCOPE_KINDS,
+    SCOPE_TYPES,
     suggestReviewColumns,
     updateInput,
     type AutoPickupBlockerMode,
+    type AutoPickupScopeKind,
+    type AutoPickupScopeType,
     type ProjectAgentAutoPickupInput,
     type ProjectAgentSettings
   } from './project-agents';
@@ -48,6 +61,7 @@
   const session = useSession();
   const admin = $derived(session.me.permissions.includes('workspace.admin'));
   const writable = $derived(session.me.permissions.includes('issue.write'));
+  const canManageAutoPickup = $derived(session.me.permissions.includes('project.manage'));
 
   // A saved result can be newer than the last read, until the next read arrives.
   let result = $state.raw<ProjectAgentSettings>();
@@ -61,17 +75,61 @@
   let instructions = $state(untrack(() => settings.instructions));
   let notes = $state<Record<string, string>>({});
   let autoPickup = $state.raw(untrack(() => savedPickup));
+  let budgetText = $state(untrack(() => budgetInputText(settings.autoPickup.dailyBudgetCents)));
+  let budgetError = $state('');
+  let previewOpen = $state(false);
+  let previewMode = $state<'enable' | 'merge'>('enable');
+  let previewDraft = $state.raw<ProjectAgentAutoPickupInput>();
 
   const draft = $derived({ instructions, notes, autoPickup });
   const dirty = $derived(
-    writable && edited(draft, { instructions: saved, autoPickup: savedPickup }, repositories)
+    (writable || canManageAutoPickup) &&
+      edited(
+        draft,
+        { instructions: saved, autoPickup: savedPickup },
+        repositories,
+        canManageAutoPickup
+      )
   );
-  const problem = $derived(draftProblem(draft, latest));
+  const problem = $derived(budgetError || draftProblem(draft, latest, canManageAutoPickup));
   const outdated = $derived(dirty && !changes.pending && latest.version > version);
   const left = $derived(remaining(instructions, INSTRUCTIONS_LIMIT));
   const uid = $props.id();
 
   const pickup = $derived(latest.autoPickup);
+  const directory = createQuery(() => ({
+    queryKey: [...session.scope, 'agentPickupOptions', projectKey],
+    queryFn: ({ signal }) => getIssueOptions(projectKey, signal),
+    enabled: canManageAutoPickup || pickup.scopeKind === 'assignee' || pickup.scopeKind === 'label'
+  }));
+  const wantsEpics = $derived(
+    autoPickup.scopeKind === 'epic' || (!canManageAutoPickup && pickup.scopeKind === 'epic')
+  );
+  const epics = createQuery(() => ({
+    queryKey: [...session.scope, 'agentPickupEpics', projectKey],
+    queryFn: ({ signal }) => {
+      const params = new URLSearchParams({ limit: '100' });
+      params.append('type', 'epic');
+      return getIssueView(projectKey, params, signal);
+    },
+    enabled: wantsEpics
+  }));
+  const epicOptions = $derived(
+    [
+      ...new Map(
+        (epics.data?.rows ?? [])
+          .map((row) => row.issue)
+          .filter((issue) => issue.type === 'epic')
+          .map((epic) => [epic.id, epic])
+      ).values()
+    ].map((epic) => ({ value: epic.id, label: `${epic.key} · ${epic.title}` }))
+  );
+  const peopleOptions = $derived(
+    (directory.data?.people ?? []).map((person) => ({ value: person.id, label: person.name }))
+  );
+  const labelOptions = $derived(
+    (directory.data?.labels ?? []).map((tag) => ({ value: tag.id, label: tag.name }))
+  );
   const pickupAgent = $derived(latest.agents.find((agent) => agent.id === autoPickup.agentId));
   const reviewerAgent = $derived(
     latest.agents.find((agent) => agent.id === autoPickup.reviewerAgentId)
@@ -118,10 +176,64 @@
     value: String(n),
     label: n === 1 ? '1 round' : `${n} rounds`
   }));
+  const failureOptions = FAILURE_LIMIT_CHOICES.map((n) => ({
+    value: String(n),
+    label: n === 1 ? '1 failure' : `${n} failures`
+  }));
   const modeOptions = Object.entries(BLOCKER_MODES).map(([value, { label }]) => ({ value, label }));
+  const delayOptions = $derived.by(() => {
+    const choices = PICKUP_DELAY_CHOICES.map(({ value, label }) => ({
+      value: String(value),
+      label
+    }));
+    const current = autoPickup.pickupDelaySeconds ?? 0;
+    if (!PICKUP_DELAY_CHOICES.some((choice) => choice.value === current))
+      choices.push({ value: String(current), label: `${current} seconds` });
+    return choices;
+  });
+  const scopeKindOptions = SCOPE_KINDS.map(({ value, label }) => ({ value, label }));
+  const scopeTypeOptions = SCOPE_TYPES.map(({ value, label }) => ({ value, label }));
+  const pickupScopeLabel = $derived.by(() => {
+    switch (pickup.scopeKind) {
+      case 'type':
+        return `Issue type: ${SCOPE_TYPES.find((item) => item.value === pickup.scopeType)?.label ?? pickup.scopeType ?? 'Any'}`;
+      case 'epic':
+        return `Epic: ${epicOptions.find((item) => item.value === pickup.scopeEpicId)?.label ?? pickup.scopeEpicId ?? 'Unavailable'}`;
+      case 'assignee':
+        return `Assignee: ${peopleOptions.find((item) => item.value === pickup.scopeAssigneeId)?.label ?? pickup.scopeAssigneeId ?? 'Unavailable'}`;
+      case 'label':
+        return `Label: ${labelOptions.find((item) => item.value === pickup.scopeLabelId)?.label ?? pickup.scopeLabelId ?? 'Unavailable'}`;
+      default:
+        return 'All issues in column';
+    }
+  });
+  const delayLabel = (seconds: number) =>
+    PICKUP_DELAY_CHOICES.find((choice) => choice.value === seconds)?.label ?? `${seconds} seconds`;
 
   function choose(change: Partial<ProjectAgentAutoPickupInput>) {
     autoPickup = { ...autoPickup, ...change };
+  }
+
+  function chooseScope(kind: AutoPickupScopeKind) {
+    choose({
+      scopeKind: kind,
+      scopeType: kind === 'type' ? (autoPickup.scopeType ?? 'story') : null,
+      scopeEpicId: kind === 'epic' ? autoPickup.scopeEpicId : null,
+      scopeAssigneeId: kind === 'assignee' ? autoPickup.scopeAssigneeId : null,
+      scopeLabelId: kind === 'label' ? autoPickup.scopeLabelId : null
+    });
+  }
+
+  function setBudget(text: string) {
+    budgetText = text;
+    const parsed = parseBudgetInput(text);
+    budgetError = parsed.error;
+    if (!parsed.error) choose({ dailyBudgetCents: parsed.cents });
+  }
+
+  function syncBudget(value: ProjectAgentAutoPickupInput) {
+    budgetText = budgetInputText(value.dailyBudgetCents);
+    budgetError = '';
   }
 
   function chooseReviewer(id: string) {
@@ -138,6 +250,7 @@
     version = latest.version;
     saved = instructions = latest.instructions;
     savedPickup = autoPickup = autoPickupInput(latest.autoPickup);
+    syncBudget(savedPickup);
     notes = {};
     changes.clear();
   }
@@ -157,7 +270,10 @@
 
   function adoptPickup() {
     const next = autoPickupInput(latest.autoPickup);
-    if (autoPickupEqual(autoPickup, savedPickup)) autoPickup = next;
+    if (autoPickupEqual(autoPickup, savedPickup)) {
+      autoPickup = next;
+      syncBudget(next);
+    }
     savedPickup = next;
   }
 
@@ -172,7 +288,7 @@
   async function save() {
     if (!dirty || problem || outdated || changes.locked || !current) return;
     const sent = $state.snapshot(draft);
-    const data = updateInput(sent, latest, version);
+    const data = updateInput(sent, latest, version, canManageAutoPickup);
     await changes.save(
       (retryKey) =>
         request<ProjectAgentSettings>('/api/v1/projects/{key}/agents', {
@@ -192,13 +308,28 @@
           savedPickup = autoPickupInput(next.autoPickup);
           // Keep what was typed while saving.
           if (instructions === sent.instructions) instructions = next.instructions;
-          if (autoPickupEqual(autoPickup, sent.autoPickup)) autoPickup = savedPickup;
+          if (autoPickupEqual(autoPickup, sent.autoPickup)) {
+            autoPickup = savedPickup;
+            syncBudget(savedPickup);
+          }
           for (const [id, text] of Object.entries(sent.notes)) {
             if (notes[id] === text) delete notes[id];
           }
         }
       }
     );
+  }
+
+  async function requestSave() {
+    if (!dirty || problem || outdated || changes.locked || !current) return;
+    const sent = $state.snapshot(draft);
+    if (canManageAutoPickup && previewNeeded(savedPickup, sent.autoPickup)) {
+      previewDraft = sent.autoPickup;
+      previewMode = !savedPickup.enabled ? 'enable' : 'merge';
+      previewOpen = true;
+      return;
+    }
+    await save();
   }
 
   beforeNavigate(({ cancel, willUnload }) => {
@@ -214,7 +345,7 @@
   aria-label="Agent instructions"
   onsubmit={(event) => {
     event.preventDefault();
-    void save();
+    void requestSave();
   }}
 >
   {#if !writable}
@@ -355,17 +486,22 @@ Never edit generated files by hand.`}
           issue.
         </p>
       </div>
-      {#if writable}
-        <Switch
-          aria-label="Auto-pickup"
-          aria-describedby={`${uid}-pickup-help`}
-          bind:checked={() => autoPickup.enabled, (enabled) => choose({ enabled })}
-        />
-      {:else}
-        <Badge variant="tinted" tone={pickup.enabled ? 'green' : 'gray'} dot>
-          {pickup.enabled ? 'On' : 'Off'}
-        </Badge>
-      {/if}
+      <div class="flex flex-wrap items-center gap-2">
+        <Button variant="outline" size="sm" href={`/p/${projectKey}/agents`}>
+          Open control panel
+        </Button>
+        {#if canManageAutoPickup}
+          <Switch
+            aria-label="Auto-pickup"
+            aria-describedby={`${uid}-pickup-help`}
+            bind:checked={() => autoPickup.enabled, (enabled) => choose({ enabled })}
+          />
+        {:else}
+          <Badge variant="tinted" tone={pickup.enabled ? 'green' : 'gray'} dot>
+            {pickup.enabled ? 'On' : 'Off'}
+          </Badge>
+        {/if}
+      </div>
     </header>
     {#if !latest.available}
       <p class="limit" role="note">
@@ -376,7 +512,13 @@ Never edit generated files by hand.`}
         No agent is allowed in this project yet. An admin chooses the projects of each agent.
       </p>
     {/if}
-    {#if writable}
+    {#if !canManageAutoPickup && writable}
+      <p class="limit note" role="note">
+        Project managers and administrators can change auto-pickup settings. You can still pause or
+        stop active sessions from the Agents panel.
+      </p>
+    {/if}
+    {#if canManageAutoPickup}
       <div class="pickup-row">
         <div class="min-w-0 grow">
           <p class="font-medium">Agent</p>
@@ -565,6 +707,163 @@ Never edit generated files by hand.`}
           }
         />
       </div>
+      <div class="pickup-row">
+        <div class="min-w-0 grow">
+          <p class="font-medium">Consecutive failures before pause</p>
+          <p class="text-muted-foreground">
+            Pause auto-pickup after this many automatic sessions fail in a row.
+          </p>
+        </div>
+        <Select
+          variant="compact"
+          class="pickup-select"
+          label="Consecutive failures before pause"
+          options={failureOptions}
+          bind:value={
+            () => String(autoPickup.failureLimit ?? DEFAULT_FAILURE_LIMIT),
+            (n) => choose({ failureLimit: Number(n) })
+          }
+        />
+      </div>
+      <div class="pickup-row">
+        <div class="min-w-0 grow">
+          <p class="font-medium">Daily budget</p>
+          <p class="text-muted-foreground">
+            Stop starting automatic work once today's projected spend reaches this amount. Leave
+            blank for no daily limit.
+          </p>
+          {#if budgetError}<p class="text-destructive text-xs" role="alert">{budgetError}</p>{/if}
+        </div>
+        <div class="budget-field">
+          <span aria-hidden="true">$</span>
+          <input
+            autocomplete="off"
+            inputmode="decimal"
+            aria-label="Daily budget (USD)"
+            placeholder="No limit"
+            value={budgetText}
+            oninput={(event) => setBudget(event.currentTarget.value)}
+          />
+        </div>
+      </div>
+      <div class="pickup-row">
+        <div class="min-w-0 grow">
+          <p class="font-medium">Grace delay</p>
+          <p class="text-muted-foreground">
+            Wait this long after an issue last changed before picking it up.
+          </p>
+        </div>
+        <Select
+          variant="compact"
+          class="pickup-select"
+          label="Grace delay"
+          options={delayOptions}
+          bind:value={
+            () => String(autoPickup.pickupDelaySeconds ?? 0),
+            (seconds) => choose({ pickupDelaySeconds: Number(seconds) })
+          }
+        />
+      </div>
+      <div class="pickup-row">
+        <div class="min-w-0 grow">
+          <p class="font-medium">Scope</p>
+          <p class="text-muted-foreground">Only pick up issues that match this filter.</p>
+        </div>
+        <Select
+          variant="compact"
+          class="pickup-select"
+          label="Scope"
+          options={scopeKindOptions}
+          bind:value={
+            () => autoPickup.scopeKind ?? 'all', (kind) => chooseScope(kind as AutoPickupScopeKind)
+          }
+        />
+      </div>
+      {#if (autoPickup.scopeKind ?? 'all') === 'type'}
+        <div class="pickup-row">
+          <div class="min-w-0 grow">
+            <p class="font-medium">Issue type</p>
+            <p class="text-muted-foreground">Only pick up issues of this type.</p>
+          </div>
+          <Select
+            variant="compact"
+            class="pickup-select"
+            label="Scope issue type"
+            options={scopeTypeOptions}
+            placeholder="Choose a type"
+            bind:value={
+              () => autoPickup.scopeType ?? '',
+              (type) => choose({ scopeType: type ? (type as AutoPickupScopeType) : null })
+            }
+          />
+        </div>
+      {:else if (autoPickup.scopeKind ?? 'all') === 'epic'}
+        <div class="pickup-row">
+          <div class="min-w-0 grow">
+            <p class="font-medium">Epic</p>
+            <p class="text-muted-foreground">Only pick up children of this epic.</p>
+          </div>
+          <Select
+            variant="compact"
+            class="pickup-select"
+            label="Scope epic"
+            options={epicOptions}
+            searchable
+            placeholder="Choose an epic"
+            bind:value={
+              () => autoPickup.scopeEpicId ?? '', (id) => choose({ scopeEpicId: id || null })
+            }
+          />
+        </div>
+      {:else if (autoPickup.scopeKind ?? 'all') === 'assignee'}
+        <div class="pickup-row">
+          <div class="min-w-0 grow">
+            <p class="font-medium">Assignee</p>
+            <p class="text-muted-foreground">Only pick up issues assigned to this person.</p>
+          </div>
+          <Select
+            variant="compact"
+            class="pickup-select"
+            label="Scope assignee"
+            options={peopleOptions}
+            placeholder="Choose a person"
+            bind:value={
+              () => autoPickup.scopeAssigneeId ?? '',
+              (id) => choose({ scopeAssigneeId: id || null })
+            }
+          />
+        </div>
+      {:else if (autoPickup.scopeKind ?? 'all') === 'label'}
+        <div class="pickup-row">
+          <div class="min-w-0 grow">
+            <p class="font-medium">Label</p>
+            <p class="text-muted-foreground">Only pick up issues with this label.</p>
+          </div>
+          <Select
+            variant="compact"
+            class="pickup-select"
+            label="Scope label"
+            options={labelOptions}
+            placeholder="Choose a label"
+            bind:value={
+              () => autoPickup.scopeLabelId ?? '', (id) => choose({ scopeLabelId: id || null })
+            }
+          />
+        </div>
+      {/if}
+      <div class="pickup-row">
+        <div class="min-w-0 grow">
+          <p class="font-medium">Active sprint only</p>
+          <p class="text-muted-foreground">Skip issues that are not in an active sprint.</p>
+        </div>
+        <Switch
+          aria-label="Active sprint only"
+          bind:checked={
+            () => Boolean(autoPickup.activeSprintOnly),
+            (activeSprintOnly) => choose({ activeSprintOnly })
+          }
+        />
+      </div>
     {:else if pickup.enabled}
       <dl class="pickup-facts">
         <dt>Agent</dt>
@@ -609,6 +908,18 @@ Never edit generated files by hand.`}
             ? 'It is in a done column'
             : 'It is in a done column or its agent session is done'}
         </dd>
+        <dt>Consecutive failures before pause</dt>
+        <dd>{pickup.failureLimit}</dd>
+        <dt>Daily budget</dt>
+        <dd>
+          {pickup.dailyBudgetCents ? formatCents(pickup.dailyBudgetCents) : 'No daily limit'}
+        </dd>
+        <dt>Grace delay</dt>
+        <dd>{delayLabel(pickup.pickupDelaySeconds)}</dd>
+        <dt>Scope</dt>
+        <dd>{pickupScopeLabel}</dd>
+        <dt>Active sprint only</dt>
+        <dd>{pickup.activeSprintOnly ? 'Yes' : 'No'}</dd>
       </dl>
     {/if}
     <ul class="pickup-notes">
@@ -621,13 +932,13 @@ Never edit generated files by hand.`}
           Sessions are recorded under the name of {pickup.enabledBy.name}, who last saved
           auto-pickup.
         </li>
-      {:else if writable}
+      {:else if canManageAutoPickup}
         <li>Sessions are recorded under the name of the person who last saved auto-pickup.</li>
       {/if}
     </ul>
   </section>
 
-  {#if writable}
+  {#if writable || canManageAutoPickup}
     <div class="save-bar">
       {#if outdated}
         <p role="alert" class="mr-auto">
@@ -655,6 +966,16 @@ Never edit generated files by hand.`}
     </div>
   {/if}
 </form>
+
+{#if previewOpen && previewDraft}
+  <EnablePickupDialog
+    bind:open={previewOpen}
+    {projectKey}
+    draft={previewDraft}
+    mode={previewMode}
+    confirm={save}
+  />
+{/if}
 
 <style>
   .card-head {
@@ -734,6 +1055,38 @@ Never edit generated files by hand.`}
   }
   .text-warning {
     color: var(--amber);
+  }
+  .limit.note {
+    color: var(--muted-foreground);
+  }
+  .budget-field {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 240px;
+    max-width: 100%;
+    height: 30px;
+    padding: 0 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--background);
+  }
+  .budget-field:focus-within {
+    outline: 2px solid var(--ring);
+    outline-offset: -1px;
+  }
+  .budget-field > span {
+    color: var(--muted-foreground);
+  }
+  .budget-field input {
+    width: 100%;
+    min-width: 0;
+    height: 100%;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--foreground);
+    font-variant-numeric: tabular-nums;
   }
   .pickup-facts {
     display: grid;

@@ -181,6 +181,7 @@
       {openIssue}
       {createIssue}
       move={movable(issues[0]) ? () => move(anchor, issues[0]) : undefined}
+      {refresh}
       {close}
       {submit}
       feedback={(message) => {

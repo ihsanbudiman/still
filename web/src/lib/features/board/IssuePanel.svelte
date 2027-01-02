@@ -457,7 +457,14 @@
             {const target = $derived({ kind: 'issue' as const, id: issue.id })}
             <RichDraft options={directory} {target} description={issue} {refresh} {saved} />
             <Attachments options={directory} {target} {refresh} />
-            <Delegation {projectId} issueId={issue.id} {refresh} {openIssue} {suspended} />
+            <Delegation
+              {projectId}
+              projectKey={board.project.key}
+              issueId={issue.id}
+              {refresh}
+              {openIssue}
+              {suspended}
+            />
             <Children
               {issue}
               options={directory}

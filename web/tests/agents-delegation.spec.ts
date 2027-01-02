@@ -25,6 +25,8 @@ function sessionFrom(
     agent,
     state,
     role: 'worker',
+    origin: 'manual',
+    cycle: 1,
     reviewRound: 0,
     tool: 'claude-code',
     provider: 'anthropic',
@@ -76,7 +78,8 @@ test('hide empty agent section, collapse finished runs, reply to questions and s
             paused: false
           }
         ],
-        session
+        session,
+        held: false
       };
       return route.fulfill({ status: 200, json: out });
     }

@@ -438,7 +438,71 @@ func save(ctx context.Context, tx *change.Tx, events []change.Transition, move *
 			}
 		}
 	}
-	return updateIssues(ctx, tx, params, events)
+	if err := updateIssues(ctx, tx, params, events); err != nil {
+		return err
+	}
+	origin := change.OriginFrom(ctx)
+	if origin != change.Agent {
+		for j := range events {
+			before, after := events[j].Before, events[j].After
+			if before == nil || strings.EqualFold(before.ColumnID, after.ColumnID) {
+				continue
+			}
+			if err := cancelStaleQueuedAutoOnMove(ctx, tx, before.ID, after.ColumnID); err != nil {
+				return err
+			}
+			if origin == change.GitHub {
+				continue
+			}
+			var pickup, review *string
+			if err := tx.DB().QueryRow(ctx, `SELECT column_id::text,review_column_id::text FROM project_agent_auto_pickup WHERE project_id=$1`,
+				tx.ProjectID).Scan(&pickup, &review); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			rearmed := (pickup != nil && strings.EqualFold(*pickup, after.ColumnID)) ||
+				(review != nil && strings.EqualFold(*review, after.ColumnID))
+			if rearmed {
+				if _, err := tx.DB().Exec(ctx, `UPDATE issues SET agent_rearmed_at=statement_timestamp() WHERE project_id=$1 AND id=$2`,
+					tx.ProjectID, before.ID); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// cancelStaleQueuedAutoOnMove stops queued automatic sessions whose expected
+// lane no longer matches the column a person moved the issue to.
+func cancelStaleQueuedAutoOnMove(ctx context.Context, tx *change.Tx, issueID, columnID string) error {
+	rows, err := tx.DB().Query(ctx, `WITH stopped AS (
+			UPDATE agent_sessions s SET state='stopped',finished_at=statement_timestamp(),updated_at=statement_timestamp(),
+				version=s.version+1,cancelled_before_start=true,leased_until=NULL,due_at=statement_timestamp(),failures=0
+			FROM project_agent_auto_pickup p
+			WHERE p.project_id=s.project_id
+				AND s.project_id=$1 AND s.issue_id=$2 AND s.state='queued' AND s.origin='auto' AND s.started_at IS NULL
+				AND NOT (
+					(s.role='review' AND p.review_column_id IS NOT NULL AND p.review_column_id=$3::uuid)
+					OR (s.role='worker' AND s.review_round>0 AND p.in_progress_column_id IS NOT NULL AND p.in_progress_column_id=$3::uuid)
+					OR (s.role='worker' AND s.review_round=0 AND (
+						(p.column_id IS NOT NULL AND p.column_id=$3::uuid)
+						OR (p.in_progress_column_id IS NOT NULL AND p.in_progress_column_id=$3::uuid)))
+				)
+			RETURNING s.id,s.workspace_id,s.project_id
+		), revoked AS (
+			UPDATE agent_session_tokens SET revoked_at=statement_timestamp()
+			WHERE session_id IN (SELECT id FROM stopped) AND revoked_at IS NULL
+		), noted AS (
+			INSERT INTO agent_activities(workspace_id,project_id,session_id,seq,kind,body,author_id)
+			SELECT workspace_id,project_id,id,(SELECT coalesce(max(seq),0)+1 FROM agent_activities a WHERE a.session_id=stopped.id),
+				'note','Cancelled because the issue was moved to another column.',$4 FROM stopped
+		)
+		SELECT id FROM stopped`, tx.ProjectID, issueID, columnID, tx.Actor.UserID)
+	if err != nil {
+		return err
+	}
+	_, err = pgx.CollectRows(rows, pgx.RowTo[string])
+	return err
 }
 
 func updateIssues(ctx context.Context, tx *change.Tx, params []store.UpdateIssueParams, events []change.Transition) error {

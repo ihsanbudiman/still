@@ -50,6 +50,9 @@ type Options struct {
 	rateLimitBackoff time.Duration
 	// maxRateLimitRetries bounds consecutive provider 429 retries per session.
 	maxRateLimitRetries int
+	// mergeRetryCount and mergeRetryWait bound waiting for pending checks before merge.
+	mergeRetryCount int
+	mergeRetryWait  time.Duration
 	// archives limits the size of all repositories of a session together.
 	archives int
 }
@@ -81,6 +84,12 @@ func New(a *agents.Service, g *github.Service, o Options) *Worker {
 	set(&o.rateLimitBackoff, 15*time.Second)
 	if o.maxRateLimitRetries == 0 {
 		o.maxRateLimitRetries = 12
+	}
+	if o.mergeRetryCount == 0 {
+		o.mergeRetryCount = 4
+	}
+	if o.mergeRetryWait == 0 {
+		o.mergeRetryWait = 15 * time.Second
 	}
 	if o.archives == 0 {
 		o.archives = maxArchiveBytes

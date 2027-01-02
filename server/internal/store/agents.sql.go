@@ -134,6 +134,7 @@ SELECT DISTINCT ON (r.repository_id)
     r.repository_id,
     r.full_name,
     r.branch::text AS branch,
+    coalesce(r.pull_url, '')::text AS pull_url,
     (CASE WHEN EXISTS (
         SELECT 1 FROM agent_session_repositories b
         JOIN agent_sessions bs ON bs.project_id = b.project_id AND bs.id = b.session_id
@@ -161,6 +162,7 @@ type LatestIssueSessionBranchesRow struct {
 	RepositoryID int64  `json:"repository_id"`
 	FullName     string `json:"full_name"`
 	Branch       string `json:"branch"`
+	PullUrl      string `json:"pull_url"`
 	StackedBase  string `json:"stacked_base"`
 }
 
@@ -179,6 +181,7 @@ func (q *Queries) LatestIssueSessionBranches(ctx context.Context, arg LatestIssu
 			&i.RepositoryID,
 			&i.FullName,
 			&i.Branch,
+			&i.PullUrl,
 			&i.StackedBase,
 		); err != nil {
 			return nil, err
@@ -358,7 +361,7 @@ FROM issue_links l
 JOIN issues b ON b.project_id = l.project_id AND b.id = l.source_id AND b.deleted_at IS NULL
 JOIN LATERAL (
     SELECT s.id, s.state FROM agent_sessions s
-    WHERE s.project_id = b.project_id AND s.issue_id = b.id AND s.role = 'worker'
+    WHERE s.project_id = b.project_id AND s.issue_id = b.id AND s.role = 'worker' AND NOT s.cancelled_before_start
     ORDER BY s.created_at DESC, s.id DESC
     LIMIT 1
 ) latest ON latest.state = 'done'
@@ -413,234 +416,47 @@ func (q *Queries) ListBlockerSessionBranches(ctx context.Context, arg ListBlocke
 	return items, nil
 }
 
-const listEligibleAutoPickupIssues = `-- name: ListEligibleAutoPickupIssues :many
-SELECT i.id,
-    (SELECT count(*) FROM issue_links l
-        JOIN issues b ON b.project_id = l.project_id AND b.id = l.source_id AND b.deleted_at IS NULL
-        WHERE l.project_id = i.project_id AND l.target_id = i.id AND l.kind = 'blocks' AND l.deleted_at IS NULL
-    ) AS blockers
-FROM issues i
-WHERE i.project_id = $1
-  AND i.deleted_at IS NULL
-  AND i.column_id = $2::uuid
-  AND i.type <> 'epic'
-  AND NOT EXISTS (
-      SELECT 1 FROM agent_sessions s
-      WHERE s.project_id = i.project_id AND s.issue_id = i.id
-  )
-  AND NOT EXISTS (
-      SELECT 1
-      FROM issue_links l
-      JOIN issues b ON b.project_id = l.project_id AND b.id = l.source_id AND b.deleted_at IS NULL
-      JOIN columns bc ON bc.project_id = b.project_id AND bc.id = b.column_id
-      WHERE l.project_id = i.project_id
-        AND l.target_id = i.id
-        AND l.kind = 'blocks'
-        AND l.deleted_at IS NULL
-        AND bc.category <> 'done'
-        AND (
-            $3::text = 'done_column'
-            OR NOT coalesce((
-                SELECT ls.state = 'done' AND (ls.review_verdict IS NULL OR ls.review_verdict = 'approved')
-                FROM agent_sessions ls
-                WHERE ls.project_id = b.project_id AND ls.issue_id = b.id
-                ORDER BY ls.created_at DESC, ls.id DESC
-                LIMIT 1
-            ), false)
-        )
-  )
-ORDER BY i.rank, i.created_at, i.id
-LIMIT $4::integer
-`
-
-type ListEligibleAutoPickupIssuesParams struct {
-	ProjectID   string `json:"project_id"`
-	ColumnID    string `json:"column_id"`
-	BlockerMode string `json:"blocker_mode"`
-	Slots       int32  `json:"slots"`
-}
-
-type ListEligibleAutoPickupIssuesRow struct {
-	ID       string `json:"id"`
-	Blockers int64  `json:"blockers"`
-}
-
-// A link is stored once, from the issue that blocks to the one it blocks. An issue
-// that ever had a session is left alone, so a failure is never repeated by itself.
-func (q *Queries) ListEligibleAutoPickupIssues(ctx context.Context, arg ListEligibleAutoPickupIssuesParams) ([]ListEligibleAutoPickupIssuesRow, error) {
-	rows, err := q.db.Query(ctx, listEligibleAutoPickupIssues,
-		arg.ProjectID,
-		arg.ColumnID,
-		arg.BlockerMode,
-		arg.Slots,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListEligibleAutoPickupIssuesRow{}
-	for rows.Next() {
-		var i ListEligibleAutoPickupIssuesRow
-		if err := rows.Scan(&i.ID, &i.Blockers); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listEligibleReviewPickupIssues = `-- name: ListEligibleReviewPickupIssues :many
-SELECT i.id,
-    (SELECT count(*)::integer FROM agent_sessions rs
-        WHERE rs.project_id = i.project_id AND rs.issue_id = i.id AND rs.role = 'review' AND rs.state = 'done'
-    ) AS prior_reviews
-FROM issues i
-JOIN LATERAL (
-    SELECT s.role, s.state FROM agent_sessions s
-    WHERE s.project_id = i.project_id AND s.issue_id = i.id
-    ORDER BY s.created_at DESC, s.id DESC
-    LIMIT 1
-) latest ON latest.role = 'worker' AND latest.state = 'done'
-WHERE i.project_id = $1
-  AND i.deleted_at IS NULL
-  AND i.column_id = $2::uuid
-  AND i.type <> 'epic'
-  AND NOT EXISTS (
-      SELECT 1 FROM agent_sessions u
-      WHERE u.project_id = i.project_id AND u.issue_id = i.id AND u.state IN ('queued', 'working', 'needs_reply')
-  )
-  AND (
-      SELECT count(*) FROM agent_sessions rs
-      WHERE rs.project_id = i.project_id AND rs.issue_id = i.id AND rs.role = 'review' AND rs.state = 'done'
-  ) < $3::integer
-ORDER BY i.rank, i.created_at, i.id
-LIMIT $4::integer
-`
-
-type ListEligibleReviewPickupIssuesParams struct {
-	ProjectID       string `json:"project_id"`
-	ReviewColumnID  string `json:"review_column_id"`
-	MaxReviewRounds int32  `json:"max_review_rounds"`
-	Slots           int32  `json:"slots"`
-}
-
-type ListEligibleReviewPickupIssuesRow struct {
-	ID           string `json:"id"`
-	PriorReviews int32  `json:"prior_reviews"`
-}
-
-// Issues in the review column whose latest session is a finished worker session
-// and that have not exhausted max_review_rounds.
-func (q *Queries) ListEligibleReviewPickupIssues(ctx context.Context, arg ListEligibleReviewPickupIssuesParams) ([]ListEligibleReviewPickupIssuesRow, error) {
-	rows, err := q.db.Query(ctx, listEligibleReviewPickupIssues,
-		arg.ProjectID,
-		arg.ReviewColumnID,
-		arg.MaxReviewRounds,
-		arg.Slots,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListEligibleReviewPickupIssuesRow{}
-	for rows.Next() {
-		var i ListEligibleReviewPickupIssuesRow
-		if err := rows.Scan(&i.ID, &i.PriorReviews); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listEligibleReworkPickupIssues = `-- name: ListEligibleReworkPickupIssues :many
-SELECT i.id, latest.review_round::integer AS review_round
-FROM issues i
-JOIN LATERAL (
-    SELECT s.role, s.state, s.review_verdict, s.review_round FROM agent_sessions s
-    WHERE s.project_id = i.project_id AND s.issue_id = i.id
-    ORDER BY s.created_at DESC, s.id DESC
-    LIMIT 1
-) latest ON latest.role = 'review' AND latest.state = 'done' AND latest.review_verdict = 'changes_requested'
-WHERE i.project_id = $1
-  AND i.deleted_at IS NULL
-  AND i.column_id = $2::uuid
-  AND i.type <> 'epic'
-  AND latest.review_round < $3::integer
-  AND NOT EXISTS (
-      SELECT 1 FROM agent_sessions u
-      WHERE u.project_id = i.project_id AND u.issue_id = i.id AND u.state IN ('queued', 'working', 'needs_reply')
-  )
-ORDER BY i.rank, i.created_at, i.id
-LIMIT $4::integer
-`
-
-type ListEligibleReworkPickupIssuesParams struct {
-	ProjectID          string `json:"project_id"`
-	InProgressColumnID string `json:"in_progress_column_id"`
-	MaxReviewRounds    int32  `json:"max_review_rounds"`
-	Slots              int32  `json:"slots"`
-}
-
-type ListEligibleReworkPickupIssuesRow struct {
-	ID          string `json:"id"`
-	ReviewRound int32  `json:"review_round"`
-}
-
-// Issues sent back to in-progress by a reviewer that still have review rounds left.
-func (q *Queries) ListEligibleReworkPickupIssues(ctx context.Context, arg ListEligibleReworkPickupIssuesParams) ([]ListEligibleReworkPickupIssuesRow, error) {
-	rows, err := q.db.Query(ctx, listEligibleReworkPickupIssues,
-		arg.ProjectID,
-		arg.InProgressColumnID,
-		arg.MaxReviewRounds,
-		arg.Slots,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListEligibleReworkPickupIssuesRow{}
-	for rows.Next() {
-		var i ListEligibleReworkPickupIssuesRow
-		if err := rows.Scan(&i.ID, &i.ReviewRound); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listEnabledAutoPickupProjects = `-- name: ListEnabledAutoPickupProjects :many
 SELECT project_id, workspace_id, enabled_by, agent_id, column_id,
        in_progress_column_id, review_column_id, done_column_id,
-       reviewer_agent_id, blocker_mode, max_review_rounds, merge_on_approve
+       reviewer_agent_id, blocker_mode, max_review_rounds, merge_on_approve,
+       paused_at, paused_by, paused_reason, failure_limit, failures_since,
+       last_error, last_error_at, daily_budget_cents, pickup_delay_seconds,
+       scope_kind, scope_type, scope_epic_id, scope_assignee_id, scope_label_id,
+       active_sprint_only
 FROM project_agent_auto_pickup
 WHERE enabled
 ORDER BY workspace_id, project_id
 `
 
 type ListEnabledAutoPickupProjectsRow struct {
-	ProjectID          string  `json:"project_id"`
-	WorkspaceID        string  `json:"workspace_id"`
-	EnabledBy          string  `json:"enabled_by"`
-	AgentID            *string `json:"agent_id"`
-	ColumnID           *string `json:"column_id"`
-	InProgressColumnID *string `json:"in_progress_column_id"`
-	ReviewColumnID     *string `json:"review_column_id"`
-	DoneColumnID       *string `json:"done_column_id"`
-	ReviewerAgentID    *string `json:"reviewer_agent_id"`
-	BlockerMode        string  `json:"blocker_mode"`
-	MaxReviewRounds    int32   `json:"max_review_rounds"`
-	MergeOnApprove     bool    `json:"merge_on_approve"`
+	ProjectID          string             `json:"project_id"`
+	WorkspaceID        string             `json:"workspace_id"`
+	EnabledBy          string             `json:"enabled_by"`
+	AgentID            *string            `json:"agent_id"`
+	ColumnID           *string            `json:"column_id"`
+	InProgressColumnID *string            `json:"in_progress_column_id"`
+	ReviewColumnID     *string            `json:"review_column_id"`
+	DoneColumnID       *string            `json:"done_column_id"`
+	ReviewerAgentID    *string            `json:"reviewer_agent_id"`
+	BlockerMode        string             `json:"blocker_mode"`
+	MaxReviewRounds    int32              `json:"max_review_rounds"`
+	MergeOnApprove     bool               `json:"merge_on_approve"`
+	PausedAt           pgtype.Timestamptz `json:"paused_at"`
+	PausedBy           *string            `json:"paused_by"`
+	PausedReason       pgtype.Text        `json:"paused_reason"`
+	FailureLimit       int32              `json:"failure_limit"`
+	FailuresSince      pgtype.Timestamptz `json:"failures_since"`
+	LastError          string             `json:"last_error"`
+	LastErrorAt        pgtype.Timestamptz `json:"last_error_at"`
+	DailyBudgetCents   pgtype.Int4        `json:"daily_budget_cents"`
+	PickupDelaySeconds int32              `json:"pickup_delay_seconds"`
+	ScopeKind          string             `json:"scope_kind"`
+	ScopeType          pgtype.Text        `json:"scope_type"`
+	ScopeEpicID        *string            `json:"scope_epic_id"`
+	ScopeAssigneeID    *string            `json:"scope_assignee_id"`
+	ScopeLabelID       *string            `json:"scope_label_id"`
+	ActiveSprintOnly   bool               `json:"active_sprint_only"`
 }
 
 func (q *Queries) ListEnabledAutoPickupProjects(ctx context.Context) ([]ListEnabledAutoPickupProjectsRow, error) {
@@ -665,6 +481,21 @@ func (q *Queries) ListEnabledAutoPickupProjects(ctx context.Context) ([]ListEnab
 			&i.BlockerMode,
 			&i.MaxReviewRounds,
 			&i.MergeOnApprove,
+			&i.PausedAt,
+			&i.PausedBy,
+			&i.PausedReason,
+			&i.FailureLimit,
+			&i.FailuresSince,
+			&i.LastError,
+			&i.LastErrorAt,
+			&i.DailyBudgetCents,
+			&i.PickupDelaySeconds,
+			&i.ScopeKind,
+			&i.ScopeType,
+			&i.ScopeEpicID,
+			&i.ScopeAssigneeID,
+			&i.ScopeLabelID,
+			&i.ActiveSprintOnly,
 		); err != nil {
 			return nil, err
 		}
@@ -680,20 +511,20 @@ const listIssueBlockers = `-- name: ListIssueBlockers :many
 SELECT b.id, (p.key || '-' || b.number)::text AS issue_key, b.title, c.name AS column_name, c.category,
     coalesce((
         SELECT s.state FROM agent_sessions s
-        WHERE s.project_id = b.project_id AND s.issue_id = b.id
+        WHERE s.project_id = b.project_id AND s.issue_id = b.id AND NOT s.cancelled_before_start
         ORDER BY s.created_at DESC, s.id DESC
         LIMIT 1
     ), '')::text AS session_state,
     coalesce((
         SELECT s.role = 'review' AND s.state = 'done' AND s.review_verdict = 'approved'
         FROM agent_sessions s
-        WHERE s.project_id = b.project_id AND s.issue_id = b.id
+        WHERE s.project_id = b.project_id AND s.issue_id = b.id AND NOT s.cancelled_before_start
         ORDER BY s.created_at DESC, s.id DESC
         LIMIT 1
     ), false)::boolean AS review_approved,
     coalesce((
         SELECT s.review_verdict FROM agent_sessions s
-        WHERE s.project_id = b.project_id AND s.issue_id = b.id
+        WHERE s.project_id = b.project_id AND s.issue_id = b.id AND NOT s.cancelled_before_start
         ORDER BY s.created_at DESC, s.id DESC
         LIMIT 1
     ), '')::text AS review_verdict

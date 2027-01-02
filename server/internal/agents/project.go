@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -13,6 +14,7 @@ import (
 	"still/internal/api"
 	"still/internal/auth"
 	"still/internal/change"
+	"still/internal/httpx"
 	"still/internal/projects"
 )
 
@@ -88,17 +90,60 @@ func registerProject(mux *http.ServeMux, s *Service) {
 	}))
 	mux.HandleFunc("PUT "+path, auth.RequireBrowser(s.pool, func(w http.ResponseWriter, r *http.Request) {
 		var in api.UpdateProjectAgentsInput
-		change.Write(w, r, s.pool, change.Mutation{
+		if !httpx.Decode(w, r, &in,
+			"autoPickup.agentId",
+			"autoPickup.columnId",
+			"autoPickup.inProgressColumnId",
+			"autoPickup.reviewColumnId",
+			"autoPickup.doneColumnId",
+			"autoPickup.reviewerAgentId",
+			"autoPickup.dailyBudgetCents",
+			"autoPickup.scopeType",
+			"autoPickup.scopeEpicId",
+			"autoPickup.scopeAssigneeId",
+			"autoPickup.scopeLabelId",
+		) {
+			return
+		}
+		change.WritePrepared(w, r, s.pool, change.Mutation{
 			Input: &in, Permission: issueWrite, Status: http.StatusOK, Resolve: projects.ResolveByKey(r.PathValue("key")),
-			Nullable: []string{
-				"autoPickup.agentId",
-				"autoPickup.columnId",
-				"autoPickup.inProgressColumnId",
-				"autoPickup.reviewColumnId",
-				"autoPickup.doneColumnId",
-				"autoPickup.reviewerAgentId",
+			CheckReplay: func(ctx context.Context, tx *change.Tx, _ json.RawMessage) error {
+				if in.AutoPickup == nil {
+					return nil
+				}
+				before, err := loadAutoPickup(ctx, tx)
+				if err != nil {
+					return err
+				}
+				if autoPickupDiffers(in.AutoPickup, before) {
+					return tx.Check(ctx, tx.ProjectID, "project.manage")
+				}
+				return nil
 			},
 			Apply: func(ctx context.Context, tx *change.Tx) (any, error) { return s.updateProjectAgents(ctx, tx, in) },
+		})
+	}))
+	mux.HandleFunc("GET "+path+"/activity", auth.RequireBrowser(s.pool, func(w http.ResponseWriter, r *http.Request) {
+		change.Read(w, r, s.pool, func(ctx context.Context, tx *change.Tx) (any, error) { return s.activity(ctx, tx, r) })
+	}))
+	mux.HandleFunc("GET "+path+"/sessions", auth.RequireBrowser(s.pool, func(w http.ResponseWriter, r *http.Request) {
+		change.Read(w, r, s.pool, func(ctx context.Context, tx *change.Tx) (any, error) { return s.sessionHistory(ctx, tx, r) })
+	}))
+	mux.HandleFunc("GET "+path+"/preview", auth.RequireBrowser(s.pool, func(w http.ResponseWriter, r *http.Request) {
+		change.Read(w, r, s.pool, func(ctx context.Context, tx *change.Tx) (any, error) { return s.preview(ctx, tx, r) })
+	}))
+	mux.HandleFunc("PUT "+path+"/paused", auth.RequireBrowser(s.pool, func(w http.ResponseWriter, r *http.Request) {
+		var in api.SetProjectAgentsPausedInput
+		change.Write(w, r, s.pool, change.Mutation{
+			Input: &in, Permission: issueWrite, Status: http.StatusOK, Resolve: projects.ResolveByKey(r.PathValue("key")),
+			Apply: func(ctx context.Context, tx *change.Tx) (any, error) { return s.pauseProject(ctx, tx, in) },
+		})
+	}))
+	mux.HandleFunc("POST "+path+"/tick", auth.RequireBrowser(s.pool, func(w http.ResponseWriter, r *http.Request) {
+		var in api.EmptyAction
+		change.Write(w, r, s.pool, change.Mutation{
+			Input: &in, Permission: issueWrite, Status: http.StatusOK, Resolve: projects.ResolveByKey(r.PathValue("key")),
+			Apply: func(ctx context.Context, tx *change.Tx) (any, error) { return s.tickProject(ctx, tx, r) },
 		})
 	}))
 }
@@ -188,6 +233,12 @@ func (s *Service) updateProjectAgents(ctx context.Context, tx *change.Tx, in api
 	if before.Version != in.ExpectedVersion {
 		return nil, change.Conflict("version_conflict", "These instructions have changed. Refresh and try again.")
 	}
+	pickupChanged := in.AutoPickup != nil && autoPickupDiffers(in.AutoPickup, before.AutoPickup)
+	if pickupChanged {
+		if err := tx.Check(ctx, tx.ProjectID, "project.manage"); err != nil {
+			return nil, err
+		}
+	}
 	described := 0
 	for _, r := range before.Repositories {
 		text, given := notes[r.Id]
@@ -205,8 +256,8 @@ func (s *Service) updateProjectAgents(ctx context.Context, tx *change.Tx, in api
 		return nil, change.Conflict("repositories_changed", "The linked repositories have changed. Refresh and try again.")
 	}
 	pickup := ""
-	if in.AutoPickup != nil {
-		if pickup, err = saveAutoPickup(ctx, tx, *in.AutoPickup, before); err != nil {
+	if pickupChanged {
+		if pickup, err = s.saveAutoPickup(ctx, tx, *in.AutoPickup, before); err != nil {
 			return nil, err
 		}
 	}
@@ -233,4 +284,58 @@ func (s *Service) updateProjectAgents(ctx context.Context, tx *change.Tx, in api
 		return nil, err
 	}
 	return s.loadProjectAgents(ctx, tx)
+}
+
+func autoPickupDiffers(in *api.ProjectAgentAutoPickupInput, cur api.ProjectAgentAutoPickup) bool {
+	sameStr := func(a, b *string) bool {
+		if a == nil || b == nil {
+			return a == nil && b == nil
+		}
+		return strings.EqualFold(*a, *b)
+	}
+	if in.Enabled != cur.Enabled || !sameStr(in.AgentId, cur.AgentId) || !sameStr(in.ColumnId, cur.ColumnId) ||
+		!sameStr(in.InProgressColumnId, cur.InProgressColumnId) || !sameStr(in.ReviewColumnId, cur.ReviewColumnId) ||
+		!sameStr(in.DoneColumnId, cur.DoneColumnId) || !sameStr(in.ReviewerAgentId, cur.ReviewerAgentId) ||
+		in.MaxConcurrent != cur.MaxConcurrent || in.BlockerMode != cur.BlockerMode {
+		return true
+	}
+	if in.MaxReviewRounds != nil && *in.MaxReviewRounds != cur.MaxReviewRounds {
+		return true
+	}
+	if in.MergeOnApprove != nil && *in.MergeOnApprove != cur.MergeOnApprove {
+		return true
+	}
+	if in.FailureLimit != nil && *in.FailureLimit != cur.FailureLimit {
+		return true
+	}
+	if (in.DailyBudgetCents == nil) != (cur.DailyBudgetCents == nil) ||
+		(in.DailyBudgetCents != nil && *in.DailyBudgetCents != *cur.DailyBudgetCents) {
+		return true
+	}
+	if in.PickupDelaySeconds != nil && *in.PickupDelaySeconds != cur.PickupDelaySeconds {
+		return true
+	}
+	if in.ActiveSprintOnly != nil && *in.ActiveSprintOnly != cur.ActiveSprintOnly {
+		return true
+	}
+	if in.ScopeKind != nil {
+		if *in.ScopeKind != cur.ScopeKind {
+			return true
+		}
+		var st *string
+		if cur.ScopeType != nil {
+			v := string(*cur.ScopeType)
+			st = &v
+		}
+		var inSt *string
+		if in.ScopeType != nil {
+			v := string(*in.ScopeType)
+			inSt = &v
+		}
+		if !sameStr(inSt, st) || !sameStr(in.ScopeEpicId, cur.ScopeEpicId) ||
+			!sameStr(in.ScopeAssigneeId, cur.ScopeAssigneeId) || !sameStr(in.ScopeLabelId, cur.ScopeLabelId) {
+			return true
+		}
+	}
+	return false
 }

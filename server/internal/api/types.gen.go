@@ -10,6 +10,27 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AdminAutoPickupProjectPausedReason.
+const (
+	AdminPausedReasonBudget   AdminAutoPickupProjectPausedReason = "budget"
+	AdminPausedReasonFailures AdminAutoPickupProjectPausedReason = "failures"
+	AdminPausedReasonManual   AdminAutoPickupProjectPausedReason = "manual"
+)
+
+// Valid indicates whether the value is a known member of the AdminAutoPickupProjectPausedReason enum.
+func (e AdminAutoPickupProjectPausedReason) Valid() bool {
+	switch e {
+	case AdminPausedReasonBudget:
+		return true
+	case AdminPausedReasonFailures:
+		return true
+	case AdminPausedReasonManual:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AgentActivityKind.
 const (
 	AgentActivityAction   AgentActivityKind = "action"
@@ -34,6 +55,48 @@ func (e AgentActivityKind) Valid() bool {
 	case AgentActivityReply:
 		return true
 	case AgentActivityResult:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentNextActionKind.
+const (
+	AgentActionResume         AgentNextActionKind = "resume"
+	AgentActionResumeAndRetry AgentNextActionKind = "resume_and_retry"
+	AgentActionRetryMerge     AgentNextActionKind = "retry_merge"
+	AgentActionRetryReview    AgentNextActionKind = "retry_review"
+	AgentActionRetryWorker    AgentNextActionKind = "retry_worker"
+	AgentActionRunAnyway      AgentNextActionKind = "run_anyway"
+	AgentActionSendToReview   AgentNextActionKind = "send_to_review"
+	AgentActionStartReview    AgentNextActionKind = "start_review"
+	AgentActionStartRework    AgentNextActionKind = "start_rework"
+	AgentActionStop           AgentNextActionKind = "stop"
+)
+
+// Valid indicates whether the value is a known member of the AgentNextActionKind enum.
+func (e AgentNextActionKind) Valid() bool {
+	switch e {
+	case AgentActionResume:
+		return true
+	case AgentActionResumeAndRetry:
+		return true
+	case AgentActionRetryMerge:
+		return true
+	case AgentActionRetryReview:
+		return true
+	case AgentActionRetryWorker:
+		return true
+	case AgentActionRunAnyway:
+		return true
+	case AgentActionSendToReview:
+		return true
+	case AgentActionStartReview:
+		return true
+	case AgentActionStartRework:
+		return true
+	case AgentActionStop:
 		return true
 	default:
 		return false
@@ -88,6 +151,45 @@ func (e AgentSandboxProvider) Valid() bool {
 	case SandboxInstaBox:
 		return true
 	case SandboxOpenSandbox:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentSessionOrigin.
+const (
+	AgentSessionOriginAuto    AgentSessionOrigin = "auto"
+	AgentSessionOriginComment AgentSessionOrigin = "comment"
+	AgentSessionOriginManual  AgentSessionOrigin = "manual"
+)
+
+// Valid indicates whether the value is a known member of the AgentSessionOrigin enum.
+func (e AgentSessionOrigin) Valid() bool {
+	switch e {
+	case AgentSessionOriginAuto:
+		return true
+	case AgentSessionOriginComment:
+		return true
+	case AgentSessionOriginManual:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentSessionOutcome.
+const (
+	AgentOutcomeBlocked     AgentSessionOutcome = "blocked"
+	AgentOutcomeMergeFailed AgentSessionOutcome = "merge_failed"
+)
+
+// Valid indicates whether the value is a known member of the AgentSessionOutcome enum.
+func (e AgentSessionOutcome) Valid() bool {
+	switch e {
+	case AgentOutcomeBlocked:
+		return true
+	case AgentOutcomeMergeFailed:
 		return true
 	default:
 		return false
@@ -166,6 +268,27 @@ func (e AgentStep) Valid() bool {
 	case AgentStepResult:
 		return true
 	case AgentStepStart:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentStopSessions.
+const (
+	StopSessionsAll       AgentStopSessions = "all"
+	StopSessionsAutomatic AgentStopSessions = "automatic"
+	StopSessionsNone      AgentStopSessions = "none"
+)
+
+// Valid indicates whether the value is a known member of the AgentStopSessions enum.
+func (e AgentStopSessions) Valid() bool {
+	switch e {
+	case StopSessionsAll:
+		return true
+	case StopSessionsAutomatic:
+		return true
+	case StopSessionsNone:
 		return true
 	default:
 		return false
@@ -376,6 +499,33 @@ func (e AutoPickupBlockerMode) Valid() bool {
 	case AutoPickupBlockerDoneColumn:
 		return true
 	case AutoPickupBlockerSessionDone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AutoPickupScopeKind.
+const (
+	AutoPickupScopeAll      AutoPickupScopeKind = "all"
+	AutoPickupScopeAssignee AutoPickupScopeKind = "assignee"
+	AutoPickupScopeEpic     AutoPickupScopeKind = "epic"
+	AutoPickupScopeLabel    AutoPickupScopeKind = "label"
+	AutoPickupScopeType     AutoPickupScopeKind = "type"
+)
+
+// Valid indicates whether the value is a known member of the AutoPickupScopeKind enum.
+func (e AutoPickupScopeKind) Valid() bool {
+	switch e {
+	case AutoPickupScopeAll:
+		return true
+	case AutoPickupScopeAssignee:
+		return true
+	case AutoPickupScopeEpic:
+		return true
+	case AutoPickupScopeLabel:
+		return true
+	case AutoPickupScopeType:
 		return true
 	default:
 		return false
@@ -703,27 +853,84 @@ func (e GithubRuleEvent) Valid() bool {
 	}
 }
 
+// Defines values for IssueAutoPickupLane.
+const (
+	AutoPickupLaneFresh  IssueAutoPickupLane = "fresh"
+	AutoPickupLaneReview IssueAutoPickupLane = "review"
+	AutoPickupLaneRework IssueAutoPickupLane = "rework"
+)
+
+// Valid indicates whether the value is a known member of the IssueAutoPickupLane enum.
+func (e IssueAutoPickupLane) Valid() bool {
+	switch e {
+	case AutoPickupLaneFresh:
+		return true
+	case AutoPickupLaneReview:
+		return true
+	case AutoPickupLaneRework:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for IssueAutoPickupState.
 const (
-	AutoPickupAtCapacity        IssueAutoPickupState = "at_capacity"
-	AutoPickupPaused            IssueAutoPickupState = "paused"
-	AutoPickupReady             IssueAutoPickupState = "ready"
-	AutoPickupUnavailable       IssueAutoPickupState = "unavailable"
-	AutoPickupWaitingOnBlockers IssueAutoPickupState = "waiting_on_blockers"
+	AutoPickupAgentPaused        IssueAutoPickupState = "agent_paused"
+	AutoPickupAlreadyAttempted   IssueAutoPickupState = "already_attempted"
+	AutoPickupAtCapacity         IssueAutoPickupState = "at_capacity"
+	AutoPickupDailyBudgetReached IssueAutoPickupState = "daily_budget_reached"
+	AutoPickupFlagged            IssueAutoPickupState = "flagged"
+	AutoPickupGraceDelay         IssueAutoPickupState = "grace_delay"
+	AutoPickupOnHold             IssueAutoPickupState = "on_hold"
+	AutoPickupOutOfScope         IssueAutoPickupState = "out_of_scope"
+	AutoPickupPaused             IssueAutoPickupState = "paused"
+	AutoPickupProjectPaused      IssueAutoPickupState = "project_paused"
+	AutoPickupReady              IssueAutoPickupState = "ready"
+	AutoPickupReviewLimitReached IssueAutoPickupState = "review_limit_reached"
+	AutoPickupReviewerPaused     IssueAutoPickupState = "reviewer_paused"
+	AutoPickupUnavailable        IssueAutoPickupState = "unavailable"
+	AutoPickupWaitingForSlot     IssueAutoPickupState = "waiting_for_slot"
+	AutoPickupWaitingOnBlockers  IssueAutoPickupState = "waiting_on_blockers"
+	AutoPickupWorkspacePaused    IssueAutoPickupState = "workspace_paused"
 )
 
 // Valid indicates whether the value is a known member of the IssueAutoPickupState enum.
 func (e IssueAutoPickupState) Valid() bool {
 	switch e {
+	case AutoPickupAgentPaused:
+		return true
+	case AutoPickupAlreadyAttempted:
+		return true
 	case AutoPickupAtCapacity:
+		return true
+	case AutoPickupDailyBudgetReached:
+		return true
+	case AutoPickupFlagged:
+		return true
+	case AutoPickupGraceDelay:
+		return true
+	case AutoPickupOnHold:
+		return true
+	case AutoPickupOutOfScope:
 		return true
 	case AutoPickupPaused:
 		return true
+	case AutoPickupProjectPaused:
+		return true
 	case AutoPickupReady:
+		return true
+	case AutoPickupReviewLimitReached:
+		return true
+	case AutoPickupReviewerPaused:
 		return true
 	case AutoPickupUnavailable:
 		return true
+	case AutoPickupWaitingForSlot:
+		return true
 	case AutoPickupWaitingOnBlockers:
+		return true
+	case AutoPickupWorkspacePaused:
 		return true
 	default:
 		return false
@@ -817,6 +1024,69 @@ func (e Priority) Valid() bool {
 	case Lowest:
 		return true
 	case Medium:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProjectAgentAutoPickupPausedReason.
+const (
+	AutoPickupPausedReasonBudget   ProjectAgentAutoPickupPausedReason = "budget"
+	AutoPickupPausedReasonFailures ProjectAgentAutoPickupPausedReason = "failures"
+	AutoPickupPausedReasonManual   ProjectAgentAutoPickupPausedReason = "manual"
+)
+
+// Valid indicates whether the value is a known member of the ProjectAgentAutoPickupPausedReason enum.
+func (e ProjectAgentAutoPickupPausedReason) Valid() bool {
+	switch e {
+	case AutoPickupPausedReasonBudget:
+		return true
+	case AutoPickupPausedReasonFailures:
+		return true
+	case AutoPickupPausedReasonManual:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProjectAgentAutoPickupScopeType.
+const (
+	AutoPickupScopeTypeBug   ProjectAgentAutoPickupScopeType = "bug"
+	AutoPickupScopeTypeStory ProjectAgentAutoPickupScopeType = "story"
+	AutoPickupScopeTypeTask  ProjectAgentAutoPickupScopeType = "task"
+)
+
+// Valid indicates whether the value is a known member of the ProjectAgentAutoPickupScopeType enum.
+func (e ProjectAgentAutoPickupScopeType) Valid() bool {
+	switch e {
+	case AutoPickupScopeTypeBug:
+		return true
+	case AutoPickupScopeTypeStory:
+		return true
+	case AutoPickupScopeTypeTask:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProjectAgentAutoPickupInputScopeType.
+const (
+	AutoPickupInputScopeTypeBug   ProjectAgentAutoPickupInputScopeType = "bug"
+	AutoPickupInputScopeTypeStory ProjectAgentAutoPickupInputScopeType = "story"
+	AutoPickupInputScopeTypeTask  ProjectAgentAutoPickupInputScopeType = "task"
+)
+
+// Valid indicates whether the value is a known member of the ProjectAgentAutoPickupInputScopeType enum.
+func (e ProjectAgentAutoPickupInputScopeType) Valid() bool {
+	switch e {
+	case AutoPickupInputScopeTypeBug:
+		return true
+	case AutoPickupInputScopeTypeStory:
+		return true
+	case AutoPickupInputScopeTypeTask:
 		return true
 	default:
 		return false
@@ -931,6 +1201,51 @@ func (e GetHistoryParamsDirection) Valid() bool {
 	case GetHistoryParamsDirectionAsc:
 		return true
 	case GetHistoryParamsDirectionDesc:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PreviewProjectAutoPickupParamsScopeType.
+const (
+	PreviewScopeBug   PreviewProjectAutoPickupParamsScopeType = "bug"
+	PreviewScopeStory PreviewProjectAutoPickupParamsScopeType = "story"
+	PreviewScopeTask  PreviewProjectAutoPickupParamsScopeType = "task"
+)
+
+// Valid indicates whether the value is a known member of the PreviewProjectAutoPickupParamsScopeType enum.
+func (e PreviewProjectAutoPickupParamsScopeType) Valid() bool {
+	switch e {
+	case PreviewScopeBug:
+		return true
+	case PreviewScopeStory:
+		return true
+	case PreviewScopeTask:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListProjectAgentSessionsParamsState.
+const (
+	SessionHistoryAll     ListProjectAgentSessionsParamsState = "all"
+	SessionHistoryDone    ListProjectAgentSessionsParamsState = "done"
+	SessionHistoryFailed  ListProjectAgentSessionsParamsState = "failed"
+	SessionHistoryStopped ListProjectAgentSessionsParamsState = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the ListProjectAgentSessionsParamsState enum.
+func (e ListProjectAgentSessionsParamsState) Valid() bool {
+	switch e {
+	case SessionHistoryAll:
+		return true
+	case SessionHistoryDone:
+		return true
+	case SessionHistoryFailed:
+		return true
+	case SessionHistoryStopped:
 		return true
 	default:
 		return false
@@ -1053,6 +1368,64 @@ type AccountSecurity struct {
 	SessionTag       string     `json:"sessionTag"`
 }
 
+// AdminAgentSession defines model for AdminAgentSession.
+type AdminAgentSession struct {
+	ActiveSeconds *int                 `json:"activeSeconds,omitempty"`
+	Agent         Agent                `json:"agent"`
+	CostCents     int                  `json:"costCents"`
+	CreatedAt     time.Time            `json:"createdAt"`
+	Cycle         int                  `json:"cycle"`
+	DelegatedBy   Person               `json:"delegatedBy"`
+	FinishedAt    *time.Time           `json:"finishedAt"`
+	Id            string               `json:"id"`
+	IssueId       *string              `json:"issueId,omitempty"`
+	IssueKey      string               `json:"issueKey"`
+	Origin        AgentSessionOrigin   `json:"origin"`
+	Outcome       *AgentSessionOutcome `json:"outcome,omitempty"`
+	ProjectId     string               `json:"projectId"`
+	ProjectKey    string               `json:"projectKey"`
+	ProjectName   string               `json:"projectName"`
+	Role          AgentSessionRole     `json:"role"`
+	StartedAt     *time.Time           `json:"startedAt"`
+	State         AgentSessionState    `json:"state"`
+	UpdatedAt     time.Time            `json:"updatedAt"`
+}
+
+// AdminAgentSessions defines model for AdminAgentSessions.
+type AdminAgentSessions struct {
+	AutoPickupProjects           []AdminAutoPickupProject `json:"autoPickupProjects"`
+	Items                        []AdminAgentSession      `json:"items"`
+	RestrictedAutoPickupProjects int                      `json:"restrictedAutoPickupProjects"`
+	RestrictedSessions           int                      `json:"restrictedSessions"`
+	WorkspaceActive              int                      `json:"workspaceActive"`
+	WorkspaceMax                 int                      `json:"workspaceMax"`
+	WorkspacePaused              bool                     `json:"workspacePaused"`
+	WorkspacePausedAt            *time.Time               `json:"workspacePausedAt"`
+	WorkspacePausedBy            *Person                  `json:"workspacePausedBy"`
+}
+
+// AdminAgentsPauseState defines model for AdminAgentsPauseState.
+type AdminAgentsPauseState struct {
+	Paused   bool       `json:"paused"`
+	PausedAt *time.Time `json:"pausedAt"`
+	PausedBy *Person    `json:"pausedBy"`
+	Stopped  int        `json:"stopped"`
+}
+
+// AdminAutoPickupProject defines model for AdminAutoPickupProject.
+type AdminAutoPickupProject struct {
+	Agent        *Agent                              `json:"agent,omitempty"`
+	Enabled      bool                                `json:"enabled"`
+	Id           string                              `json:"id"`
+	Key          string                              `json:"key"`
+	Name         string                              `json:"name"`
+	PausedAt     *time.Time                          `json:"pausedAt"`
+	PausedReason *AdminAutoPickupProjectPausedReason `json:"pausedReason"`
+}
+
+// AdminAutoPickupProjectPausedReason defines model for AdminAutoPickupProject.PausedReason.
+type AdminAutoPickupProjectPausedReason string
+
 // AdminProject defines model for AdminProject.
 type AdminProject struct {
 	IssueCount int64   `json:"issueCount"`
@@ -1172,6 +1545,17 @@ type AgentModel struct {
 	Thinking bool `json:"thinking"`
 }
 
+// AgentNextAction defines model for AgentNextAction.
+type AgentNextAction struct {
+	AgentId        *string             `json:"agentId,omitempty"`
+	DisabledReason *string             `json:"disabledReason,omitempty"`
+	Kind           AgentNextActionKind `json:"kind"`
+	Label          string              `json:"label"`
+}
+
+// AgentNextActionKind defines model for AgentNextActionKind.
+type AgentNextActionKind string
+
 // AgentOption defines model for AgentOption.
 type AgentOption struct {
 	AvatarColor string    `json:"avatarColor"`
@@ -1266,16 +1650,23 @@ type AgentSandboxProvider string
 
 // AgentSession defines model for AgentSession.
 type AgentSession struct {
-	Agent        Agent      `json:"agent"`
-	CreatedAt    time.Time  `json:"createdAt"`
-	DelegatedBy  Person     `json:"delegatedBy"`
-	FinishedAt   *time.Time `json:"finishedAt,omitempty"`
-	Id           string     `json:"id"`
-	IssueId      string     `json:"issueId"`
-	IssueKey     string     `json:"issueKey"`
-	MaxCostCents int        `json:"maxCostCents"`
-	MaxMinutes   int        `json:"maxMinutes"`
-	Model        string     `json:"model"`
+	Agent Agent `json:"agent"`
+
+	// AttentionReason A short single-line explanation of why this session needs a person.
+	AttentionReason *string              `json:"attentionReason,omitempty"`
+	CreatedAt       time.Time            `json:"createdAt"`
+	Cycle           int                  `json:"cycle"`
+	DelegatedBy     Person               `json:"delegatedBy"`
+	FinishedAt      *time.Time           `json:"finishedAt,omitempty"`
+	Id              string               `json:"id"`
+	IssueId         string               `json:"issueId"`
+	IssueKey        string               `json:"issueKey"`
+	MaxCostCents    int                  `json:"maxCostCents"`
+	MaxMinutes      int                  `json:"maxMinutes"`
+	Model           string               `json:"model"`
+	NextAction      *AgentNextAction     `json:"nextAction,omitempty"`
+	Origin          AgentSessionOrigin   `json:"origin"`
+	Outcome         *AgentSessionOutcome `json:"outcome,omitempty"`
 
 	// Prompt The extra instructions given when this session was delegated.
 	Prompt   *string `json:"prompt,omitempty"`
@@ -1307,6 +1698,20 @@ type AgentSessionDetail struct {
 	Session   AgentSession `json:"session"`
 }
 
+// AgentSessionOrigin defines model for AgentSessionOrigin.
+type AgentSessionOrigin string
+
+// AgentSessionOutcome defines model for AgentSessionOutcome.
+type AgentSessionOutcome string
+
+// AgentSessionPage defines model for AgentSessionPage.
+type AgentSessionPage struct {
+	Items []AgentSession `json:"items"`
+
+	// NextBefore Cursor for the next older page.
+	NextBefore *string `json:"nextBefore,omitempty"`
+}
+
 // AgentSessionRole defines model for AgentSessionRole.
 type AgentSessionRole string
 
@@ -1315,6 +1720,9 @@ type AgentSessionState string
 
 // AgentStep defines model for AgentStep.
 type AgentStep string
+
+// AgentStopSessions defines model for AgentStopSessions.
+type AgentStopSessions string
 
 // AgentTestResult defines model for AgentTestResult.
 type AgentTestResult struct {
@@ -1512,6 +1920,14 @@ type AuditPage struct {
 
 // AutoPickupBlockerMode When a blocking issue counts as resolved. done_column means it is in a done column. session_done also accepts that its latest agent session is done.
 type AutoPickupBlockerMode string
+
+// AutoPickupScopeKind defines model for AutoPickupScopeKind.
+type AutoPickupScopeKind string
+
+// AutoPickupTickResult defines model for AutoPickupTickResult.
+type AutoPickupTickResult struct {
+	Started int `json:"started"`
+}
 
 // BatchResult defines model for BatchResult.
 type BatchResult struct {
@@ -2001,6 +2417,12 @@ type DelegateIssueInput struct {
 
 	// Prompt Optional extra instructions for this session only.
 	Prompt *string `json:"prompt,omitempty"`
+
+	// Resume Resume project auto-pickup atomically before running the retried action.
+	Resume *bool `json:"resume,omitempty"`
+
+	// RetryOf Retry a finished session from a new cycle
+	RetryOf *openapi_types.UUID `json:"retryOf,omitempty"`
 }
 
 // DeleteBoardInput defines model for DeleteBoardInput.
@@ -2362,7 +2784,15 @@ type InlineCommentInput struct {
 
 // Issue defines model for Issue.
 type Issue struct {
-	Assignee *Person `json:"assignee"`
+	// AgentHeld True while an agent hold keeps automatic work from picking this issue up.
+	AgentHeld           *bool                `json:"agentHeld,omitempty"`
+	AgentSessionOutcome *AgentSessionOutcome `json:"agentSessionOutcome,omitempty"`
+	AgentSessionRole    *AgentSessionRole    `json:"agentSessionRole,omitempty"`
+	AgentSessionState   *AgentSessionState   `json:"agentSessionState,omitempty"`
+
+	// AgentWaitingForReview True while a finished worker session is waiting for a reviewer in the review column.
+	AgentWaitingForReview *bool   `json:"agentWaitingForReview,omitempty"`
+	Assignee              *Person `json:"assignee"`
 
 	// Body Validated Tiptap document JSON.
 	Body            *RichText   `json:"body,omitempty"`
@@ -2395,7 +2825,20 @@ type Issue struct {
 	UpdatedAt       time.Time   `json:"updatedAt"`
 }
 
-// IssueAutoPickup Why an issue in the pickup column has no session yet. Missing when the project's auto-pickup does not concern the issue, or the issue already had a session.
+// IssueAgentHold defines model for IssueAgentHold.
+type IssueAgentHold struct {
+	Held    bool       `json:"held"`
+	HeldAt  *time.Time `json:"heldAt"`
+	HeldBy  *Person    `json:"heldBy"`
+	IssueId string     `json:"issueId"`
+}
+
+// IssueAgentHoldInput defines model for IssueAgentHoldInput.
+type IssueAgentHoldInput struct {
+	Held bool `json:"held"`
+}
+
+// IssueAutoPickup Why auto-pickup will or will not start work on this issue.
 type IssueAutoPickup struct {
 	// ActiveSessions Unfinished sessions in the project.
 	ActiveSessions int    `json:"activeSessions"`
@@ -2406,11 +2849,17 @@ type IssueAutoPickup struct {
 
 	// Blockers The first unresolved blockers.
 	Blockers      []IssueAutoPickupBlocker `json:"blockers"`
+	Flagged       *bool                    `json:"flagged,omitempty"`
+	Held          *bool                    `json:"held,omitempty"`
+	IssueId       *string                  `json:"issueId,omitempty"`
+	Key           *string                  `json:"key,omitempty"`
+	Lane          *IssueAutoPickupLane     `json:"lane,omitempty"`
 	MaxConcurrent int                      `json:"maxConcurrent"`
 
-	// Reason What to fix when the state is unavailable.
+	// Reason What to fix when the state is not ready.
 	Reason *string              `json:"reason,omitempty"`
 	State  IssueAutoPickupState `json:"state"`
+	Title  *string              `json:"title,omitempty"`
 }
 
 // IssueAutoPickupBlocker defines model for IssueAutoPickupBlocker.
@@ -2421,6 +2870,9 @@ type IssueAutoPickupBlocker struct {
 	SessionState *AgentSessionState `json:"sessionState,omitempty"`
 	Title        string             `json:"title"`
 }
+
+// IssueAutoPickupLane defines model for IssueAutoPickupLane.
+type IssueAutoPickupLane string
 
 // IssueAutoPickupState defines model for IssueAutoPickupState.
 type IssueAutoPickupState string
@@ -2458,13 +2910,17 @@ type IssueDelegation struct {
 	// Agents Agents allowed in this project.
 	Agents []AgentOption `json:"agents"`
 
-	// AutoPickup Why an issue in the pickup column has no session yet. Missing when the project's auto-pickup does not concern the issue, or the issue already had a session.
+	// AutoPickup Why auto-pickup will or will not start work on this issue.
 	AutoPickup *IssueAutoPickup `json:"autoPickup,omitempty"`
 
 	// Available False when this server has nothing that can run agents.
-	Available bool          `json:"available"`
-	Delegate  *Agent        `json:"delegate,omitempty"`
-	Session   *AgentSession `json:"session,omitempty"`
+	Available bool   `json:"available"`
+	Delegate  *Agent `json:"delegate,omitempty"`
+
+	// Held True while the issue is on hold for agents.
+	Held       bool             `json:"held"`
+	NextAction *AgentNextAction `json:"nextAction,omitempty"`
+	Session    *AgentSession    `json:"session,omitempty"`
 }
 
 // IssueDevelopment defines model for IssueDevelopment.
@@ -2728,9 +3184,28 @@ type ProjectAgent struct {
 	Paused      bool   `json:"paused"`
 }
 
+// ProjectAgentActivity defines model for ProjectAgentActivity.
+type ProjectAgentActivity struct {
+	ActiveSessions       int                    `json:"activeSessions"`
+	AutoPickup           ProjectAgentAutoPickup `json:"autoPickup"`
+	DailyBudgetReached   bool                   `json:"dailyBudgetReached"`
+	Issues               []IssueAutoPickup      `json:"issues"`
+	MaxCostPerIssueCents int                    `json:"maxCostPerIssueCents"`
+	NeedsAttention       []AgentSession         `json:"needsAttention"`
+	ProjectedTodayCents  int64                  `json:"projectedTodayCents"`
+	RunningSessions      []AgentSession         `json:"runningSessions"`
+	SevenDayCents        int64                  `json:"sevenDayCents"`
+	TodayCents           int64                  `json:"todayCents"`
+	UnavailableReason    *string                `json:"unavailableReason,omitempty"`
+	WorkspaceActive      int                    `json:"workspaceActive"`
+	WorkspaceMax         int                    `json:"workspaceMax"`
+	WorkspacePaused      bool                   `json:"workspacePaused"`
+}
+
 // ProjectAgentAutoPickup defines model for ProjectAgentAutoPickup.
 type ProjectAgentAutoPickup struct {
-	AgentId *string `json:"agentId"`
+	ActiveSprintOnly bool    `json:"activeSprintOnly"`
+	AgentId          *string `json:"agentId"`
 
 	// BlockerMode When a blocking issue counts as resolved. done_column means it is in a done column. session_done also accepts that its latest agent session is done.
 	BlockerMode AutoPickupBlockerMode `json:"blockerMode"`
@@ -2738,13 +3213,21 @@ type ProjectAgentAutoPickup struct {
 	// ColumnId The column that is watched for issues to start on.
 	ColumnId *string `json:"columnId"`
 
+	// DailyBudgetCents Daily project spend cap in cents. Null means no cap.
+	DailyBudgetCents *int `json:"dailyBudgetCents"`
+
 	// DoneColumnId Optional done column to move issues into when the reviewer approves.
 	DoneColumnId *string `json:"doneColumnId"`
 	Enabled      bool    `json:"enabled"`
 	EnabledBy    *Person `json:"enabledBy,omitempty"`
 
+	// FailureLimit Consecutive automatic failures that pause auto-pickup.
+	FailureLimit int `json:"failureLimit"`
+
 	// InProgressColumnId Optional column to move issues into when picked up and when a reviewer requests changes.
-	InProgressColumnId *string `json:"inProgressColumnId"`
+	InProgressColumnId *string    `json:"inProgressColumnId"`
+	LastError          *string    `json:"lastError,omitempty"`
+	LastErrorAt        *time.Time `json:"lastErrorAt"`
 
 	// MaxConcurrent Auto-pickup waits while this many sessions in the project are unfinished.
 	MaxConcurrent int `json:"maxConcurrent"`
@@ -2753,18 +3236,37 @@ type ProjectAgentAutoPickup struct {
 	MaxReviewRounds int `json:"maxReviewRounds"`
 
 	// MergeOnApprove When true
-	MergeOnApprove bool `json:"mergeOnApprove"`
+	MergeOnApprove bool                                `json:"mergeOnApprove"`
+	PausedAt       *time.Time                          `json:"pausedAt"`
+	PausedBy       *Person                             `json:"pausedBy"`
+	PausedReason   *ProjectAgentAutoPickupPausedReason `json:"pausedReason"`
+
+	// PickupDelaySeconds Wait this long after an issue last changed before picking it up.
+	PickupDelaySeconds int `json:"pickupDelaySeconds"`
 
 	// ReviewColumnId Optional column to move issues into once a worker session opens its pull request.
 	ReviewColumnId *string `json:"reviewColumnId"`
 
 	// ReviewerAgentId Optional agent that reviews pull requests in the review column.
-	ReviewerAgentId *string    `json:"reviewerAgentId"`
-	UpdatedAt       *time.Time `json:"updatedAt,omitempty"`
+	ReviewerAgentId *string                          `json:"reviewerAgentId"`
+	ScopeAssigneeId *string                          `json:"scopeAssigneeId"`
+	ScopeEpicId     *string                          `json:"scopeEpicId"`
+	ScopeKind       AutoPickupScopeKind              `json:"scopeKind"`
+	ScopeLabelId    *string                          `json:"scopeLabelId"`
+	ScopeType       *ProjectAgentAutoPickupScopeType `json:"scopeType"`
+	UpdatedAt       *time.Time                       `json:"updatedAt,omitempty"`
 }
+
+// ProjectAgentAutoPickupPausedReason defines model for ProjectAgentAutoPickup.PausedReason.
+type ProjectAgentAutoPickupPausedReason string
+
+// ProjectAgentAutoPickupScopeType defines model for ProjectAgentAutoPickup.ScopeType.
+type ProjectAgentAutoPickupScopeType string
 
 // ProjectAgentAutoPickupInput defines model for ProjectAgentAutoPickupInput.
 type ProjectAgentAutoPickupInput struct {
+	ActiveSprintOnly *bool `json:"activeSprintOnly,omitempty"`
+
 	// AgentId Required when enabled.
 	AgentId *string `json:"agentId"`
 
@@ -2772,11 +3274,15 @@ type ProjectAgentAutoPickupInput struct {
 	BlockerMode AutoPickupBlockerMode `json:"blockerMode"`
 
 	// ColumnId Required when enabled. Never a done column.
-	ColumnId *string `json:"columnId"`
+	ColumnId         *string `json:"columnId"`
+	DailyBudgetCents *int    `json:"dailyBudgetCents"`
 
 	// DoneColumnId Done column to move issues into when approved by the reviewer.
 	DoneColumnId *string `json:"doneColumnId"`
 	Enabled      bool    `json:"enabled"`
+
+	// FailureLimit Defaults to 3.
+	FailureLimit *int `json:"failureLimit,omitempty"`
 
 	// InProgressColumnId Optional column to move issues into when picked up and when changes are requested. Never a done column.
 	InProgressColumnId *string `json:"inProgressColumnId"`
@@ -2784,12 +3290,23 @@ type ProjectAgentAutoPickupInput struct {
 	MaxReviewRounds    *int    `json:"maxReviewRounds,omitempty"`
 	MergeOnApprove     *bool   `json:"mergeOnApprove,omitempty"`
 
+	// PickupDelaySeconds Defaults to 0.
+	PickupDelaySeconds *int `json:"pickupDelaySeconds,omitempty"`
+
 	// ReviewColumnId Optional column to move issues into once a worker opens its pull request. Never a done column.
 	ReviewColumnId *string `json:"reviewColumnId"`
 
 	// ReviewerAgentId Optional reviewer agent for issues in the review column.
-	ReviewerAgentId *string `json:"reviewerAgentId"`
+	ReviewerAgentId *string                               `json:"reviewerAgentId"`
+	ScopeAssigneeId *string                               `json:"scopeAssigneeId"`
+	ScopeEpicId     *string                               `json:"scopeEpicId"`
+	ScopeKind       *AutoPickupScopeKind                  `json:"scopeKind,omitempty"`
+	ScopeLabelId    *string                               `json:"scopeLabelId"`
+	ScopeType       *ProjectAgentAutoPickupInputScopeType `json:"scopeType"`
 }
+
+// ProjectAgentAutoPickupInputScopeType defines model for ProjectAgentAutoPickupInput.ScopeType.
+type ProjectAgentAutoPickupInputScopeType string
 
 // ProjectAgentNotesInput defines model for ProjectAgentNotesInput.
 type ProjectAgentNotesInput struct {
@@ -2997,6 +3514,18 @@ type SendAssistantMessageInput struct {
 	Context        *ContextRef `json:"context,omitempty"`
 	ConversationId *string     `json:"conversationId,omitempty"`
 	Text           string      `json:"text"`
+}
+
+// SetAdminAgentsPausedInput defines model for SetAdminAgentsPausedInput.
+type SetAdminAgentsPausedInput struct {
+	Paused       bool               `json:"paused"`
+	StopSessions *AgentStopSessions `json:"stopSessions,omitempty"`
+}
+
+// SetProjectAgentsPausedInput defines model for SetProjectAgentsPausedInput.
+type SetProjectAgentsPausedInput struct {
+	Paused       bool               `json:"paused"`
+	StopSessions *AgentStopSessions `json:"stopSessions,omitempty"`
 }
 
 // SignInPolicyInput defines model for SignInPolicyInput.
@@ -3348,6 +3877,12 @@ type CreateAgentParams struct {
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
 
+// SetAdminAgentsPausedParams defines parameters for SetAdminAgentsPaused.
+type SetAdminAgentsPausedParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
 // DeleteAgentParams defines parameters for DeleteAgent.
 type DeleteAgentParams struct {
 	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
@@ -3671,6 +4206,12 @@ type EditIssueParams struct {
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
 
+// SetIssueAgentHoldParams defines parameters for SetIssueAgentHold.
+type SetIssueAgentHoldParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
 // GetIssueAttachmentsParams defines parameters for GetIssueAttachments.
 type GetIssueAttachmentsParams struct {
 	Page  *int `form:"page,omitempty" json:"page,omitempty"`
@@ -3807,6 +4348,58 @@ type SetProjectGrantParams struct {
 
 // UpdateProjectAgentsParams defines parameters for UpdateProjectAgents.
 type UpdateProjectAgentsParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// SetProjectAgentsPausedParams defines parameters for SetProjectAgentsPaused.
+type SetProjectAgentsPausedParams struct {
+	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
+	IdempotencyKey RetryKey `json:"Idempotency-Key"`
+}
+
+// PreviewProjectAutoPickupParams defines parameters for PreviewProjectAutoPickup.
+type PreviewProjectAutoPickupParams struct {
+	Enabled            *bool                                    `form:"enabled,omitempty" json:"enabled,omitempty"`
+	AgentId            *string                                  `form:"agentId,omitempty" json:"agentId,omitempty"`
+	ColumnId           *string                                  `form:"columnId,omitempty" json:"columnId,omitempty"`
+	InProgressColumnId *string                                  `form:"inProgressColumnId,omitempty" json:"inProgressColumnId,omitempty"`
+	ReviewColumnId     *string                                  `form:"reviewColumnId,omitempty" json:"reviewColumnId,omitempty"`
+	DoneColumnId       *string                                  `form:"doneColumnId,omitempty" json:"doneColumnId,omitempty"`
+	ReviewerAgentId    *string                                  `form:"reviewerAgentId,omitempty" json:"reviewerAgentId,omitempty"`
+	MaxConcurrent      *int                                     `form:"maxConcurrent,omitempty" json:"maxConcurrent,omitempty"`
+	BlockerMode        *AutoPickupBlockerMode                   `form:"blockerMode,omitempty" json:"blockerMode,omitempty"`
+	MaxReviewRounds    *int                                     `form:"maxReviewRounds,omitempty" json:"maxReviewRounds,omitempty"`
+	MergeOnApprove     *bool                                    `form:"mergeOnApprove,omitempty" json:"mergeOnApprove,omitempty"`
+	FailureLimit       *int                                     `form:"failureLimit,omitempty" json:"failureLimit,omitempty"`
+	DailyBudgetCents   *int                                     `form:"dailyBudgetCents,omitempty" json:"dailyBudgetCents,omitempty"`
+	PickupDelaySeconds *int                                     `form:"pickupDelaySeconds,omitempty" json:"pickupDelaySeconds,omitempty"`
+	ScopeKind          *AutoPickupScopeKind                     `form:"scopeKind,omitempty" json:"scopeKind,omitempty"`
+	ScopeType          *PreviewProjectAutoPickupParamsScopeType `form:"scopeType,omitempty" json:"scopeType,omitempty"`
+	ScopeEpicId        *string                                  `form:"scopeEpicId,omitempty" json:"scopeEpicId,omitempty"`
+	ScopeAssigneeId    *string                                  `form:"scopeAssigneeId,omitempty" json:"scopeAssigneeId,omitempty"`
+	ScopeLabelId       *string                                  `form:"scopeLabelId,omitempty" json:"scopeLabelId,omitempty"`
+	ActiveSprintOnly   *bool                                    `form:"activeSprintOnly,omitempty" json:"activeSprintOnly,omitempty"`
+}
+
+// PreviewProjectAutoPickupParamsScopeType defines parameters for PreviewProjectAutoPickup.
+type PreviewProjectAutoPickupParamsScopeType string
+
+// ListProjectAgentSessionsParams defines parameters for ListProjectAgentSessions.
+type ListProjectAgentSessionsParams struct {
+	// Before Return sessions older than this session cursor.
+	Before *string `form:"before,omitempty" json:"before,omitempty"`
+
+	// State Filter by finished state, or all sessions.
+	State *ListProjectAgentSessionsParamsState `form:"state,omitempty" json:"state,omitempty"`
+	Limit *int                                 `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListProjectAgentSessionsParamsState defines parameters for ListProjectAgentSessions.
+type ListProjectAgentSessionsParamsState string
+
+// TickProjectAutoPickupParams defines parameters for TickProjectAutoPickup.
+type TickProjectAutoPickupParams struct {
 	// IdempotencyKey Reuse the same key and body for an uncertain response. Reuse with a different request yields a conflict.
 	IdempotencyKey RetryKey `json:"Idempotency-Key"`
 }
@@ -4029,6 +4622,9 @@ type UpdateAgentProviderJSONRequestBody = UpdateAgentProviderInput
 // CreateAgentJSONRequestBody defines body for CreateAgent for application/json ContentType.
 type CreateAgentJSONRequestBody = AgentInput
 
+// SetAdminAgentsPausedJSONRequestBody defines body for SetAdminAgentsPaused for application/json ContentType.
+type SetAdminAgentsPausedJSONRequestBody = SetAdminAgentsPausedInput
+
 // DeleteAgentJSONRequestBody defines body for DeleteAgent for application/json ContentType.
 type DeleteAgentJSONRequestBody = ExpectedVersion
 
@@ -4173,6 +4769,9 @@ type DeleteIssueJSONRequestBody = EmptyAction
 // EditIssueJSONRequestBody defines body for EditIssue for application/json ContentType.
 type EditIssueJSONRequestBody = EditIssueInput
 
+// SetIssueAgentHoldJSONRequestBody defines body for SetIssueAgentHold for application/json ContentType.
+type SetIssueAgentHoldJSONRequestBody = IssueAgentHoldInput
+
 // UploadIssueAttachmentMultipartRequestBody defines body for UploadIssueAttachment for multipart/form-data ContentType.
 type UploadIssueAttachmentMultipartRequestBody UploadIssueAttachmentMultipartBody
 
@@ -4235,6 +4834,12 @@ type SetProjectGrantJSONRequestBody = ProjectAccessInput
 
 // UpdateProjectAgentsJSONRequestBody defines body for UpdateProjectAgents for application/json ContentType.
 type UpdateProjectAgentsJSONRequestBody = UpdateProjectAgentsInput
+
+// SetProjectAgentsPausedJSONRequestBody defines body for SetProjectAgentsPaused for application/json ContentType.
+type SetProjectAgentsPausedJSONRequestBody = SetProjectAgentsPausedInput
+
+// TickProjectAutoPickupJSONRequestBody defines body for TickProjectAutoPickup for application/json ContentType.
+type TickProjectAutoPickupJSONRequestBody = EmptyAction
 
 // CreateBoardJSONRequestBody defines body for CreateBoard for application/json ContentType.
 type CreateBoardJSONRequestBody = CreateBoardInput

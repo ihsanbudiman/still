@@ -155,8 +155,6 @@ func TestSeveralRepositoriesWithoutAPull(t *testing.T) {
 	for name, c := range map[string]struct{ claude, want string }{
 		"no changes": {"echo lost > notes.txt\n" + success, "without changing any files"},
 		// The first repository's changes are fine, which does not help.
-		"workflow":   {"echo x > api/a; mkdir -p widget/.github/workflows; echo x > widget/.github/workflows/x.yml\n" + success, "GitHub Actions file"},
-		"action":     {"echo x > api/a; mkdir -p widget/.GitHub/actions; echo x > widget/.GitHub/actions/x.yml\n" + success, "GitHub Actions file"},
 		"symlink":    {"echo x > api/a; ln -s ../api/name.txt widget/link\n" + success, "symbolic link"},
 		"too many":   {many("api", 200) + many("widget", 101) + success, "changed 301 files"},
 		"too large":  {"head -c 7900000 /dev/zero > api/a; head -c 7900000 /dev/zero > widget/b\n" + success, "larger than 15 MB"},
@@ -176,6 +174,40 @@ func TestSeveralRepositoriesWithoutAPull(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestWorkflowFilesAreSkippedNotFatal(t *testing.T) {
+	t.Run("multi repo keeps non-workflow PR", func(t *testing.T) {
+		s := setup(t, "echo x > api/a; mkdir -p widget/.github/workflows widget/.GitHub/actions; echo x > widget/.github/workflows/x.yml; echo y > widget/.GitHub/actions/y.yml\n"+success)
+		s.link(9002, "acme/api", "main", "")
+		id := s.delegate()
+		s.start()
+		done := s.reaches(id, api.AgentSessionDone)
+		if got := pulls(done); got != "acme/api https://github.com/acme/api/pull/1" || len(s.hub.PullsFor(repoName)) != 0 {
+			t.Fatalf("pulls=%q widgetPulls=%d", got, len(s.hub.PullsFor(repoName)))
+		}
+		text := s.last(id).Text
+		lower := strings.ToLower(text)
+		if !strings.Contains(text, "Skipped GitHub Actions files") || !strings.Contains(lower, ".github/workflows/x.yml") || !strings.Contains(lower, ".github/actions/y.yml") {
+			t.Fatalf("missing skipped workflow note: %s", text)
+		}
+	})
+	t.Run("single repo drops workflow file and opens PR for real changes", func(t *testing.T) {
+		s := setup(t, "echo app > app.go; mkdir -p .github/workflows; echo ci > .github/workflows/ci.yml\n"+success)
+		id := s.delegate()
+		s.start()
+		done := s.reaches(id, api.AgentSessionDone)
+		if done.PullUrl == nil || len(s.hub.PullsFor(repoName)) != 1 {
+			t.Fatalf("expected PR, got %+v", done)
+		}
+		text := s.last(id).Text
+		if !strings.Contains(text, "Skipped GitHub Actions files") || !strings.Contains(text, ".github/workflows/ci.yml") {
+			t.Fatalf("missing skipped workflow note: %s", text)
+		}
+		if entries, _ := s.hub.Commit(repoName, s.hub.PullsFor(repoName)[0].HeadBranch); entries[".github/workflows/ci.yml"].Path != "" || entries["app.go"].Path == "" {
+			t.Fatalf("unexpected PR files: %+v", entries)
+		}
+	})
 }
 
 // The first pull request is there. The second one is refused, or needs another try.
@@ -371,18 +403,25 @@ func TestChangesOfSeveralRepositories(t *testing.T) {
 	listing := func(path string) []byte { return []byte(":000000 100644 0 1 A\x00" + path + "\x00") }
 	files := map[string][]byte{"repos/api/changes": listing("a"), "repos/api/0": []byte("api"), "repos/web/changes": listing("b"), "repos/web/0": []byte("web"), "repos/docs/changes": nil}
 	order := []string{"repos/api/changes", "repos/api/0", "repos/web/changes", "repos/web/0", "repos/docs/changes"}
-	got, err := readChanges(changeArchive(t, files, order...), "api", "docs", "web")
-	if err != nil || len(got) != 2 || string(got["api"][0].Content) != "api" || got["web"][0].Path != "b" || string(got["web"][0].Content) != "web" {
-		t.Fatalf("%+v %v", got, err)
+	got, skipped, err := readChanges(changeArchive(t, files, order...), "api", "docs", "web")
+	if err != nil || len(got) != 2 || len(skipped) != 0 || string(got["api"][0].Content) != "api" || got["web"][0].Path != "b" || string(got["web"][0].Content) != "web" {
+		t.Fatalf("%+v %+v %v", got, skipped, err)
 	}
 	// A repository without a listing is no repository without changes.
-	if _, err := readChanges(changeArchive(t, files, order[:4]...), "api", "docs", "web"); !errors.Is(err, errChanges) {
+	if _, _, err := readChanges(changeArchive(t, files, order[:4]...), "api", "docs", "web"); !errors.Is(err, errChanges) {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"../web/x", "/x", "a/../../x", ".github/workflows/x.yml", ".github/Actions/x/action.yml"} {
+	for _, path := range []string{"../web/x", "/x", "a/../../x"} {
 		files["repos/web/changes"] = listing(path)
-		if _, err := readChanges(changeArchive(t, files, order...), "api", "docs", "web"); err == nil {
+		if _, _, err := readChanges(changeArchive(t, files, order...), "api", "docs", "web"); err == nil {
 			t.Fatal("accepted", path)
+		}
+	}
+	for _, path := range []string{".github/workflows/x.yml", ".github/Actions/x/action.yml"} {
+		files["repos/web/changes"] = listing(path)
+		got, skipped, err := readChanges(changeArchive(t, files, order...), "api", "docs", "web")
+		if err != nil || len(got["web"]) != 0 || len(skipped["web"]) != 1 || skipped["web"][0] != path {
+			t.Fatalf("path %s: got=%+v skipped=%+v err=%v", path, got, skipped, err)
 		}
 	}
 }

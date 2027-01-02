@@ -76,7 +76,7 @@ func TestCraftedArchivesStaySmall(t *testing.T) {
 	}
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	if _, err := readChanges(sparse.Bytes(), "."); !errors.Is(err, errChanges) {
+	if _, _, err := readChanges(sparse.Bytes(), "."); !errors.Is(err, errChanges) {
 		t.Fatal(err)
 	}
 	runtime.ReadMemStats(&after)
@@ -87,13 +87,13 @@ func TestCraftedArchivesStaySmall(t *testing.T) {
 	// Many files that are each allowed, but not together.
 	big := bytes.Repeat([]byte("x"), 6<<20)
 	files := map[string][]byte{"changes": nil, "0": big, "1": big, "2": big}
-	if _, err := readChanges(changeArchive(t, files, "changes", "0", "1", "2"), "."); !errors.Is(err, errTooLarge) {
+	if _, _, err := readChanges(changeArchive(t, files, "changes", "0", "1", "2"), "."); !errors.Is(err, errTooLarge) {
 		t.Fatal(err)
 	}
 	listing := []byte(":000000 100644 0 1 A\x00a\x00:000000 100755 0 1 A\x00b\x00")
 	files = map[string][]byte{"changes": listing, "0": big, "1": big}
-	if got, err := readChanges(changeArchive(t, files, "changes", "0", "1"), "."); err != nil || len(got["."]) != 2 || len(got["."][1].Content) != len(big) {
-		t.Fatal(len(got), err)
+	if got, skipped, err := readChanges(changeArchive(t, files, "changes", "0", "1"), "."); err != nil || len(got["."]) != 2 || len(got["."][1].Content) != len(big) || len(skipped) != 0 {
+		t.Fatal(len(got), len(skipped), err)
 	}
 }
 

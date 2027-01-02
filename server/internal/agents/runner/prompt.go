@@ -39,7 +39,12 @@ func promptWithOptions(j *agents.Job, mcpEnabled bool) []byte {
 	}
 	section("Linked documents", linkedDocuments(j.LinkedDocs))
 	section("Upstream dependencies", dependencies(j.Blockers))
+	section("Other issues in this project", projectIssues(j.ProjectIssues, j.MoreProjectIssues, mcpEnabled))
 	section("Additional instructions for this run", j.Settings.Prompt)
+	hasPrereqCheck := strings.TrimSpace(j.ReviewFeedback) == "" && (len(j.ProjectIssues) > 0 || mcpEnabled)
+	if hasPrereqCheck {
+		section("Prerequisite check (do this first)", prerequisiteCheck(j, mcpEnabled))
+	}
 
 	where, result, workflows, summary := "Change the files in this directory. Everything you change goes into a draft pull request that a person reviews.",
 		"", "", "what you changed and how you checked it"
@@ -49,9 +54,13 @@ func promptWithOptions(j *agents.Job, mcpEnabled bool) []byte {
 		workflows = " in any repository"
 		summary = "which repositories you changed, what you changed there and how you checked it"
 	}
+	unclearRule := "Nobody can answer questions while you work. If something is unclear, choose the smallest reasonable change and say what you assumed."
+	if hasPrereqCheck {
+		unclearRule = "Nobody can answer questions while you work. If a direct prerequisite ticket is missing from the repository, follow `# Prerequisite check (do this first)` above and stop with `BLOCKED:`. Otherwise, if a minor detail is unclear, choose the smallest reasonable change and say what you assumed."
+	}
 	b.WriteString("# How to finish\n\n- " + where + result + `
 - You have no access to GitHub. Do not push, and do not change files in .github/workflows or .github/actions` + workflows + `.
-- Nobody can answer questions while you work. If something is unclear, choose the smallest reasonable change and say what you assumed.
+- ` + unclearRule + `
 - Run the project's tests when you can. Leave out build output, dependencies and temporary files.
 - End with a short summary of ` + summary + ".\n")
 
@@ -59,7 +68,7 @@ func promptWithOptions(j *agents.Job, mcpEnabled bool) []byte {
 		b.WriteString(branchInfo)
 	}
 	if mcpEnabled {
-		b.WriteString("- You are connected to the `still` MCP server (`get_issue`, `update_issue`, `save_comment`, etc.) scoped to this ticket (`" + j.IssueKey + "`). Still handles GitHub pushes and draft pull requests automatically.\n")
+		b.WriteString("- You are connected to the `still` MCP server: you can read project context (`get_context`, `get_project`, `query_issues`, `get_issue`, `get_issue_activity`, `get_issue_development`, `search`, `list_docs`, `get_doc`, `list_attachments`, `read_attachment`) and write only to this ticket (`" + j.IssueKey + "` via `update_issue` and `save_comment`). Still handles GitHub pushes and draft pull requests automatically.\n")
 	}
 	return []byte(b.String())
 }
@@ -138,6 +147,44 @@ func dependencies(blockers []agents.BlockerContext) string {
 		}
 		b.WriteString("\n")
 	}
+	return b.String()
+}
+
+func projectIssues(issues []agents.SiblingIssue, more, mcpEnabled bool) string {
+	if len(issues) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("Other tickets in the same project and their current board status (even if not formally linked as blockers):\n\n")
+	for _, item := range issues {
+		title := strings.TrimSpace(item.Title)
+		if runes := []rune(title); len(runes) > 120 {
+			title = strings.TrimSpace(string(runes[:119])) + "…"
+		}
+		fmt.Fprintf(&b, "- %s: %s [%s]\n", item.Key, title, item.Column)
+	}
+	if more && mcpEnabled {
+		b.WriteString("\nMore issues exist in this project; use `still` MCP (`query_issues`, `get_issue`) to inspect others if needed.\n")
+	}
+	return b.String()
+}
+
+func prerequisiteCheck(j *agents.Job, mcpEnabled bool) string {
+	var b strings.Builder
+	b.WriteString("Before modifying any files, verify whether this ticket can be implemented right now:\n")
+	b.WriteString("1. Inspect the repository to see what schema, APIs, services, and UI actually exist today.\n")
+	b.WriteString("2. Review `# Upstream dependencies`, `# Other issues in this project`, and any linked documents — even when no formal blocker link is attached.\n")
+	if mcpEnabled {
+		b.WriteString("3. Use the `still` MCP server (`query_issues`, `get_issue`, `get_issue_activity`, `list_docs`, `get_doc`) to inspect any earlier or related unfinished tickets and project docs that this ticket may depend on.\n")
+	}
+	b.WriteString(`
+- If an earlier unfinished ticket (not in Done, or whose work is missing from the repository) is a direct prerequisite — meaning this ticket directly extends, modifies, or depends on schema, models, endpoints, or UI that the prerequisite ticket introduces and those foundations do not exist in the repository yet:
+  - Stop before writing code. Do NOT modify repository files, do NOT implement the prerequisite ticket's scope inside this ticket, and do NOT stub or mock around missing prerequisites.
+  - End your final response with a standalone line in this exact format:
+    BLOCKED: <concise reason naming the prerequisite ticket key(s), e.g. "HH-5 must be finished first">
+    followed by a short explanation of what is missing and which ticket(s) should be completed before continuing.
+  - Still automatically posts your blocked explanation as a comment on ` + j.IssueKey + ` based on your ` + "`BLOCKED:`" + ` line — you do not need to call ` + "`save_comment`" + ` separately.
+- Only report ` + "`BLOCKED:`" + ` for genuine missing prerequisites that this ticket directly depends on. Do NOT block merely because unrelated or later tickets on the board are still open, or for minor details you can decide reasonably on your own.`)
 	return b.String()
 }
 

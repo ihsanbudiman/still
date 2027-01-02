@@ -46,6 +46,14 @@ type Options struct {
 	// Ping asks a sandbox service whether it accepts a connection. It returns a
 	// problem for people to read, or nothing. The runner package has it.
 	Ping func(context.Context, Connection) string
+	// Merger lets server-owned actions such as Retry merge call GitHub directly.
+	Merger PullMerger
+}
+
+// PullMerger merges the open pull requests of a session. The GitHub service
+// implements it without agents importing github (which imports issues).
+type PullMerger interface {
+	MergePullURLs(ctx context.Context, workspaceID, projectID, issueKey, title string, fullNames, pullURLs, expectedSHAs []string) error
 }
 
 // OptionsFromEnv reads STILL_AGENT_RUNNER. Agents need no setting on the server:
@@ -65,9 +73,16 @@ func OptionsFromEnv() (Options, error) {
 type Service struct {
 	pool    *pgxpool.Pool
 	options Options
+	merger  PullMerger
 }
 
-func NewService(pool *pgxpool.Pool, o Options) *Service { return &Service{pool: pool, options: o} }
+func NewService(pool *pgxpool.Pool, o Options) *Service {
+	return &Service{pool: pool, options: o, merger: o.Merger}
+}
+
+// SetMerger connects the workspace GitHub merger when the server creates the
+// two services separately.
+func (s *Service) SetMerger(m PullMerger) { s.merger = m }
 
 func (s *Service) available() bool {
 	return s.options.Runner == RunnerAuto || s.options.Runner == RunnerFake
@@ -104,9 +119,19 @@ func Register(mux *http.ServeMux, s *Service) {
 		}
 	}))
 
+	read("/admin/agent-sessions", s.adminSessions)
+	mux.HandleFunc("PUT /api/v1/admin/agents-paused", auth.RequireBrowser(s.pool, func(w http.ResponseWriter, r *http.Request) {
+		var in api.SetAdminAgentsPausedInput
+		change.Write(w, r, s.pool, change.Mutation{
+			Input: &in, Permission: workspaceAdmin, Status: http.StatusOK, ExclusiveWorkspace: true, ActorScoped: true,
+			Apply: func(ctx context.Context, tx *change.Tx) (any, error) { return s.setWorkspacePaused(ctx, tx, in) },
+		})
+	}))
+
 	registerProject(mux, s)
 	read("/issues/{id}/delegation", s.issueDelegation)
-	issueRoute(mux, s, "POST /api/v1/issues/{id}/delegation", http.StatusCreated, resolveIssue, s.delegate)
+	mux.HandleFunc("POST /api/v1/issues/{id}/delegation", auth.RequireBrowser(s.pool, s.delegateHandler))
+	issueRoute(mux, s, "PUT /api/v1/issues/{id}/agent-hold", http.StatusOK, resolveIssue, s.setIssueHold)
 	read("/agent-sessions/{id}", s.session)
 	issueRoute(mux, s, "POST /api/v1/agent-sessions/{id}/reply", http.StatusOK, resolveSession, s.reply)
 	issueRoute(mux, s, "POST /api/v1/agent-sessions/{id}/stop", http.StatusOK, resolveSession, s.stop)

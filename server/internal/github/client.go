@@ -74,10 +74,12 @@ type Branch struct {
 
 type Error struct {
 	Code    string
+	Status  int
 	RetryAt time.Time
 }
 
-func (e *Error) Error() string { return Message(e.Code) }
+func (e *Error) Error() string     { return Message(e.Code) }
+func (e *Error) ErrorCode() string { return e.Code }
 
 // Message returns a fixed, user-safe sentence for a GitHub error code. Upstream
 // response text is never exposed.
@@ -97,6 +99,14 @@ func Message(code string) string {
 		return "GitHub returned an unexpected response."
 	case "rejected":
 		return "GitHub did not accept the request."
+	case "conflict":
+		return "The pull request has merge conflicts with the base branch."
+	case "checks_pending":
+		return "Required checks or branch protection are still pending."
+	case "head_changed":
+		return "New commits were pushed after the review. Run a new review before merging."
+	case "no_pull_request":
+		return "No pull request was found to merge."
 	default:
 		return "GitHub request failed."
 	}
@@ -356,26 +366,26 @@ func errorFor(resp response) error {
 			if retryAt.IsZero() {
 				retryAt = time.Now().Add(time.Minute)
 			}
-			return &Error{Code: "rate_limited", RetryAt: retryAt}
+			return &Error{Code: "rate_limited", Status: status, RetryAt: retryAt}
 		}
 		if status == http.StatusForbidden {
-			return &Error{Code: "auth"}
+			return &Error{Code: "auth", Status: status}
 		}
 	}
 	switch {
 	case status == http.StatusUnauthorized:
-		return &Error{Code: "auth"}
+		return &Error{Code: "auth", Status: status}
 	case status == http.StatusNotFound:
-		return &Error{Code: "not_found"}
+		return &Error{Code: "not_found", Status: status}
 	case status == http.StatusUnprocessableEntity:
 		// The same request would be refused again, so callers must not retry it.
-		return &Error{Code: "rejected"}
+		return &Error{Code: "rejected", Status: status}
 	case status >= 500:
-		return &Error{Code: "unavailable"}
+		return &Error{Code: "unavailable", Status: status}
 	case status >= 300 && status < 400:
-		return &Error{Code: "bad_response"}
+		return &Error{Code: "bad_response", Status: status}
 	default:
-		return &Error{Code: "bad_response"}
+		return &Error{Code: "bad_response", Status: status}
 	}
 }
 

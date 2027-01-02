@@ -9,6 +9,7 @@
   import EpicBadge from './EpicBadge.svelte';
   import PriorityMark from './PriorityMark.svelte';
   import IssueType from './IssueType.svelte';
+  import { issueAgentBadges } from '$lib/features/agents/control';
   import type { Issue } from '$lib/api/client';
   let {
     issue,
@@ -37,6 +38,7 @@
       !completed &&
       new Date(due.getFullYear(), due.getMonth(), due.getDate() + 1) <= new Date()
   );
+  const agentBadges = $derived(issueAgentBadges(issue, completed));
 </script>
 
 <button
@@ -103,6 +105,9 @@
         </span>{formatDue.format(due)}
       </time>
     {/if}
+    {#each agentBadges as badge (badge.label)}
+      <span class="agent-badge" data-tone={badge.tone}>{badge.label}</span>
+    {/each}
     {#if showAssignee}
       <span class="ml-auto flex" title={issue.assignee?.name ?? 'Unassigned'}>
         <Avatar person={issue.assignee} /><span class="sr-only">
@@ -117,5 +122,29 @@
   button {
     width: 100%;
     scroll-margin: 4px;
+  }
+  .agent-badge {
+    display: inline-flex;
+    align-items: center;
+    height: 17px;
+    padding: 0 5px;
+    border-radius: 5px;
+    font-size: 10.5px;
+    font-weight: 500;
+    line-height: 1;
+    background: var(--muted);
+    color: var(--secondary-foreground);
+  }
+  .agent-badge[data-tone='blue'] {
+    background: color-mix(in oklab, var(--blue) 16%, transparent);
+    color: var(--blue);
+  }
+  .agent-badge[data-tone='amber'] {
+    background: color-mix(in oklab, var(--amber) 18%, transparent);
+    color: var(--amber);
+  }
+  .agent-badge[data-tone='red'] {
+    background: color-mix(in oklab, var(--destructive) 14%, transparent);
+    color: var(--destructive);
   }
 </style>

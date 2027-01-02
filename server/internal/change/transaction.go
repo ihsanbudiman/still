@@ -42,6 +42,12 @@ func (t *Tx) DeleteReplay(ctx context.Context, projectID string) (bool, error) {
 // writes. Callers must not commit, roll back or leave rows open.
 func (t *Tx) DB() pgx.Tx { return t.db }
 
+// Wrap builds a Tx around an existing database transaction. It is for internal
+// callers that already hold a transaction and need the shared query helpers.
+func Wrap(actor access.Actor, projectID string, db pgx.Tx) *Tx {
+	return &Tx{Actor: actor, Q: store.New(db), db: db, ProjectID: projectID}
+}
+
 func (t *Tx) Check(ctx context.Context, projectID, permission string) error {
 	status, err := access.Check(ctx, t.db, t.Actor, projectID, permission)
 	if err != nil {

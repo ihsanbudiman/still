@@ -1,12 +1,15 @@
 package runner
 
 import (
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
 	"still/internal/agents"
 	"still/internal/api"
+	"still/internal/github"
 	"still/internal/github/githubtest"
 	"still/internal/instabox/instaboxtest"
 )
@@ -15,7 +18,7 @@ import (
 // whose ticket says "Dependent" waits for the test.
 const edit = `cat > "$STILL_DIR/received"
 echo "// $(basename "$STILL_DIR")" >> src/calc.mjs
-if grep -q ': Dependent' "$STILL_DIR/received"; then
+if grep -q '^# Ticket .*: Dependent$' "$STILL_DIR/received"; then
 ` + hold + `fi
 ` + success
 
@@ -436,4 +439,333 @@ func TestReviewMaxRoundsStopsLoop(t *testing.T) {
 		t.Fatalf("expected 0 rework sessions after hitting max_review_rounds=1, got %d (%v)", started, err)
 	}
 	s.cleaned()
+}
+
+func (s *site) reviewWorkflow(mergeOnApprove bool) (inProgress, inReview, done string) {
+	s.t.Helper()
+	inProgress = s.value(`INSERT INTO columns(project_id,name,category,color,position) VALUES ($1,'In progress','active','#3b82f6',1) RETURNING id`, s.project)
+	inReview = s.value(`INSERT INTO columns(project_id,name,category,color,position) VALUES ($1,'In review','active','#a855f7',2) RETURNING id`, s.project)
+	done = s.value(`INSERT INTO columns(project_id,name,category,color,position) VALUES ($1,'Done','done','#22c55e',3) RETURNING id`, s.project)
+	s.exec(`INSERT INTO project_agent_auto_pickup(
+			project_id,workspace_id,enabled,agent_id,column_id,in_progress_column_id,review_column_id,done_column_id,
+			reviewer_agent_id,max_concurrent,blocker_mode,max_review_rounds,merge_on_approve,enabled_by)
+		VALUES ($1,$2,true,$3,$4,$5,$6,$7,$3,1,'done_column',3,$8,$9)`,
+		s.project, s.ws, s.agentID, s.column, inProgress, inReview, done, mergeOnApprove, s.owner)
+	return inProgress, inReview, done
+}
+
+func (s *site) setIssueColumn(issueID, columnID string) {
+	s.t.Helper()
+	s.exec(`UPDATE issues SET column_id=$2,
+		done_at=CASE WHEN (SELECT category FROM columns WHERE id=$2)='done' THEN coalesce(done_at,now()) ELSE NULL END
+		WHERE id=$1`, issueID, columnID)
+}
+
+func (s *site) reviewJob(number int64) (*agents.Job, string, string) {
+	s.t.Helper()
+	session := s.delegate()
+	issueID := s.value(`SELECT issue_id::text FROM agent_sessions WHERE id=$1`, session)
+	branch := "review-" + session[:8]
+	s.hub.UpsertPull(repoName, githubtest.Pull{
+		Number: number, Title: "Fix add", URL: fmt.Sprintf("https://github.com/acme/widget/pull/%d", number),
+		State: "open", Draft: false, HeadBranch: branch, HeadSHA: strings.Repeat("ab", 20), BaseBranch: "main",
+	})
+	s.exec(`UPDATE agent_sessions SET role='review',origin='auto',state='working',review_round=1,attempt=1,leases=0,started_at=now() WHERE id=$1`, session)
+	s.exec(`INSERT INTO agent_session_repositories(project_id,session_id,position,repository_id,full_name,dir_name,base_branch,base_commit,notes,branch,pull_url)
+		VALUES ($1,$2,0,9001,$3,'widget','main',$6,'',$4,$5)`,
+		s.project, session, repoName, branch, fmt.Sprintf("https://github.com/acme/widget/pull/%d", number), strings.Repeat("ab", 20))
+	job, err := s.service.Claim(s.t.Context())
+	if err != nil || job == nil || job.SessionID != session {
+		s.t.Fatalf("claim review job: job=%+v err=%v, want session %s", job, err, session)
+	}
+	return job, issueID, branch
+}
+
+func approvedReviewExit() exit {
+	return exit{progress: progress{outcome: outcome{Text: "All requirements verified.\n\nVERDICT: APPROVE"}}}
+}
+
+func (s *site) reviewHub() *github.Client {
+	s.t.Helper()
+	hub, err := github.NewClient(s.hub.AppID, s.hub.PrivateKeyPEM, github.Options{BaseURL: s.hub.URL()})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return hub
+}
+
+func TestReviewCommentIsIdempotentForTheSameSession(t *testing.T) {
+	s := setup(t, edit)
+	_, inReview, done := s.reviewWorkflow(false)
+	job, issue, _ := s.reviewJob(1)
+	s.setIssueColumn(issue, inReview)
+	hub := s.reviewHub()
+	repo := github.Repo{ExternalID: 9001, InstallationID: 77, FullName: repoName, DefaultBranch: "main"}
+	marker := "<!-- still-review-session:" + job.SessionID + " -->"
+	if err := hub.CommentOnPull(t.Context(), repo, 1, "Earlier attempt.\n\n"+marker); err != nil {
+		t.Fatal(err)
+	}
+	w := s.worker()
+	if err := w.finishReview(t.Context(), job, hub, approvedReviewExit(), &agents.Usage{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.hub.PullComments(repoName, 1); len(got) != 1 {
+		t.Fatalf("PR comments = %d, want 1: %v", len(got), got)
+	}
+	if got := s.value(`SELECT state||':'||coalesce(review_verdict,'') FROM agent_sessions WHERE id=$1`, job.SessionID); got != "done:approved" {
+		t.Fatalf("session = %q, want done:approved", got)
+	}
+	if got := s.value(`SELECT column_id::text FROM issues WHERE id=$1`, issue); got != done {
+		t.Fatalf("column = %s, want Done %s", got, done)
+	}
+}
+
+func TestReviewSkipsAutoMergeWhenCardMovedDuringReview(t *testing.T) {
+	s := setup(t, edit)
+	_, inReview, _ := s.reviewWorkflow(true)
+	job, issue, branch := s.reviewJob(1)
+	s.setIssueColumn(issue, inReview)
+	// A person moves the card while the review is running.
+	s.setIssueColumn(issue, s.column)
+	hub := s.reviewHub()
+	w := s.worker()
+	if err := w.finishReview(t.Context(), job, hub, approvedReviewExit(), &agents.Usage{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.pull(branch).State; got != "open" {
+		t.Fatalf("pull state = %s, want open", got)
+	}
+	if got := s.value(`SELECT column_id::text FROM issues WHERE id=$1`, issue); got != s.column {
+		t.Fatalf("column = %s, want original To do %s", got, s.column)
+	}
+	if got := s.value(`SELECT coalesce(bool_or(body::text LIKE '%Auto-merge was skipped: the issue was moved out of the review column.%'),false)::text FROM comments WHERE issue_id=$1`, issue); got != "true" {
+		t.Fatal("missing auto-merge skipped note in review comment")
+	}
+	if got := s.value(`SELECT coalesce(bool_or(body LIKE '%Left the issue in its current column because it was moved during review.%'),false)::text FROM agent_activities WHERE session_id=$1`, job.SessionID); got != "true" {
+		t.Fatal("missing moved during review activity note")
+	}
+	if got := s.hub.PullComments(repoName, 1); len(got) != 1 {
+		t.Fatalf("PR comments = %d, want 1", len(got))
+	}
+	if got := s.value(`SELECT state||':'||coalesce(review_verdict,'') FROM agent_sessions WHERE id=$1`, job.SessionID); got != "done:approved" {
+		t.Fatalf("session = %q, want done:approved", got)
+	}
+}
+
+func TestReviewSkipsAutoMergeWhenDisabledDuringRun(t *testing.T) {
+	s := setup(t, edit)
+	_, inReview, done := s.reviewWorkflow(true)
+	job, issue, branch := s.reviewJob(1)
+	s.setIssueColumn(issue, inReview)
+	s.exec(`UPDATE project_agent_auto_pickup SET merge_on_approve=false WHERE project_id=$1`, s.project)
+	hub := s.reviewHub()
+	w := s.worker()
+	if err := w.finishReview(t.Context(), job, hub, approvedReviewExit(), &agents.Usage{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.pull(branch).State; got != "open" {
+		t.Fatalf("pull state = %s, want open", got)
+	}
+	if got := s.value(`SELECT column_id::text FROM issues WHERE id=$1`, issue); got != done {
+		t.Fatalf("column = %s, want Done %s", got, done)
+	}
+	if got := s.value(`SELECT coalesce(bool_or(body::text LIKE '%Auto-merge was skipped: auto-merge on approve is off.%'),false)::text FROM comments WHERE issue_id=$1`, issue); got != "true" {
+		t.Fatal("missing auto-merge disabled note in review comment")
+	}
+}
+
+func TestReviewDoesNotMergeAfterSessionStopped(t *testing.T) {
+	s := setup(t, edit)
+	_, inReview, _ := s.reviewWorkflow(true)
+	job, issue, branch := s.reviewJob(1)
+	s.setIssueColumn(issue, inReview)
+	s.exec(`UPDATE agent_sessions SET state='stopped',finished_at=now(),leased_until=NULL WHERE id=$1`, job.SessionID)
+	hub := s.reviewHub()
+	w := s.worker()
+	err := w.finishReview(t.Context(), job, hub, approvedReviewExit(), &agents.Usage{})
+	if !errors.Is(err, agents.ErrNotActive) {
+		t.Fatalf("finishReview error = %v, want ErrNotActive", err)
+	}
+	if got := s.pull(branch).State; got != "open" {
+		t.Fatalf("pull state = %s, want open", got)
+	}
+	if got := s.hub.Calls(githubtest.RouteMergePull); got != 0 {
+		t.Fatalf("merge attempts = %d, want 0", got)
+	}
+}
+
+func TestParseBlockedOutcome(t *testing.T) {
+	for name, tc := range map[string]struct {
+		input       string
+		allowBullet bool
+		wantOK      bool
+		wantReason  string
+		wantDetail  string
+	}{
+		"plain at start": {
+			input:      "BLOCKED: HH-5 must be finished first\n\nProduct endpoints are missing.",
+			wantOK:     true,
+			wantReason: "HH-5 must be finished first",
+			wantDetail: "Product endpoints are missing.",
+		},
+		"plain at end": {
+			input:      "Checked the repo and HH-5 is still To do.\n\nBLOCKED: HH-5 must be finished first",
+			wantOK:     true,
+			wantReason: "HH-5 must be finished first",
+			wantDetail: "Checked the repo and HH-5 is still To do.",
+		},
+		"bold label": {
+			input:      "**BLOCKED:** HH-4 and HH-5 must be finished first",
+			wantOK:     true,
+			wantReason: "HH-4 and HH-5 must be finished first",
+		},
+		"bold whole line with inline code": {
+			input:      "**BLOCKED: `HH-5` must be finished first**",
+			wantOK:     true,
+			wantReason: "`HH-5` must be finished first",
+		},
+		"heading": {
+			input:      "## BLOCKED: Missing product schema from HH-4",
+			wantOK:     true,
+			wantReason: "Missing product schema from HH-4",
+		},
+		"backtick wrapped": {
+			input:      "`BLOCKED: HH-5 must be finished first`",
+			wantOK:     true,
+			wantReason: "HH-5 must be finished first",
+		},
+		"bullet ignored when strict": {
+			input:       "- BLOCKED: handled in parser",
+			allowBullet: false,
+			wantOK:      false,
+		},
+		"bullet allowed when zero changes": {
+			input:       "- BLOCKED: HH-5 must be finished first",
+			allowBullet: true,
+			wantOK:      true,
+			wantReason:  "HH-5 must be finished first",
+		},
+		"fenced code ignored": {
+			input:  "Added parser.\n```\nBLOCKED: example\n```",
+			wantOK: false,
+		},
+		"lowercase prose ignored": {
+			input:  "blocked: false",
+			wantOK: false,
+		},
+		"empty reason ignored": {
+			input:  "BLOCKED:   ",
+			wantOK: false,
+		},
+		"none sentinel ignored": {
+			input:  "Done.\n\nBLOCKED: none",
+			wantOK: false,
+		},
+		"na sentinel ignored": {
+			input:  "BLOCKED: n/a",
+			wantOK: false,
+		},
+		"dash sentinel ignored": {
+			input:  "BLOCKED: -",
+			wantOK: false,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reason, detail, ok := parseBlockedOutcome(tc.input, tc.allowBullet)
+			if ok != tc.wantOK || reason != tc.wantReason || detail != tc.wantDetail {
+				t.Fatalf("got (%q, %q, %v), want (%q, %q, %v)", reason, detail, ok, tc.wantReason, tc.wantDetail, tc.wantOK)
+			}
+		})
+	}
+}
+
+func TestWorkerPromptIncludesProjectIssuesAndPrerequisiteCheck(t *testing.T) {
+	j := &agents.Job{
+		IssueKey: "HH-6",
+		Title:    "Cashier can find a product by barcode scan or search",
+		ProjectIssues: []agents.SiblingIssue{
+			{Key: "HH-4", Title: "Admin can create and edit a product", Column: "In progress", Category: "active"},
+			{Key: "HH-5", Title: "Admin can deactivate a product", Column: "To do", Category: "todo"},
+		},
+		MoreProjectIssues: true,
+	}
+	got := string(promptWithOptions(j, true))
+	for _, want := range []string{
+		"# Other issues in this project",
+		"- HH-4: Admin can create and edit a product [In progress]",
+		"- HH-5: Admin can deactivate a product [To do]",
+		"More issues exist in this project; use `still` MCP",
+		"# Prerequisite check (do this first)",
+		"Use the `still` MCP server (`query_issues`, `get_issue`",
+		"BLOCKED: <concise reason naming the prerequisite ticket key(s)",
+		"you can read project context (`get_context`",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("prompt missing %q:\n%s", want, got)
+		}
+	}
+	// Review rework skips the fresh prerequisite check so it stays focused on feedback.
+	j.ReviewFeedback = "Please fix the edge case."
+	rework := string(promptWithOptions(j, true))
+	if strings.Contains(rework, "# Prerequisite check (do this first)") {
+		t.Fatalf("rework prompt should skip prerequisite check:\n%s", rework)
+	}
+}
+
+func TestWorkerBlockedPrerequisitePostsCommentWithoutOpeningPR(t *testing.T) {
+	blockedScript := `cat > "$STILL_DIR/received"
+` + hold + `echo '{"type":"result","subtype":"success","is_error":false,"result":"Checked the repo and WR-1 is still To do.\n\nBLOCKED: WR-1 must be finished first","total_cost_usd":0.02,"usage":{"input_tokens":500,"output_tokens":80}}'
+`
+	s := setup(t, blockedScript)
+	first := s.ticket("Create product schema and API")
+	second := s.ticket("Search products by barcode")
+	// Note: no formal issue_links blocker between first and second!
+	sessionID := s.delegateIssue(second, s.agentID)
+	s.start()
+
+	machine := s.running(sessionID)
+	prompt := s.received(machine, sessionID)
+	if !strings.Contains(prompt, "- WR-1: Create product schema and API [To do]") || !strings.Contains(prompt, "# Prerequisite check (do this first)") {
+		t.Fatalf("prompt missing sibling context or prerequisite check:\n%s", prompt)
+	}
+	s.release(machine, sessionID)
+
+	s.reaches(sessionID, api.AgentSessionFailed)
+	if pulls := s.hub.PullsFor(repoName); len(pulls) != 0 {
+		t.Fatalf("expected no pull requests when blocked, got %+v", pulls)
+	}
+	activities := s.session(sessionID).Activities
+	last := activities[len(activities)-1]
+	if !strings.HasPrefix(last.Text, "Blocked: WR-1 must be finished first") || !strings.Contains(last.Text, "Checked the repo") {
+		t.Fatalf("unexpected blocked activity: %q", last.Text)
+	}
+	if strings.Contains(last.Text, "without changing any files") {
+		t.Fatalf("blocked outcome should not say without changing any files: %q", last.Text)
+	}
+	// A comment authored by the agent should be posted on the ticket.
+	if got := s.value(`SELECT count(*)::text FROM comments WHERE issue_id=$1 AND author_id=$2`, second, s.agentID); got != "1" {
+		t.Fatalf("agent comments on blocked issue = %s, want 1", got)
+	}
+	if got := s.value(`SELECT body::text FROM comments WHERE issue_id=$1 AND author_id=$2`, second, s.agentID); !strings.Contains(got, "Blocked on prerequisite") || !strings.Contains(got, "WR-1 must be finished first") {
+		t.Fatalf("unexpected blocked comment body: %s", got)
+	}
+	_ = first
+}
+
+func TestWorkerBlockedSentinelWithEditsOpensPR(t *testing.T) {
+	script := `cat > "$STILL_DIR/received"
+echo "// changed" >> src/calc.mjs
+echo '{"type":"result","subtype":"success","is_error":false,"result":"Implemented the feature.\n\nBLOCKED: none","total_cost_usd":0.02,"usage":{"input_tokens":500,"output_tokens":80}}'
+`
+	s := setup(t, script)
+	issue := s.ticket("Real edits despite sentinel")
+	sessionID := s.delegateIssue(issue, s.agentID)
+	s.start()
+	machine := s.running(sessionID)
+	s.received(machine, sessionID)
+	s.release(machine, sessionID)
+	s.reaches(sessionID, api.AgentSessionDone)
+	if pulls := s.hub.PullsFor(repoName); len(pulls) != 1 {
+		t.Fatalf("pull requests = %+v, want 1", pulls)
+	}
 }

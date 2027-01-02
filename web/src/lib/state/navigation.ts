@@ -8,7 +8,7 @@ export const views = [
   { id: 'timeline', name: 'Timeline', icon: ChartGantt },
   { id: 'burndown', name: 'Burndown', icon: BurndownIcon }
 ] as const;
-export type View = (typeof views)[number]['id'] | 'docs' | 'inbox';
+export type View = (typeof views)[number]['id'] | 'docs' | 'agents' | 'inbox';
 // Everyone on a project has at least one settings page.
 export const settingsPath = (key: string, permissions: string[]) =>
   '/p/' + key + '/settings/' + (permissions.includes('project.manage') ? 'general' : 'agents');
@@ -45,7 +45,9 @@ export function returnPath(value: string | null) {
     ) ||
     /^\/p\/[a-z][a-z0-9]{1,9}\/settings\/(general|board|github|agents|access|data)$/i.test(path) ||
     (path.startsWith('/docs/') && validBoardId(path.slice(6))) ||
-    /^\/p\/[a-z][a-z0-9]{1,9}(?:\/(?:board|backlog|issues|timeline|burndown|docs))?$/i.test(path) ||
+    /^\/p\/[a-z][a-z0-9]{1,9}(?:\/(?:board|backlog|issues|timeline|burndown|docs|agents))?$/i.test(
+      path
+    ) ||
     /^\/issue\/[a-z][a-z0-9]{1,9}-[1-9]\d*$/i.test(path)
   )
     return value;

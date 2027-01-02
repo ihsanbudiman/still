@@ -58,19 +58,20 @@ func authorizeRead(ctx context.Context, tx *change.Tx, resolve func(context.Cont
 // Members see what runs and who receives the code. The instructions and the
 // key name stay with administrators.
 const sessionQuery = `SELECT s.id,s.issue_id,p.key||'-'||i.number,a.id,a.name,a.avatar_color,d.id,d.name,s.state,s.role,s.review_verdict,s.review_round,
+	s.origin,s.cycle,
 	s.settings->>'tool',s.settings->>'provider',s.settings->>'model',(s.settings->>'maxMinutes')::int,(s.settings->>'maxCostCents')::int,nullif(s.settings->>'prompt',''),
 	s.input_tokens,s.output_tokens,s.cost_cents,s.active_seconds,s.pull_url,
 	coalesce((SELECT jsonb_agg(jsonb_build_object('repository',r.full_name,'url',r.pull_url) ORDER BY r.position) FROM agent_session_repositories r
-		WHERE r.project_id=s.project_id AND r.session_id=s.id AND r.pull_url IS NOT NULL),'[]'),s.version,s.created_at,s.started_at,s.updated_at,s.finished_at
+		WHERE r.project_id=s.project_id AND r.session_id=s.id AND r.pull_url IS NOT NULL),'[]'),s.outcome,s.version,s.created_at,s.started_at,s.updated_at,s.finished_at
 	FROM agent_sessions s JOIN issues i ON i.project_id=s.project_id AND i.id=s.issue_id JOIN projects p ON p.id=s.project_id
 	JOIN users a ON a.id=s.agent_id JOIN users d ON d.id=s.delegated_by WHERE s.project_id=$1 `
 
 func scanSession(row pgx.Row) (api.AgentSession, error) {
 	var s api.AgentSession
 	err := row.Scan(&s.Id, &s.IssueId, &s.IssueKey, &s.Agent.Id, &s.Agent.Name, &s.Agent.AvatarColor, &s.DelegatedBy.Id, &s.DelegatedBy.Name, &s.State,
-		&s.Role, &s.ReviewVerdict, &s.ReviewRound,
+		&s.Role, &s.ReviewVerdict, &s.ReviewRound, &s.Origin, &s.Cycle,
 		&s.Tool, &s.Provider, &s.Model, &s.MaxMinutes, &s.MaxCostCents, &s.Prompt,
-		&s.Usage.InputTokens, &s.Usage.OutputTokens, &s.Usage.CostCents, &s.Usage.ActiveSeconds, &s.PullUrl, &s.Pulls, &s.Version,
+		&s.Usage.InputTokens, &s.Usage.OutputTokens, &s.Usage.CostCents, &s.Usage.ActiveSeconds, &s.PullUrl, &s.Pulls, &s.Outcome, &s.Version,
 		&s.CreatedAt, &s.StartedAt, &s.UpdatedAt, &s.FinishedAt)
 	return s, err
 }
@@ -146,8 +147,14 @@ func ForProject(ctx context.Context, tx *change.Tx, project string) ([]api.Proje
 func (s *Service) loadDelegation(ctx context.Context, tx *change.Tx, issue string) (api.IssueDelegation, error) {
 	out := api.IssueDelegation{Available: s.available()}
 	var id, name, color *string
-	err := tx.DB().QueryRow(ctx, `SELECT u.id,u.name,u.avatar_color FROM issues i LEFT JOIN users u ON u.id=i.delegate_id
-		WHERE i.project_id=$1 AND i.id=$2 AND i.deleted_at IS NULL`, tx.ProjectID, issue).Scan(&id, &name, &color)
+	var columnID, category string
+	var flagged bool
+	err := tx.DB().QueryRow(ctx, `SELECT u.id,u.name,u.avatar_color,i.column_id::text,coalesce(col.category,''),i.flagged,
+			EXISTS(SELECT 1 FROM agent_issue_holds h WHERE h.project_id=i.project_id AND h.issue_id=i.id)
+		FROM issues i LEFT JOIN users u ON u.id=i.delegate_id
+		LEFT JOIN columns col ON col.project_id=i.project_id AND col.id=i.column_id
+		WHERE i.project_id=$1 AND i.id=$2 AND i.deleted_at IS NULL`, tx.ProjectID, issue).
+		Scan(&id, &name, &color, &columnID, &category, &flagged, &out.Held)
 	if err != nil {
 		return out, err
 	}
@@ -167,13 +174,37 @@ func (s *Service) loadDelegation(ctx context.Context, tx *change.Tx, issue strin
 	if err != nil {
 		return out, err
 	}
-	latest, err := scanSession(tx.DB().QueryRow(ctx, sessionQuery+`AND s.issue_id=$2 ORDER BY s.created_at DESC,s.id DESC LIMIT 1`, tx.ProjectID, issue))
+	latest, err := scanSession(tx.DB().QueryRow(ctx, sessionQuery+`AND s.issue_id=$2 AND NOT s.cancelled_before_start ORDER BY s.created_at DESC,s.id DESC LIMIT 1`, tx.ProjectID, issue))
 	if errors.Is(err, pgx.ErrNoRows) {
 		out.AutoPickup, err = s.loadIssueAutoPickup(ctx, tx, issue)
 		return out, err
 	}
+	if err != nil {
+		return out, err
+	}
 	out.Session = &latest
-	return out, err
+	out.AutoPickup, err = s.loadIssueAutoPickup(ctx, tx, issue)
+	if err != nil {
+		return out, err
+	}
+	c, err := loadAutoPickup(ctx, tx)
+	if err != nil {
+		return out, err
+	}
+	paused, err := workspacePaused(ctx, tx)
+	if err != nil {
+		return out, err
+	}
+	hasPR, rearmed, err := loadIssueRearmFlags(ctx, tx, issue, &latest)
+	if err != nil {
+		return out, err
+	}
+	out.NextAction = computeNextAction(nextActionInput{
+		session: &latest, columnID: columnID, columnCategory: category, pickup: c,
+		workspacePaused: paused, held: out.Held, flagged: flagged, available: s.available(),
+		maxReviewRounds: c.MaxReviewRounds, hasPR: hasPR, rearmed: rearmed,
+	})
+	return out, nil
 }
 
 func (s *Service) issueDelegation(ctx context.Context, tx *change.Tx, r *http.Request) (any, error) {
@@ -192,6 +223,215 @@ func (s *Service) delegate(ctx context.Context, tx *change.Tx, in api.DelegateIs
 	if utf8.RuneCountInString(prompt) > promptLimit || strings.ContainsRune(prompt, 0) {
 		return nil, change.Invalid("Keep the additional instructions within 5,000 characters.")
 	}
+	if in.RetryOf != nil {
+		retry := strings.ToLower(strings.TrimSpace(in.RetryOf.String()))
+		if !change.ValidID(retry) {
+			return nil, change.Invalid("Choose a finished session of this issue to retry.")
+		}
+		latest, err := scanSession(tx.DB().QueryRow(ctx, sessionQuery+`AND s.issue_id=$2 AND NOT s.cancelled_before_start ORDER BY s.created_at DESC,s.id DESC LIMIT 1`, tx.ProjectID, issue))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, change.Invalid("Choose a finished session of this issue to retry.")
+		}
+		if err != nil {
+			return nil, err
+		}
+		if latest.Id != retry {
+			return nil, change.Conflict("stale_session", "Only the latest session on this issue can be retried.")
+		}
+		if latest.State != api.AgentSessionDone && latest.State != api.AgentSessionFailed && latest.State != api.AgentSessionStopped {
+			return nil, change.Invalid("Only a finished session can be retried.")
+		}
+		col, err := loadIssueColumnState(ctx, tx, issue)
+		if err != nil {
+			return nil, err
+		}
+		if col.category == string(api.Done) {
+			return nil, change.Invalid("Done issues cannot be retried. Move the issue out of Done first.")
+		}
+		if in.Resume != nil && *in.Resume {
+			tag, err := tx.DB().Exec(ctx, `UPDATE project_agent_auto_pickup SET paused_at=NULL,paused_by=NULL,paused_reason=NULL,
+					failures_since=statement_timestamp(),last_error='',last_error_at=NULL,updated_at=statement_timestamp()
+				WHERE workspace_id=$1 AND project_id=$2`, tx.Actor.WorkspaceID, tx.ProjectID)
+			if err != nil {
+				return nil, err
+			}
+			if tag.RowsAffected() > 0 {
+				if err := record(ctx, tx, "project.agents.resumed", "Auto-pickup", "Resumed"); err != nil {
+					return nil, err
+				}
+			}
+		}
+		c, err := loadAutoPickup(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		paused, err := workspacePaused(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		hasPR, rearmed, err := loadIssueRearmFlags(ctx, tx, issue, &latest)
+		if err != nil {
+			return nil, err
+		}
+		action := computeNextAction(nextActionInput{
+			session: &latest, columnID: col.columnID, columnCategory: col.category, pickup: c,
+			workspacePaused: paused, held: col.held, flagged: col.flagged, available: s.available(),
+			maxReviewRounds: c.MaxReviewRounds, hasPR: hasPR, rearmed: rearmed,
+		})
+		if action == nil {
+			return nil, change.Invalid("This session has no next action to run.")
+		}
+		if action.Kind == api.AgentActionRetryMerge {
+			return nil, change.Conflict("merge_retry_unavailable", "Retry merge must be requested through the delegation action.")
+		}
+		if latest.Origin == api.AgentSessionOriginAuto {
+			if paused {
+				return nil, change.Conflict("workspace_paused", "Agents are paused for the workspace. Resume them before retrying.")
+			}
+			if !c.Enabled && action.Kind != api.AgentActionSendToReview {
+				return nil, change.Conflict("auto_pickup_off", "Auto-pickup is off in this project. Enable it or delegate manually instead.")
+			}
+			if c.PausedAt != nil && pauseBlocksAction(c, action.Kind, &latest) {
+				return nil, change.Conflict("auto_pickup_paused", "Auto-pickup is paused. Resume auto-pickup before retrying.")
+			}
+			if col.held {
+				return nil, change.Conflict("issue_held", "This issue is on hold for agents. Release the hold before retrying.")
+			}
+			if col.flagged {
+				return nil, change.Conflict("issue_flagged", "This issue is flagged. Unflag it before retrying.")
+			}
+		}
+		var maxCycle int
+		if err := tx.DB().QueryRow(ctx, `SELECT coalesce(max(cycle),1) FROM agent_sessions WHERE project_id=$1 AND issue_id=$2`,
+			tx.ProjectID, issue).Scan(&maxCycle); err != nil {
+			return nil, err
+		}
+		if maxCycle < latest.Cycle {
+			maxCycle = latest.Cycle
+		}
+		origin := latest.Origin
+		if action.Kind == api.AgentActionSendToReview {
+			if c.ReviewColumnId != nil {
+				var expected []string
+				if c.InProgressColumnId != nil {
+					expected = append(expected, *c.InProgressColumnId)
+				} else if c.ColumnId != nil {
+					expected = append(expected, *c.ColumnId)
+				}
+				if _, err := moveIssueColumnIfIn(ctx, tx, issue, *c.ReviewColumnId, expected...); err != nil {
+					return nil, err
+				}
+			}
+			if c.ReviewColumnId != nil && c.ReviewerAgentId != nil && c.Enabled && !paused &&
+				(c.PausedAt == nil || isFailurePause(c)) {
+				evals, err := s.evaluateIssues(ctx, tx, c, issue, false)
+				if err != nil {
+					return nil, err
+				}
+				for _, e := range evals {
+					if e.kind == "review" && e.result.State == api.AutoPickupReady {
+						if err := s.startEvaluated(ctx, tx, c, e); err != nil {
+							if _, refused := change.Reason(err); !refused {
+								return nil, err
+							}
+						}
+						break
+					}
+				}
+			}
+			return s.loadDelegation(ctx, tx, issue)
+		}
+		o := startOptions{origin: origin, action: "agent.retried"}
+		var agentID string
+		switch action.Kind {
+		case api.AgentActionStartReview:
+			agentID = stringValue(c.ReviewerAgentId)
+			if agentID == "" {
+				agentID = in.AgentId
+			}
+			o.verb, o.role = "Retried review with", api.AgentSessionRoleReview
+			if rearmed && hasPR && latest.Role == api.AgentSessionRoleReview {
+				o.cycle = maxCycle + 1
+				o.reviewRound = 1
+			} else {
+				o.cycle = latest.Cycle
+				if err := tx.DB().QueryRow(ctx, `SELECT coalesce(max(review_round),0)+1 FROM agent_sessions
+					WHERE project_id=$1 AND issue_id=$2 AND role='review' AND cycle=$3 AND NOT cancelled_before_start`,
+					tx.ProjectID, issue, max(latest.Cycle, 1)).Scan(&o.reviewRound); err != nil {
+					return nil, err
+				}
+			}
+			if c.Enabled && (latest.Origin == api.AgentSessionOriginManual || latest.Origin == api.AgentSessionOriginComment) {
+				o.origin = api.AgentSessionOriginAuto
+			}
+		case api.AgentActionRetryReview:
+			agentID = stringValue(c.ReviewerAgentId)
+			if agentID == "" {
+				agentID = in.AgentId
+			}
+			o.verb, o.role = "Retried review with", api.AgentSessionRoleReview
+			o.cycle = max(latest.Cycle, 1)
+			o.reviewRound = max(latest.ReviewRound, 1)
+		case api.AgentActionStartRework:
+			agentID = stringValue(c.AgentId)
+			if agentID == "" {
+				agentID = in.AgentId
+			}
+			o.verb, o.role = "Retried with", api.AgentSessionRoleWorker
+			maxRounds := c.MaxReviewRounds
+			if maxRounds < 1 {
+				maxRounds = defaultMaxReviewRounds
+			}
+			if latest.ReviewRound < maxRounds {
+				o.cycle = max(latest.Cycle, 1)
+				o.reviewRound = max(latest.ReviewRound, 1)
+			} else {
+				o.cycle = maxCycle + 1
+				o.reviewRound = 1
+			}
+		case api.AgentActionRunAnyway, api.AgentActionRetryWorker:
+			agentID = stringValue(c.AgentId)
+			if agentID == "" {
+				agentID = in.AgentId
+			}
+			o.verb, o.role = "Retried with", api.AgentSessionRoleWorker
+			o.cycle = maxCycle + 1
+			o.reviewRound = latest.ReviewRound
+		default:
+			return nil, change.Invalid("This session has no next action to run.")
+		}
+		out, err := s.startSessionWith(ctx, tx, issue, agentID, prompt, o)
+		if err != nil {
+			return nil, err
+		}
+		moved := false
+		switch action.Kind {
+		case api.AgentActionStartReview, api.AgentActionRetryReview:
+			if c.ReviewColumnId != nil {
+				moved, err = moveIssueColumnIfIn(ctx, tx, issue, *c.ReviewColumnId)
+			}
+		case api.AgentActionStartRework:
+			if c.InProgressColumnId != nil {
+				moved, err = moveIssueColumnIfIn(ctx, tx, issue, *c.InProgressColumnId)
+			}
+		case api.AgentActionRunAnyway, api.AgentActionRetryWorker:
+			if origin == api.AgentSessionOriginAuto && c.ColumnId != nil && c.InProgressColumnId != nil &&
+				!strings.EqualFold(*c.ColumnId, *c.InProgressColumnId) {
+				moved, err = moveIssueColumnIfIn(ctx, tx, issue, *c.InProgressColumnId, *c.ColumnId)
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+		if moved {
+			fresh, err := s.loadDelegation(ctx, tx, issue)
+			if err != nil {
+				return nil, err
+			}
+			out = fresh
+		}
+		return out, nil
+	}
 	return s.startSession(ctx, tx, issue, in.AgentId, prompt, "")
 }
 
@@ -205,6 +445,8 @@ func (s *Service) startSession(ctx context.Context, tx *change.Tx, issue, agentI
 type startOptions struct {
 	verb, suffix, action string
 	role                 api.AgentSessionRole
+	origin               api.AgentSessionOrigin
+	cycle                int
 	reviewRound          int
 }
 
@@ -247,6 +489,14 @@ func (s *Service) startSessionWith(ctx context.Context, tx *change.Tx, issue, ag
 	if !s.available() {
 		return none, unavailable()
 	}
+	var workspacePaused bool
+	if err := tx.DB().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agent_settings WHERE workspace_id=$1 AND starts_paused_at IS NOT NULL)`,
+		tx.Actor.WorkspaceID).Scan(&workspacePaused); err != nil {
+		return none, err
+	}
+	if workspacePaused {
+		return none, change.Conflict("workspace_paused", "Agents are paused for this workspace.")
+	}
 	if paused {
 		return none, change.Conflict("agent_paused", frozen.Name+" is paused and accepts no new work.")
 	}
@@ -258,12 +508,20 @@ func (s *Service) startSessionWith(ctx context.Context, tx *change.Tx, issue, ag
 	if role == "" {
 		role = api.AgentSessionRoleWorker
 	}
+	origin := o.origin
+	if origin == "" {
+		origin = api.AgentSessionOriginManual
+	}
+	cycle := o.cycle
+	if cycle < 1 {
+		cycle = 1
+	}
 	// The project lock already puts two delegations in order. The unique index
 	// holds even for code that forgets it.
 	var session string
-	err = tx.DB().QueryRow(ctx, `INSERT INTO agent_sessions(workspace_id,project_id,issue_id,agent_id,delegated_by,settings,role,review_round)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (issue_id) WHERE `+unfinished+` DO NOTHING RETURNING id`,
-		tx.Actor.WorkspaceID, tx.ProjectID, before.ID, agent, tx.Actor.UserID, frozen, role, o.reviewRound).Scan(&session)
+	err = tx.DB().QueryRow(ctx, `INSERT INTO agent_sessions(workspace_id,project_id,issue_id,agent_id,delegated_by,settings,role,review_round,origin,cycle)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (issue_id) WHERE `+unfinished+` DO NOTHING RETURNING id`,
+		tx.Actor.WorkspaceID, tx.ProjectID, before.ID, agent, tx.Actor.UserID, frozen, role, o.reviewRound, origin, cycle).Scan(&session)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return none, change.Conflict("session_active", "An agent is already working on this issue. Stop that session first.")
 	}
@@ -363,8 +621,20 @@ func StopIssues(ctx context.Context, tx *change.Tx, ids []string) error {
 // fragment about s that uses only $4. The caller holds the project lock, or
 // the exclusive workspace lock when the sessions span projects.
 func stopWhere(ctx context.Context, tx *change.Tx, condition, reason string, arg any) (int, error) {
+	return stopWhereWithOptions(ctx, tx, condition, reason, arg, false)
+}
+
+// stopWhereWithOptions ends matching unfinished sessions. When
+// cancelQueuedBeforeStart is true, queued sessions that never started are
+// marked cancelled_before_start so pausing/stopping does not strand them.
+func stopWhereWithOptions(ctx context.Context, tx *change.Tx, condition, reason string, arg any, cancelQueuedBeforeStart bool) (int, error) {
+	cancelExpr := `s.cancelled_before_start`
+	if cancelQueuedBeforeStart {
+		cancelExpr = `CASE WHEN s.state='queued' AND s.started_at IS NULL THEN true ELSE s.cancelled_before_start END`
+	}
 	rows, err := tx.DB().Query(ctx, `WITH stopped AS (
 			UPDATE agent_sessions s SET state='stopped',finished_at=statement_timestamp(),updated_at=statement_timestamp(),version=s.version+1,
+				cancelled_before_start=`+cancelExpr+`,
 				leased_until=NULL,due_at=statement_timestamp(),failures=0
 			WHERE s.workspace_id=$1 AND s.`+unfinished+` AND `+condition+`
 			RETURNING s.id,s.workspace_id,s.project_id,s.issue_id,s.delegated_by
@@ -375,17 +645,24 @@ func stopWhere(ctx context.Context, tx *change.Tx, condition, reason string, arg
 			INSERT INTO agent_activities(workspace_id,project_id,session_id,seq,kind,body,author_id)
 			SELECT workspace_id,project_id,id,(SELECT coalesce(max(seq),0)+1 FROM agent_activities a WHERE a.session_id=stopped.id),'note',$2,$3 FROM stopped
 		)
-		SELECT project_id,issue_id,delegated_by FROM stopped`, tx.Actor.WorkspaceID, reason, tx.Actor.UserID, arg)
+		SELECT id,project_id,issue_id,delegated_by FROM stopped`, tx.Actor.WorkspaceID, reason, tx.Actor.UserID, arg)
 	if err != nil {
 		return 0, err
 	}
-	type target struct{ Project, Issue, Owner string }
+	type target struct{ ID, Project, Issue, Owner string }
 	targets, err := pgx.CollectRows(rows, pgx.RowToStructByPos[target])
 	if err != nil {
 		return 0, err
 	}
-	for _, t := range targets {
+	ids := make([]string, len(targets))
+	for i, t := range targets {
+		ids[i] = t.ID
 		if err := notify.Send(ctx, tx.DB(), tx.Actor, t.Project, notify.Event{IssueID: t.Issue, Kind: "agent_stopped", OwnerID: t.Owner}); err != nil {
+			return 0, err
+		}
+	}
+	if cancelQueuedBeforeStart {
+		if err := moveCancelledFreshBack(ctx, tx, ids); err != nil {
 			return 0, err
 		}
 	}

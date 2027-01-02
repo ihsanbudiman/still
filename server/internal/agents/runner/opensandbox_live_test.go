@@ -107,7 +107,7 @@ func TestLiveOpenSandbox(t *testing.T) {
 		if _, code := run("cd " + work.dir + "/repo && echo two > a.txt"); code != 0 {
 			t.Fatal(code)
 		}
-		all, err := collect(ctx, work, []agents.Source{{Dir: "."}})
+		all, _, err := collect(ctx, work, []agents.Source{{Dir: "."}})
 		changes := all["."]
 		if err != nil || len(changes) != 1 || changes[0].Path != "a.txt" || string(changes[0].Content) != "two\n" {
 			t.Errorf("%+v %v", changes, err)
